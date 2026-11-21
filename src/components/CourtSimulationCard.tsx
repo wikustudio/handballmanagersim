@@ -151,8 +151,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const effectiveDesignId: ArenaDesignId =
     overrideDesignId ?? club?.arenaDesign ?? analytics.arenaDesign ?? 'terracotta_courtside';
 
-  const isVipStrategyActive =
-    (club?.fanStrategy || simState?.fanStrategy) === 'corporate';
+  const activeFanStrategy = club?.fanStrategy || simState?.fanStrategy || 'balanced';
+  const isVipStrategyActive = activeFanStrategy === 'corporate';
+  const isUltrasStrategyActive = activeFanStrategy === 'ultras';
+  const careerTrophyCount = Math.max(0, Number(simState?.totals?.trophies || 0));
 
   const arenaModel: ArenaArchitectureModel = useMemo(
     () =>
@@ -210,6 +212,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     activeSponsors,
     isSimulatingLive,
     variant,
+    isUltrasActive: isUltrasStrategyActive,
+    careerTrophies: careerTrophyCount,
+    opponentShort: analytics.featuredMatch.opponentShort,
   });
 
   const redrawRef = useRef<(() => void) | null>(null);
@@ -226,6 +231,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       activeSponsors,
       isSimulatingLive,
       variant,
+      isUltrasActive: isUltrasStrategyActive,
+      careerTrophies: careerTrophyCount,
+      opponentShort: analytics.featuredMatch.opponentShort,
     };
     redrawRef.current?.();
   }, [
@@ -239,6 +247,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     activeSponsors,
     isSimulatingLive,
     variant,
+    isUltrasStrategyActive,
+    careerTrophyCount,
+    analytics.featuredMatch.opponentShort,
   ]);
 
   useEffect(() => {
@@ -300,6 +311,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         activeSponsors: curSponsors,
         isSimulatingLive: liveSim,
         variant: curVariant,
+        isUltrasActive: curUltrasActive,
+        careerTrophies: curCareerTrophies,
+        opponentShort: curOpponentShort,
       } = propsRef.current;
 
       const { design, tier } = arch;
@@ -453,6 +467,14 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             ? colors.homeJerseyColor
             : colors.homeShortsColor;
 
+        const isAwayOccupant = occupant === 'away_fan';
+        const teamPrimaryHex = isAwayOccupant ? colors.awayJerseyColor : colors.homeJerseyColor;
+        const teamSecondaryRaw = isAwayOccupant ? colors.awayShortsColor : colors.homeShortsColor;
+        const teamSecondaryHex =
+          teamSecondaryRaw.toUpperCase() === teamPrimaryHex.toUpperCase()
+            ? '#FFFFFF'
+            : teamSecondaryRaw;
+
         const fanPose = computeFanAnimationPose({
           occupant,
           standIndex: standIdx,
@@ -466,6 +488,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           celebrationIntensity: activePlayFrame ? activePlayFrame.celebrationIntensity : 0,
           isSimulatingLive: liveSim,
           prefersReducedMotion,
+          isUltrasActive: curUltrasActive,
         });
 
         if (isTopDown) {
@@ -475,16 +498,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           ctx.fillStyle = fanColor;
           ctx.fill();
           if (fanPose.wavingFlag) {
-            const flagSec =
-              colors.homeShortsColor.toUpperCase() === colors.homeJerseyColor.toUpperCase()
-                ? '#FFFFFF'
-                : colors.homeShortsColor;
-            ctx.fillStyle = colors.homeJerseyColor;
+            ctx.fillStyle = teamPrimaryHex;
             ctx.fillRect(pt.x - pulsedR * 1.35, pt.y - pulsedR * 1.25, pulsedR * 1.35, pulsedR * 0.9);
-            ctx.fillStyle = flagSec;
+            ctx.fillStyle = teamSecondaryHex;
             ctx.fillRect(pt.x, pt.y - pulsedR * 1.25, pulsedR * 1.35, pulsedR * 0.9);
           } else if (fanPose.holdingScarf) {
-            ctx.fillStyle = '#FFFFFF';
+            ctx.fillStyle = teamSecondaryHex;
             ctx.fillRect(pt.x - pulsedR * 0.95, pt.y - pulsedR * 0.32, pulsedR * 1.9, pulsedR * 0.64);
           }
           return;
@@ -518,9 +537,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             const scarfY = shoulderY - armLift - rBase * 0.18;
             const scarfHalfW = armSpread * 1.08;
             const scarfH = Math.max(1.45, rBase * 0.58);
-            ctx.fillStyle = colors.homeJerseyColor;
+            ctx.fillStyle = teamPrimaryHex;
             ctx.fillRect(fx - scarfHalfW, scarfY - scarfH * 0.5, scarfHalfW * 2, scarfH);
-            ctx.fillStyle = '#FFFFFF';
+            ctx.fillStyle = teamSecondaryHex;
             ctx.fillRect(fx - scarfHalfW, scarfY - scarfH * 0.5, scarfHalfW * 0.36, scarfH);
             ctx.fillRect(fx + scarfHalfW * 0.64, scarfY - scarfH * 0.5, scarfHalfW * 0.36, scarfH);
           }
@@ -538,7 +557,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         ctx.fillStyle = resolveSpectatorHeadColor(standIdx, tierIdx, rowIdx, colIdx);
         ctx.fill();
 
-        // Waving Team-Colored Supporter Flag (fast polygon quads — zero stroke tessellation overhead)
+        // Waving Team-Colored Supporter Flag (home or away club colors!)
         if (fanPose.wavingFlag) {
           const tilt = fanPose.flagWaveAngle * 0.42;
           const poleLen = rBase * 4.4;
@@ -572,13 +591,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           const outerBotX = attachLowX + flagW;
           const outerBotY = attachLowY + flutter;
 
-          const secondaryFlagColor =
-            colors.homeShortsColor.toUpperCase() === colors.homeJerseyColor.toUpperCase()
-              ? '#FFFFFF'
-              : colors.homeShortsColor;
-
-          // Upper stripe (Primary Club Color)
-          ctx.fillStyle = colors.homeJerseyColor;
+          // Upper stripe (Team Primary Color)
+          ctx.fillStyle = teamPrimaryHex;
           ctx.beginPath();
           ctx.moveTo(tipX, tipY);
           ctx.lineTo(outerTopX, outerTopY);
@@ -587,8 +601,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           ctx.closePath();
           ctx.fill();
 
-          // Lower stripe (Secondary Club Color)
-          ctx.fillStyle = secondaryFlagColor;
+          // Lower stripe (Team Secondary Color)
+          ctx.fillStyle = teamSecondaryHex;
           ctx.beginPath();
           ctx.moveTo(midAttachX, midAttachY);
           ctx.lineTo(outerMidX, outerMidY);
@@ -912,7 +926,80 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             ctx.fillStyle = tier.hasLuxuryFinish ? '#FFFBEB' : 'rgba(255, 250, 230, 0.72)';
             ctx.fill();
           }
+
+          // Hanging Championship Rafter Pennants (earned silverware displayed from the arena roof truss!)
+          const visiblePennants = Math.min(6, curCareerTrophies);
+          if (visiblePennants > 0) {
+            for (let pi = 0; pi < visiblePennants; pi++) {
+              const ptFrac = 0.24 + (pi / Math.max(1, visiblePennants - 1 || 1)) * (visiblePennants === 1 ? 0 : 0.52);
+              const px = r1.x + (r2.x - r1.x) * ptFrac;
+              const py = r1.y + (r2.y - r1.y) * ptFrac;
+              const pw = 6.5 * seatScale;
+              const ph = 13 * seatScale;
+              ctx.fillStyle = pi % 2 === 0 ? '#D4AF37' : colors.homeJerseyColor;
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+              ctx.lineWidth = 0.8;
+              ctx.beginPath();
+              ctx.moveTo(px - pw * 0.5, py + 1.5);
+              ctx.lineTo(px + pw * 0.5, py + 1.5);
+              ctx.lineTo(px + pw * 0.5, py + ph * 0.72);
+              ctx.lineTo(px, py + ph);
+              ctx.lineTo(px - pw * 0.5, py + ph * 0.72);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
           ctx.restore();
+        }
+
+        // Home Ultras Supporter Balustrade Banners (behind Left Goal — intensifies in Ultras / Home Fortress mode)
+        if (curVariant !== 'infrastructure' && arch.occupancyRatio > 0.12) {
+          const homeSecHex =
+            colors.homeShortsColor.toUpperCase() === colors.homeJerseyColor.toUpperCase()
+              ? '#FFFFFF'
+              : colors.homeShortsColor;
+          const bannerSegments = curUltrasActive
+            ? [
+                { v0: -0.92, v1: -0.34, label: `${(clubCode || 'HBM').toUpperCase()} ULTRAS` },
+                { v0: -0.26, v1: 0.28, label: 'HEXENKESSEL' },
+                { v0: 0.36, v1: 0.90, label: (clubShortName || 'HOME').toUpperCase() },
+              ]
+            : [
+                { v0: -0.82, v1: -0.24, label: `${(clubCode || 'HBM').toUpperCase()} FANS` },
+                { v0: 0.24, v1: 0.82, label: (clubShortName || 'HOME').toUpperCase() },
+              ];
+          const bannerZBase = 0.115;
+          const bannerZTop = 0.185;
+          bannerSegments.forEach((seg, idx) => {
+            const b0 = project(-1.12, seg.v0, bannerZBase);
+            const b1 = project(-1.12, seg.v1, bannerZBase);
+            const t1 = project(-1.12, seg.v1, bannerZTop);
+            const t0 = project(-1.12, seg.v0, bannerZTop);
+            fillQuad(
+              b0,
+              b1,
+              t1,
+              t0,
+              idx % 2 === 0 ? colors.homeJerseyColor : homeSecHex,
+              'rgba(255,255,255,0.42)'
+            );
+            const midX = (b0.x + b1.x + t0.x + t1.x) * 0.25;
+            const midY = (b0.y + b1.y + t0.y + t1.y) * 0.25;
+            const bAng = normalizeReadableBoardAngle(Math.atan2(b1.y - b0.y, b1.x - b0.x));
+            const bSpan = Math.hypot(b1.x - b0.x, b1.y - b0.y);
+            if (bSpan > 26) {
+              ctx.save();
+              ctx.translate(midX, midY);
+              ctx.rotate(bAng);
+              ctx.font = `800 ${Math.max(5.5, Math.min(7.5, bSpan * 0.12))}px "Plus Jakarta Sans", sans-serif`;
+              ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#14161D';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(seg.label, 0, 0, bSpan * 0.88);
+              ctx.restore();
+            }
+          });
         }
 
         // Club-Colored LED Advertising Perimeter Boards (Far Sideline & Left Endzone — Always Right-Side Up & Dynamically Scaled)
@@ -1456,6 +1543,61 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
+      // 6b. Official 4.5m Substitution Zone Marks, Center Scorer's Table & Home/Away Team Benches (Far Apron)
+      const subMarkOffset = 4.5 / 20; // 4.5m on each side of center line
+      ([-1, 1] as const).forEach((sDir) => {
+        const mIn = project(sDir * subMarkOffset, -0.97, 0);
+        const mOut = project(sDir * subMarkOffset, -1.03, 0);
+        ctx.beginPath();
+        ctx.moveTo(mIn.x, mIn.y);
+        ctx.lineTo(mOut.x, mOut.y);
+        ctx.strokeStyle = design.lineColor;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      });
+
+      if (cam !== 'endzone') {
+        // Center-Court Official Timekeeper / Scorer's Table
+        const tbl0 = project(-0.12, -1.035, 0.01);
+        const tbl1 = project(0.12, -1.035, 0.01);
+        const tbl2 = project(0.12, -1.075, 0.045);
+        const tbl3 = project(-0.12, -1.075, 0.045);
+        fillQuad(tbl0, tbl1, tbl2, tbl3, '#1E293B', 'rgba(255,255,255,0.45)');
+
+        // Home (Left) & Away (Right) Team Benches flanking Scorer's Table
+        const benches: Array<{ u0: number; u1: number; jersey: string; isHome: boolean }> = [
+          { u0: -0.64, u1: -0.22, jersey: colors.homeJerseyColor, isHome: true },
+          { u0: 0.22, u1: 0.64, jersey: colors.awayJerseyColor, isHome: false },
+        ];
+        benches.forEach((bench) => {
+          const bn0 = project(bench.u0, -1.045, 0.008);
+          const bn1 = project(bench.u1, -1.045, 0.008);
+          const bn2 = project(bench.u1, -1.08, 0.036);
+          const bn3 = project(bench.u0, -1.08, 0.036);
+          fillQuad(bn0, bn1, bn2, bn3, '#0F172A', bench.jersey);
+
+          // Seated substitutes & coaching staff (Matchday only)
+          if (curVariant !== 'infrastructure') {
+            const subCount = isCompact ? 3 : 4;
+            for (let si = 0; si < subCount; si++) {
+              const uSub = bench.u0 + ((bench.u1 - bench.u0) * (si + 0.5)) / subCount;
+              const subPt = project(uSub, -1.062, 0.045);
+              const sr = (cam === 'topdown' ? 2.1 : 2.5) * seatScale;
+              ctx.beginPath();
+              ctx.arc(subPt.x, subPt.y, sr, 0, Math.PI * 2);
+              ctx.fillStyle = si === 0 ? '#111827' : bench.jersey; // Head coach in dark blazer + subs in kit
+              ctx.fill();
+              if (cam !== 'topdown') {
+                ctx.beginPath();
+                ctx.arc(subPt.x, subPt.y - sr * 1.05, sr * 0.62, 0, Math.PI * 2);
+                ctx.fillStyle = '#E6B896';
+                ctx.fill();
+              }
+            }
+          }
+        });
+      }
+
       // 7. Authentic 3D Handball Goal Frames & Mesh Nets (3m x 2m)
       const drawHandballGoal = (side: -1 | 1) => {
         const postL0 = project(side, -0.17, 0);
@@ -1763,6 +1905,30 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           cols: rightEzCols,
           hasVip: false,
         });
+
+        // Away Supporter Fence Banner along Right Endzone Away Block (Matchday only)
+        if (curVariant !== 'infrastructure' && arch.occupancyRatio > 0.12) {
+          const aw0 = project(1.10, -0.04, 0.015);
+          const aw1 = project(1.10, 0.84, 0.015);
+          const aw2 = project(1.10, 0.84, 0.068);
+          const aw3 = project(1.10, -0.04, 0.068);
+          fillQuad(aw0, aw1, aw2, aw3, colors.awayJerseyColor, 'rgba(255,255,255,0.45)');
+          const awMidX = (aw0.x + aw1.x + aw2.x + aw3.x) * 0.25;
+          const awMidY = (aw0.y + aw1.y + aw2.y + aw3.y) * 0.25;
+          const awAng = normalizeReadableBoardAngle(Math.atan2(aw1.y - aw0.y, aw1.x - aw0.x));
+          const awSpan = Math.hypot(aw1.x - aw0.x, aw1.y - aw0.y);
+          if (awSpan > 28) {
+            ctx.save();
+            ctx.translate(awMidX, awMidY);
+            ctx.rotate(awAng);
+            ctx.font = `800 ${Math.max(5.5, Math.min(7.2, awSpan * 0.11))}px "Plus Jakarta Sans", sans-serif`;
+            ctx.fillStyle = colors.awayJerseyColor.toUpperCase() === '#FFFFFF' ? '#14161D' : '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${(curOpponentShort || 'AWAY').toUpperCase()}`, 0, 0, awSpan * 0.86);
+            ctx.restore();
+          }
+        }
       }
 
       ctx.restore();

@@ -400,6 +400,9 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           academyLevel: state?.club?.academyLevel || 1,
           tacticTenure: currentTacticTenure,
           hasTacticalMastermind,
+          headCoachArchetype: state?.headCoachArchetype || 'Standard',
+          directorArchetype: state?.directorArchetype || 'Standard',
+          fanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
           previousSeasonRecord: clubHist.length > 0 ? {
             wins: clubHist[clubHist.length - 1].wins,
             draws: clubHist[clubHist.length - 1].draws,
@@ -543,6 +546,9 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         academyLevel: state?.club?.academyLevel || 1,
         tacticTenure: currentTacticTenure,
         hasTacticalMastermind,
+        headCoachArchetype: state?.headCoachArchetype || 'Standard',
+        directorArchetype: state?.directorArchetype || 'Standard',
+        fanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
         previousSeasonRecord: clubHist.length > 0 ? {
           wins: clubHist[clubHist.length - 1].wins,
           draws: clubHist[clubHist.length - 1].draws,
@@ -608,6 +614,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     leagueSize,
     morale,
     moraleMod,
+    state?.headCoachArchetype,
     halfMatchdays,
     totalMatchdays,
   ]);

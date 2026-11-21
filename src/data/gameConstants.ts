@@ -8,6 +8,7 @@ import handballBaseDatabase from '../mod-data/handball_base_database.json';
 import { getActiveClubs, mergeClubWithWorldState, isAnyModActive } from '../utils/modManager';
 import { coerceCountryString } from '../utils/crashResilience';
 import { getCompetitionLogoDataUri, getLeagueLogoDataUri } from './competitionLogos';
+import { calculateKeyMatchWinProb } from '../engine/matchOdds';
 export { calculateLiveScore } from '../utils/leaderboard';
 
 export const MAX_SEASONS = 35;
@@ -795,7 +796,16 @@ export const getQualifiedSupercupMatches = (
     const oppName = oppClub?.name || explicitOppName || 'National Rival';
     const oppOvr = Math.max(52, Math.min(94, oppClub?.baseOvr || Math.round(fallbackLeagueAvg + 4)));
     const userOvr = state.club.baseOvr || fallbackLeagueAvg;
-    const baseWinProb = Math.round(Math.max(0.15, Math.min(0.85, 0.5 + (userOvr - oppOvr) * 0.02)) * 100);
+    const baseWinProb = calculateKeyMatchWinProb({
+      matchType: 'domestic_supercup',
+      playerOvr: userOvr,
+      opponentOvr: oppOvr,
+      tactic: (state as any).tactic,
+      headCoachArchetype: (state as any).headCoachArchetype,
+      managerSkills: (state as any).managerSkills,
+      morale: state.club.morale,
+      isHome: false,
+    }).baseWinProb;
 
     matches.push({
       type: 'domestic_supercup',

@@ -14,6 +14,7 @@ export interface FanAnimationInput {
   celebrationIntensity: number; // 0..1
   isSimulatingLive: boolean;
   prefersReducedMotion: boolean;
+  isUltrasActive?: boolean;
 }
 
 export interface FanAnimationPose {
@@ -73,14 +74,15 @@ export function computeFanAnimationPose(input: FanAnimationInput): FanAnimationP
 
   const normCol = input.totalCols > 1 ? input.colIndex / (input.totalCols - 1) : 0.5;
 
-  // Deterministic club flag-bearers in home stands (Ultras behind left goal + passionate lower-bowl clusters)
-  const isDesignatedFlagBearer =
-    !isAwayFan &&
-    (input.standIndex === 1
-      ? flagRand < 0.085
+  // Deterministic club flag-bearers in BOTH home Ultras endzone and away supporter section
+  const ultrasMode = Boolean(input.isUltrasActive);
+  const isDesignatedFlagBearer = !isAwayFan
+    ? input.standIndex === 1
+      ? flagRand < (ultrasMode ? 0.165 : 0.095)
       : input.tierIndex === 0
-      ? flagRand < 0.028
-      : flagRand < 0.012);
+      ? flagRand < (ultrasMode ? 0.048 : 0.028)
+      : flagRand < (ultrasMode ? 0.022 : 0.012)
+    : flagRand < 0.095;
 
   let dy = 0;
   let swayX = 0;
@@ -103,17 +105,17 @@ export function computeFanAnimationPose(input: FanAnimationInput): FanAnimationP
       const waveCrest = Math.max(0, Math.sin(waveAngle));
       const jumpBounce = Math.abs(Math.sin(tSec * 6.8 * individualFreq + individualPhase));
 
-      const ultrasBoost = isHomeUltrasZone ? 1.22 : 1.0;
+      const ultrasBoost = isHomeUltrasZone ? (ultrasMode ? 1.36 : 1.22) : ultrasMode ? 1.1 : 1.0;
       dy = -(0.55 + jumpBounce * 1.35 + waveCrest * 0.75) * intensity * ultrasBoost;
       swayX = Math.sin(tSec * 4.2 + individualPhase) * 0.28 * intensity;
       armRaise = Math.min(1, (0.58 + jumpBounce * 0.42 + waveCrest * 0.25) * intensity);
 
-      if (isDesignatedFlagBearer || (!isAwayFan && input.standIndex === 1 && flagRand < 0.13)) {
+      if (isDesignatedFlagBearer || (!isAwayFan && input.standIndex === 1 && flagRand < (ultrasMode ? 0.22 : 0.13))) {
         wavingFlag = true;
         flagWaveAngle = Math.sin(tSec * 7.8 * individualFreq + individualPhase);
       } else {
-        const scarfThreshold = isHomeUltrasZone ? 0.16 : 0.07;
-        holdingScarf = rand < scarfThreshold && armRaise > 0.58;
+        const scarfThreshold = isHomeUltrasZone ? (ultrasMode ? 0.28 : 0.16) : ultrasMode ? 0.12 : 0.07;
+        holdingScarf = rand < scarfThreshold && armRaise > 0.54;
       }
       topDownPulse = 1 + (jumpBounce * 0.16 + waveCrest * 0.12) * intensity;
     }
@@ -146,6 +148,12 @@ export function computeFanAnimationPose(input: FanAnimationInput): FanAnimationP
       dy = -(0.25 + bounce * 0.85) * awayExcite;
       swayX = Math.sin(tSec * 3.6 + individualPhase) * 0.2 * awayExcite;
       armRaise = gkSaveMoment ? 0.15 : 0.45 + bounce * 0.45;
+      if (isDesignatedFlagBearer && !gkSaveMoment) {
+        wavingFlag = true;
+        flagWaveAngle = Math.sin(tSec * 6.4 * individualFreq + individualPhase);
+      } else if (!gkSaveMoment && rand < 0.16) {
+        holdingScarf = true;
+      }
       topDownPulse = 1 + bounce * 0.12 * awayExcite;
     } else if (gkSaveMoment) {
       const behindKeeperBoost = input.standIndex === 1 ? 1.35 : 0.95;
@@ -180,18 +188,24 @@ export function computeFanAnimationPose(input: FanAnimationInput): FanAnimationP
       const sway = Math.sin(tSec * 2.8 + individualPhase);
       dy = -Math.abs(sway) * 0.22;
       swayX = sway * 0.12;
-      armRaise = rand < 0.12 ? 0.25 : 0;
+      if (isDesignatedFlagBearer) {
+        wavingFlag = true;
+        flagWaveAngle = Math.sin(tSec * 4.5 * individualFreq + individualPhase) * 0.8;
+      } else if (rand < 0.14) {
+        armRaise = 0.32;
+        holdingScarf = rand < 0.08;
+      }
     } else {
       const drumBeat = Math.abs(Math.sin(tSec * 4.6 + (isHomeUltrasZone ? normCol * 1.2 : individualPhase)));
       const rise = 1 + shotAnticipation * 0.65;
-      dy = -(0.16 + drumBeat * (isHomeUltrasZone ? 0.62 : 0.38)) * rise;
+      dy = -(0.16 + drumBeat * (isHomeUltrasZone ? (ultrasMode ? 0.78 : 0.62) : 0.38)) * rise;
       swayX = Math.sin(tSec * 2.9 + individualPhase) * 0.18;
       if (isDesignatedFlagBearer) {
         wavingFlag = true;
         flagWaveAngle = Math.sin(tSec * 5.0 * individualFreq + individualPhase) * 0.88;
-      } else if (isHomeUltrasZone && rand < 0.34) {
+      } else if (isHomeUltrasZone && rand < (ultrasMode ? 0.48 : 0.34)) {
         armRaise = (0.26 + drumBeat * 0.42) * rise;
-        holdingScarf = rand < 0.06 && drumBeat > 0.65;
+        holdingScarf = rand < (ultrasMode ? 0.16 : 0.06) && drumBeat > 0.58;
       } else if (shotAnticipation > 0.35 && rand < 0.4) {
         armRaise = shotAnticipation * 0.65;
       }

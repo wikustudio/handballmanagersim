@@ -1055,19 +1055,19 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 </button>
               </div>
 
-              {/* Clean Progress Bar for Board Impact */}
+              {/* Clean Progress Bar for Board Confidence (synced with Board Roadmap) */}
               <div className="flex flex-col gap-1 pt-0.5">
                 <div className="flex items-center justify-between text-[11px] tabular-nums">
                   <span className="text-[#686D7B] font-medium">Board confidence</span>
                   <span className="font-bold text-[#14161D]">
-                    {analytics.executiveRatings.impactScore}/100
+                    {boardRoadmapSummary.confidence}/100
                   </span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[#ECEAE4] overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-300"
                     style={{
-                      width: `${Math.min(100, analytics.executiveRatings.impactScore)}%`,
+                      width: `${Math.min(100, boardRoadmapSummary.confidence)}%`,
                       backgroundColor: paintAccent,
                     }}
                   />
@@ -2145,17 +2145,17 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     {
                       key: 'ultras',
                       label: 'Home Fortress',
-                      sub: '+2 Home OVR · -8% Ticket Yield',
+                      sub: '+2 Home OVR · +15% Crowd · -6% Yield',
                     },
                     {
                       key: 'community',
                       label: 'Grassroots',
-                      sub: '+25% Fan Growth & Youth Pull',
+                      sub: '+25% Fan Growth · +8% Crowd',
                     },
                     {
                       key: 'corporate',
                       label: 'VIP',
-                      sub: '+30% Matchday Rev · -1 OVR',
+                      sub: '+20% Ticket Yield · +8% Sponsors · -1 Home OVR',
                     },
                     {
                       key: 'balanced',
@@ -2645,8 +2645,18 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                       <span className="text-[10px] font-medium text-[#525866] block">
                         Status
                       </span>
-                      <span className="text-[12px] font-bold text-[#15803D] block mt-0.5 truncate">
-                        {activeManagerSkills.length > 0 ? 'Perks Active' : 'Ready to Unlock'}
+                      <span
+                        className={`text-[12px] font-bold block mt-0.5 truncate ${
+                          (state.skillPoints || 0) > 0 || activeManagerSkills.length > 0
+                            ? 'text-[#15803D]'
+                            : 'text-[#525866]'
+                        }`}
+                      >
+                        {(state.skillPoints || 0) > 0
+                          ? 'Ready to Unlock'
+                          : activeManagerSkills.length > 0
+                          ? 'Perks Active'
+                          : 'Earn MP'}
                       </span>
                     </div>
                   </div>

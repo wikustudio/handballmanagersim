@@ -372,9 +372,9 @@ export function evaluateArenaSeat(input: SeatEvaluationInput): SeatOccupantKind 
     return 'empty';
   }
 
-  // Dedicated away-supporter section in right endzone upper/edge block
+  // Dedicated away-supporter section behind the right goal (visible in Isometric cutaway, Top-Down & Endzone)
   const isAwayBlock =
-    (input.standIndex === 2 && normCol > 0.62 && (input.tierIndex === 1 || normRow > 0.45)) ||
+    (input.standIndex === 2 && normCol >= 0.44) ||
     (input.standIndex === 0 && normCol > 0.86 && input.tierIndex === 1);
   if (isAwayBlock) {
     return 'away_fan';

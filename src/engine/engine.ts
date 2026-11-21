@@ -10,6 +10,9 @@ export interface ProbabilisticSeasonOptions {
   academyLevel?: number;
   tacticTenure?: number;
   hasTacticalMastermind?: boolean;
+  headCoachArchetype?: string;
+  directorArchetype?: string;
+  fanStrategy?: string;
   previousSeasonRecord?: { wins?: number; draws?: number; losses?: number; gf?: number; ga?: number };
   recentHistoryRecords?: Array<{ wins?: number; draws?: number; losses?: number; pts?: number; gf?: number; ga?: number }>;
   clubsPool?: Club[];
@@ -32,6 +35,8 @@ export function calculateProbabilisticSeason(
   let academyLevel = 1;
   let tacticTenure = 1;
   let hasTacticalMastermind = false;
+  let headCoachArchetype = 'Standard';
+  let fanStrategy = (team as any)?.fanStrategy || 'balanced';
   let previousSeasonRecord: { wins?: number; draws?: number; losses?: number; gf?: number; ga?: number } | undefined = undefined;
   let recentHistoryRecords: Array<{ wins?: number; draws?: number; losses?: number; pts?: number; gf?: number; ga?: number }> = [];
   let customClubsPool: Club[] | undefined = undefined;
@@ -43,6 +48,8 @@ export function calculateProbabilisticSeason(
     academyLevel = isUserClubOrOptions.academyLevel ?? (team.academyLevel || 1);
     tacticTenure = isUserClubOrOptions.tacticTenure ?? 1;
     hasTacticalMastermind = Boolean(isUserClubOrOptions.hasTacticalMastermind);
+    headCoachArchetype = isUserClubOrOptions.headCoachArchetype || 'Standard';
+    fanStrategy = isUserClubOrOptions.fanStrategy || (team as any)?.fanStrategy || 'balanced';
     previousSeasonRecord = isUserClubOrOptions.previousSeasonRecord;
     recentHistoryRecords = isUserClubOrOptions.recentHistoryRecords || [];
     customClubsPool = isUserClubOrOptions.clubsPool;
@@ -60,10 +67,35 @@ export function calculateProbabilisticSeason(
   if (isUserClub && hasTacticalMastermind) {
     ovrDiff += 2.0;
   }
+
+  // Head Coach Archetype impact on win-share curve & morale floor
+  const effectiveMorale = isUserClub && headCoachArchetype === 'Motivator'
+    ? Math.max(65, morale)
+    : morale;
+
+  if (isUserClub) {
+    if (headCoachArchetype === 'Tactician') {
+      ovrDiff += 1.5; // Structured defensive positioning & counter-attack solidity
+    } else if (headCoachArchetype === 'Motivator') {
+      ovrDiff += morale < 75 ? 1.0 : 0.5; // Locker room cohesion & adversity resilience
+    } else if (headCoachArchetype === 'Continental Legend') {
+      ovrDiff += 0.5; // Big-club composure (primary +2.5 OVR punch in European/World ties)
+    } else if (headCoachArchetype === 'Youth Developer' || headCoachArchetype === 'Scout') {
+      ovrDiff += 0.25; // Energetic squad depth (primary boost in academy maturation)
+    }
+
+    // Fan Strategy matchday atmosphere impact (averaged across 50% home fixtures):
+    // Ultras (+2 Home OVR = +1.0 season OVR), Corporate VIP (-1 Home OVR = -0.5 season OVR)
+    if (fanStrategy === 'ultras') {
+      ovrDiff += 1.0;
+    } else if (fanStrategy === 'corporate') {
+      ovrDiff -= 0.5;
+    }
+  }
   
-  if (morale <= 30) ovrDiff -= 3;
-  else if (morale <= 50) ovrDiff -= 1;
-  else if (morale >= 90) ovrDiff += 1;
+  if (effectiveMorale <= 30) ovrDiff -= 3;
+  else if (effectiveMorale <= 50) ovrDiff -= 1;
+  else if (effectiveMorale >= 90) ovrDiff += 1;
 
   // Medical Level 5 Milestone ("Peak Performance Institute"):
   // Grants +1.0 Effective OVR matchday conditioning & final-15-minute stamina edge.
@@ -79,7 +111,7 @@ export function calculateProbabilisticSeason(
     const rawTax = Math.min(4.0, consecutiveTitles >= 4 ? Math.max(2.5, consecutiveTitles * 0.75) : consecutiveTitles * 0.5);
     const hasGlobalDynastyImmunity = academyLevel >= 5 || medicalLevel >= 5;
     if (!hasGlobalDynastyImmunity) {
-      const tax = (morale > 90 || medicalLevel >= 3) ? (rawTax / 2) : rawTax;
+      const tax = (effectiveMorale > 90 || medicalLevel >= 3) ? (rawTax / 2) : rawTax;
       ovrDiff -= tax;
     }
   }
@@ -95,22 +127,22 @@ export function calculateProbabilisticSeason(
   
   // Tactical counter-matchups bonus & philosophy perks
   if (tactic === '6:0 Defense' || tactic === 'Aggressive 6-0') {
-    ovrDiff += Math.random() > 0.5 ? 2 : -1; // Solid floor
+    ovrDiff += Math.random() > 0.45 ? 2.0 : -0.75; // Solid defensive floor (EV +0.76)
   } else if (tactic === 'Fast Break') {
-    ovrDiff += Math.random() > 0.5 ? 3 : -2; // High variance
-    ovrDiff += 0.5; // +1 Home OVR Boost average perk
+    ovrDiff += Math.random() > 0.5 ? 2.75 : -1.75; // High-tempo variance (EV +0.50)
+    ovrDiff += 0.5; // +1 Home OVR Boost average perk (total EV +1.00)
   } else if (tactic === '7v6 Offense' || tactic === '7v6 Empty Net') {
-    ovrDiff += Math.random() > 0.7 ? 4 : -3; // Extreme risk/reward
-    ovrDiff += 1.0; // +2 Away OVR Boost average perk
+    ovrDiff += Math.random() > 0.55 ? 3.5 : -2.0; // Risk/reward extra attacker (EV +0.48)
+    ovrDiff += 1.0; // +2 Away OVR Boost average perk (total EV +1.48)
   } else if (tactic === '5:1 Defense' || tactic === 'Offensive 3-2-1') {
-    ovrDiff += Math.random() > 0.5 ? 2 : -1; // Disruptive
+    ovrDiff += Math.random() > 0.5 ? 2.0 : -1.0; // Disruptive press (EV +0.50)
     if (ovrDiff < 0) {
       ovrDiff += 3.0; // +3 OVR Giant-Killer Boost vs Stronger Teams
     }
   } else if (tactic === 'Total Handball' || tactic === 'Playmaker Focus') {
-    ovrDiff += 1; // Balanced
+    ovrDiff += 1.0; // Structured control
     if (team.baseOvr >= 60 && ovrDiff > 0) {
-      ovrDiff += 2.0; // +2 OVR vs Weaker Opponents
+      ovrDiff += 1.75; // Dominant ball control vs weaker opponents
     }
   }
 
@@ -138,7 +170,7 @@ export function calculateProbabilisticSeason(
   // Realistic competitive safeguard:
   // A team with average or better-than-average league rating (ovrDiff >= -0.5) and stable morale (>= 70)
   // should not realistically plunge into the automatic relegation zone (bottom 2).
-  if (ovrDiff >= -0.5 && morale >= 70) {
+  if (ovrDiff >= -0.5 && effectiveMorale >= 70) {
     const safeRelegationFloor = Math.max(1, numTeams - 2);
     approxPos = Math.min(approxPos, safeRelegationFloor);
   }
@@ -175,14 +207,15 @@ export function calculateProbabilisticSeason(
   const rankPercentile = (numTeams - approxPos) / Math.max(1, numTeams - 1); // 1.0 for 1st, 0.0 for last
   const ovrDelta = team.baseOvr - leagueAvgOvr;
 
-  // Authentic form and fortune variance (organic season momentum and bell-curve spread)
-  const formFuzz = (Math.random() * 0.16 - 0.08) + (Math.random() * 0.10 - 0.05);
+  // Authentic form and fortune variance (organic bell-curve spread without wild unfair swings)
+  const formFuzz = (Math.random() * 0.10 - 0.05) + (Math.random() * 0.06 - 0.03); // ±0.08 triangular
   // Organic season-long campaign narrative swing (prevents stagnant deterministic records across seasons)
-  const seasonFormSwing = (Math.random() * 0.20 - 0.10) + (Math.random() * 0.12 - 0.06);
-  const qualityFactor = Math.max(-0.06, Math.min(0.10, ovrDelta * 0.012));
-  const tacticVariance = (tactic === 'Fast Break' || tactic === '7v6 Offense' || tactic === '7v6 Empty Net') ? (Math.random() * 0.08 - 0.04) : 0;
-  const baseWinRate = 0.10 + (rankPercentile * 0.74);
-  let winPct = Math.max(0.04, Math.min(0.96, baseWinRate + formFuzz + seasonFormSwing + qualityFactor + tacticVariance));
+  const seasonFormSwing = (Math.random() * 0.12 - 0.06) + (Math.random() * 0.08 - 0.04); // ±0.10 triangular
+  // Win-share quality factor directly incorporates coach archetype, philosophy, morale, and Tactical Genius (ovrDiff)
+  const qualityFactor = Math.max(-0.08, Math.min(0.14, ovrDiff * 0.014));
+  const tacticVariance = (tactic === 'Fast Break' || tactic === '7v6 Offense' || tactic === '7v6 Empty Net') ? (Math.random() * 0.07 - 0.035) : 0;
+  const baseWinRate = 0.12 + (rankPercentile * 0.66);
+  let winPct = Math.max(0.04, Math.min(0.95, baseWinRate + formFuzz + seasonFormSwing + qualityFactor + tacticVariance));
 
   let wins = Math.min(totalMatches, Math.max(0, Math.round(totalMatches * winPct)));
 
@@ -294,6 +327,7 @@ export function calculateProbabilisticSeason(
   let matchPace = 28.5 + seasonTempo;
   if (tactic === 'Fast Break' || tactic === '7v6 Offense' || tactic === '7v6 Empty Net') matchPace += 1.8;
   else if (tactic === '6:0 Defense' || tactic === 'Aggressive 6-0') matchPace -= 1.6;
+  if (isUserClub && headCoachArchetype === 'Tactician') matchPace -= 0.6;
   matchPace = Math.max(24.5, Math.min(34.0, matchPace));
 
   const totalBaseGoals = Math.round(totalMatches * matchPace);

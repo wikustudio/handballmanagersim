@@ -7,6 +7,7 @@ import { getBroadcastingPackage, BroadcastingPackage, cleanBroadcastBadge } from
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../utils/modManager';
 import { getOvrColor, getClubHomeArena } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
+import { calculateKeyMatchWinProb, getTacticalDirectiveConfigs, calculateClutch7mProbs } from '../engine/matchOdds';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
 
@@ -71,6 +72,8 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   const worldClubs = useGameStore((s) => s.worldClubs);
   const rivalClubName = useGameStore((s) => s.rivalClubName);
   const userTactic = useGameStore((s) => s.tactic) || 'Fast Break';
+  const headCoachArchetype = useGameStore((s) => s.headCoachArchetype) || 'Standard';
+  const managerSkills = useGameStore((s) => s.managerSkills) || [];
   const [simSpeed, setSimSpeed] = useState<1 | 2>(1);
   const simSpeedRef = useRef<1 | 2>(1);
 
@@ -92,8 +95,29 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     }
     const pOvr = typeof matchData.playerOvr === 'number' && !Number.isNaN(matchData.playerOvr) ? matchData.playerOvr : (clubState?.baseOvr || 78);
     const oOvr = typeof matchData.opponentOvr === 'number' && !Number.isNaN(matchData.opponentOvr) ? matchData.opponentOvr : 78;
-    return Math.round(Math.max(0.15, Math.min(0.85, 0.5 + (pOvr - oOvr) * 0.02)) * 100);
-  }, [matchData.baseWinProb, matchData.playerOvr, matchData.opponentOvr, clubState?.baseOvr]);
+    return calculateKeyMatchWinProb({
+      matchType: matchData.type || 'cup_qf',
+      playerOvr: pOvr,
+      opponentOvr: oOvr,
+      tactic: userTactic,
+      headCoachArchetype,
+      managerSkills,
+      morale: clubState?.morale,
+      fanStrategy: clubState?.fanStrategy,
+      isHome: matchData.isAway === undefined ? undefined : !matchData.isAway,
+    }).baseWinProb;
+  }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, headCoachArchetype, managerSkills]);
+
+  const directiveConfigs = useMemo(() => {
+    const pOvr = typeof matchData.playerOvr === 'number' ? matchData.playerOvr : (clubState?.baseOvr || 75);
+    const oOvr = typeof matchData.opponentOvr === 'number' ? matchData.opponentOvr : 75;
+    return getTacticalDirectiveConfigs({
+      userTactic,
+      headCoachArchetype,
+      hasTacticalMastermind: hasTacticalGenius || managerSkills.includes('tactical_mastermind'),
+      ovrDiff: pOvr - oOvr,
+    });
+  }, [userTactic, headCoachArchetype, hasTacticalGenius, managerSkills, matchData.playerOvr, matchData.opponentOvr, clubState?.baseOvr]);
 
   const isEuroMatch =
     !isIhfMatch && (
@@ -651,7 +675,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     let effectiveBonus = bonus;
     if (tactic === 'Aggressive51') {
       const isOverwhelm = Math.random() < 0.5;
-      effectiveBonus = isOverwhelm ? 8 : -6;
+      effectiveBonus = isOverwhelm
+        ? (directiveConfigs.Aggressive51.gambleHigh ?? 10)
+        : (directiveConfigs.Aggressive51.gambleLow ?? -5);
     }
     let cupMagicActive = false;
 
@@ -660,10 +686,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       cupMagicActive = true;
       effectiveBonus += 12;
       setIsCupMagic(true);
-    } else if (isCupMatch && ovrDiff >= 6 && Math.random() < 0.12) {
-      // Opponent underdog cup magic: -10% player win probability
+    } else if (isCupMatch && ovrDiff >= 6 && Math.random() < 0.10) {
+      // Opponent underdog cup magic: -8% player win probability
       cupMagicActive = true;
-      effectiveBonus -= 10;
+      effectiveBonus -= 8;
       setIsCupMagic(true);
     } else {
       setIsCupMagic(false);
@@ -972,11 +998,11 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
   const getClutchProbs = () => {
     if (!gkStats) return { power: 0, bounce: 0, lob: 0, specialist: 0 };
-    const power = Math.max(0.1, 0.8 - gkStats.reflexes / 150);
-    const bounce = Math.max(0.1, 0.7 - (gkStats.height > 1.95 ? 0.2 : 0));
-    const lob = gkStats.reflexes > 85 ? 0.15 : 0.6;
-    const specialist = 0.75;
-    return { power, bounce, lob, specialist };
+    return calculateClutch7mProbs(gkStats, {
+      playerOvr: matchData.playerOvr ?? clubState?.baseOvr,
+      opponentOvr: matchData.opponentOvr,
+      headCoachArchetype,
+    });
   };
 
   const executeClutch = (type: 'power' | 'bounce' | 'lob' | 'specialist') => {
@@ -1597,42 +1623,43 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               </div>
             </div>
 
-            {/* 4 Tactical Directives matching Screenshot 1 & 3 */}
+            {/* 4 Tactical Directives — Balanced & Philosophy-Synergy Aware */}
             <div id="tactical-directives-section" className="flex flex-col gap-2 w-full">
               {/* Option 1: Play to Squad Strengths (Executing Active Club Philosophy) */}
               {(() => {
+                const cfg = directiveConfigs.SquadStrengths;
                 const getIdentitySubtitle = () => {
                   switch (userTactic) {
                     case 'Aggressive 6-0':
-                      return 'Defensive 6:0 wall & physicality · Grinds tempo & forces tight 1–2 goal spreads (+2%)';
+                      return `Defensive 6:0 wall & physicality · Grinds tempo & forces tight 1–2 goal spreads (+${cfg.bonus}%)`;
                     case 'Fast Break':
-                      return 'High-paced transition & counter · Accelerates scoring tempo & rapid breaks (+2%)';
+                      return `High-paced transition & counter · Accelerates scoring tempo & rapid breaks (+${cfg.bonus}%)`;
                     case 'Playmaker Focus':
-                      return 'Structured set-plays & control · Minimizes turnovers and dictates match rhythm (+2%)';
+                      return `Structured set-plays & control · Minimizes turnovers and dictates match rhythm (+${cfg.bonus}%)`;
                     case 'Offensive 3-2-1':
-                      return 'Offensive defense & turnovers · Active pressure on opposing passing lanes (+2%)';
+                      return `Offensive defense & turnovers · Active pressure on opposing passing lanes (+${cfg.bonus}%)`;
                     case '7v6 Empty Net':
-                      return '7v6 extra attacker overload · Creates numerical advantage in front of goal (+2%)';
+                      return `7v6 extra attacker overload · Creates numerical advantage in front of goal (+${cfg.bonus}%)`;
                     default:
-                      return 'Disciplined execution of standard club identity · Baseline control (+2%)';
+                      return `Disciplined execution of standard club identity · Baseline control (+${cfg.bonus}%)`;
                   }
                 };
 
                 return (
                   <button
-                    onClick={() => handlePlay('SquadStrengths', 2)}
+                    onClick={() => handlePlay('SquadStrengths', cfg.bonus)}
                     className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-sky-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
                   >
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-sky-300 transition-colors">
-                        Execute {userTactic || 'Squad'} Identity
+                        Execute {userTactic || 'Squad'} Identity{cfg.synergyLabel ? ` · ${cfg.synergyLabel}` : ''}
                       </span>
                       <span className="text-zinc-400 text-[11px] sm:text-xs">
                         {getIdentitySubtitle()}
                       </span>
                     </div>
                     <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                      {Math.min(92, safeBaseWinProb + 2)}% Win Prob
+                      {Math.min(92, safeBaseWinProb + cfg.bonus)}% Win Prob
                     </span>
                   </button>
                 );
@@ -1645,50 +1672,50 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-amber-300 transition-colors">
-                    High Press Gamble (High Risk)
+                    High Press Gamble (High Risk){directiveConfigs.Aggressive51.synergyLabel ? ` · ${directiveConfigs.Aggressive51.synergyLabel}` : ''}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
-                    50% chance: +8% early shock / 50% risk: -6% late burnout
+                    50% chance: +{directiveConfigs.Aggressive51.gambleHigh}% shock surge / 50% risk: {directiveConfigs.Aggressive51.gambleLow}% late burnout
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                  ±7% Dynamic
+                  +{directiveConfigs.Aggressive51.gambleHigh}% / {directiveConfigs.Aggressive51.gambleLow}%
                 </span>
               </button>
 
               {/* Option 3: All Out Attack */}
               <button
-                onClick={() => handlePlay('AllOutAttack', 4)}
+                onClick={() => handlePlay('AllOutAttack', directiveConfigs.AllOutAttack.bonus)}
                 className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-emerald-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-emerald-300 transition-colors">
-                    All Out Attack
+                    All Out Attack{directiveConfigs.AllOutAttack.synergyLabel ? ` · ${directiveConfigs.AllOutAttack.synergyLabel}` : ''}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
-                    Offensive overload (+4% Win Prob) · Higher tempo & goals pace (+3)
+                    Offensive overload (+{directiveConfigs.AllOutAttack.bonus}% Win Prob) · Higher tempo & goals pace (+3)
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                  {Math.min(92, safeBaseWinProb + 4)}% Win Prob
+                  {Math.min(92, safeBaseWinProb + directiveConfigs.AllOutAttack.bonus)}% Win Prob
                 </span>
               </button>
 
               {/* Option 4: 6:0 Defensive Wall */}
               <button
-                onClick={() => handlePlay('Defense60', 3)}
+                onClick={() => handlePlay('Defense60', directiveConfigs.Defense60.bonus)}
                 className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-indigo-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-indigo-300 transition-colors">
-                    6:0 Defensive Wall
+                    6:0 Defensive Wall{directiveConfigs.Defense60.synergyLabel ? ` · ${directiveConfigs.Defense60.synergyLabel}` : ''}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
-                    Compact barrier (+3% Win Prob) · Low scoring, lane shutdown (-3)
+                    Compact barrier (+{directiveConfigs.Defense60.bonus}% Win Prob) · Low scoring, lane shutdown (-3)
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                  {Math.min(90, safeBaseWinProb + 3)}% Win Prob
+                  {Math.min(92, safeBaseWinProb + directiveConfigs.Defense60.bonus)}% Win Prob
                 </span>
               </button>
             </div>

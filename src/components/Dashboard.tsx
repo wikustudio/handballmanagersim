@@ -7,6 +7,7 @@ import { Club, PressureChoice, PressureMoment, UniverseMovement, ResolvedCupOutc
 import { useGameStore, POSTSEASON_CHECKPOINT_KEY, pruneCareerHistoryForStorage } from "../store/useGameStore";
 import { isReserveClub } from "../data/gameConstants";
 import { getLeagueSize } from "../engine/engine";
+import { calculateKeyMatchWinProb } from "../engine/matchOdds";
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from "../utils/modManager";
 import { generateLeagueTable, getDecisionDayStandingsSlice } from "../utils/leagueTableGenerator";
 import { getBroadcastingPackage } from "../data/broadcastingPackages";
@@ -1223,7 +1224,17 @@ export function Dashboard({
             opponentOvr: oppOvr,
             playerOvr: state.club.baseOvr,
             playerClubName: state.club.name,
-            baseWinProb: Math.round(Math.max(0.15, Math.min(0.85, 0.5 + (state.club.baseOvr - oppOvr) * 0.02)) * 100),
+            baseWinProb: calculateKeyMatchWinProb({
+              matchType: 'cup_qf',
+              playerOvr: state.club.baseOvr,
+              opponentOvr: oppOvr,
+              tactic: state.tactic,
+              headCoachArchetype: state.headCoachArchetype,
+              managerSkills: state.managerSkills,
+              morale: state.club.morale,
+              fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+              isHome: true,
+            }).baseWinProb,
           };
 
           const winterMatches: any[] = [];
@@ -1275,7 +1286,17 @@ export function Dashboard({
               opponentOvr: euroOppOvr,
               playerOvr: state.club.baseOvr,
               playerClubName: state.club.name,
-              baseWinProb: Math.round(Math.max(0.15, Math.min(0.85, 0.5 + (state.club.baseOvr - euroOppOvr) * 0.02)) * 100),
+              baseWinProb: calculateKeyMatchWinProb({
+                matchType: 'euro_cup_qf',
+                playerOvr: state.club.baseOvr,
+                opponentOvr: euroOppOvr,
+                tactic: state.tactic,
+                headCoachArchetype: state.headCoachArchetype,
+                managerSkills: state.managerSkills,
+                morale: state.club.morale,
+                fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                isHome: true,
+              }).baseWinProb,
             };
             if (useGameStore.getState().euroQualifiedForSf === null) {
               winterMatches.push(euroQfMatch);
@@ -1382,7 +1403,16 @@ export function Dashboard({
                  opponentOvr: oppOvr || 58,
                  playerOvr: state.club.baseOvr,
                  playerClubName: state.club.name,
-                 baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (state.club.baseOvr - (oppOvr || 58)) * 0.02)) * 100),
+                 baseWinProb: calculateKeyMatchWinProb({
+                   matchType: 'cup_sf',
+                   playerOvr: state.club.baseOvr,
+                   opponentOvr: oppOvr || 58,
+                   tactic: state.tactic,
+                   headCoachArchetype: state.headCoachArchetype,
+                   managerSkills: state.managerSkills,
+                   morale: state.club.morale,
+                   isHome: false,
+                 }).baseWinProb,
              });
         }
         
@@ -1433,7 +1463,16 @@ export function Dashboard({
                  opponentOvr: oppOvr || (tier === 1 ? 82 : 72),
                  playerOvr: state.club.baseOvr,
                  playerClubName: state.club.name,
-                 baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (state.club.baseOvr - (oppOvr || 78)) * 0.02)) * 100),
+                 baseWinProb: calculateKeyMatchWinProb({
+                   matchType: 'cup_sf',
+                   playerOvr: state.club.baseOvr,
+                   opponentOvr: oppOvr || (tier === 1 ? 82 : 72),
+                   tactic: state.tactic,
+                   headCoachArchetype: state.headCoachArchetype,
+                   managerSkills: state.managerSkills,
+                   morale: state.club.morale,
+                   isHome: false,
+                 }).baseWinProb,
              });
         } else if (!isReserve && isInNationalCup) {
                  const cupName = realDataActive ? bPackage.nationalCupName : (isGer ? "DHB-Pokal" : "National Cup");
@@ -1552,6 +1591,21 @@ export function Dashboard({
                useGameStore.getState().updateState({ history: curHistDecider });
              }
 
+             const chosenDeciderClub = clubsDb.find(c => c.name === chosenOpponent);
+             const deciderOppOvr = chosenDeciderClub?.baseOvr ?? (preSimOvr + (Math.floor(Math.random() * 5) - 2));
+             const deciderBaseWinProb = calculateKeyMatchWinProb({
+               matchType: 'championship_decider',
+               playerOvr: preSimOvr,
+               opponentOvr: deciderOppOvr,
+               tactic: state.tactic,
+               headCoachArchetype: state.headCoachArchetype,
+               managerSkills: state.managerSkills,
+               morale: state.club.morale,
+               fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+               isHome: directMatch,
+               isDirect: directMatch,
+             }).baseWinProb;
+
              cupRunQueue.push({
                  type: "championship_decider",
                  title: "DECISION DAY!",
@@ -1565,10 +1619,10 @@ export function Dashboard({
                  isDirect: directMatch,
                  tier: tier,
                  numTeams: numTeams,
-                 opponentOvr: preSimOvr + (Math.floor(Math.random() * 5) - 2),
+                 opponentOvr: deciderOppOvr,
                  playerOvr: preSimOvr,
                  playerClubName: state.club.name,
-                 baseWinProb: 50,
+                 baseWinProb: deciderBaseWinProb,
                  standings: getDecisionDayStandingsSlice(
                    deciderPreTable,
                    result.seasonStats.pos
@@ -1598,7 +1652,17 @@ export function Dashboard({
                  opponentOvr: promoPlayoffOppOvr,
                  playerOvr: preSimOvr,
                  playerClubName: state.club.name,
-                 baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (preSimOvr - promoPlayoffOppOvr) * 0.02)) * 100),
+                 baseWinProb: calculateKeyMatchWinProb({
+                   matchType: 'playoff',
+                   playerOvr: preSimOvr,
+                   opponentOvr: promoPlayoffOppOvr,
+                   tactic: state.tactic,
+                   headCoachArchetype: state.headCoachArchetype,
+                   managerSkills: state.managerSkills,
+                   morale: state.club.morale,
+                   fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                   isHome: true,
+                 }).baseWinProb,
                  standings: getDecisionDayStandingsSlice(
                    generateLeagueTable(
                      useGameStore.getState(),
@@ -1739,7 +1803,17 @@ export function Dashboard({
                    opponentOvr: relegationOppOvr,
                    playerOvr: preSimOvr,
                    playerClubName: state.club.name,
-                   baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (preSimOvr - relegationOppOvr) * 0.02)) * 100),
+                   baseWinProb: calculateKeyMatchWinProb({
+                     matchType: 'relegation_playoff',
+                     playerOvr: preSimOvr,
+                     opponentOvr: relegationOppOvr,
+                     tactic: state.tactic,
+                     headCoachArchetype: state.headCoachArchetype,
+                     managerSkills: state.managerSkills,
+                     morale: state.club.morale,
+                     fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                     isHome: true,
+                   }).baseWinProb,
                    standings: getDecisionDayStandingsSlice(
                      relegPreTable,
                      result.seasonStats.pos,
@@ -1760,10 +1834,15 @@ export function Dashboard({
             : undefined;
         const presetEuroSfOvr = presetEuroSfOpp ? state.activeEuroTournament?.sfOpponentOvr : undefined;
 
+        const euroCoachBonus =
+            (state.headCoachArchetype === 'Continental Legend' ? 0.12 : 0) +
+            ((state.managerSkills || []).includes('tactical_mastermind') ? 0.06 : 0);
+
         if (tier === 1 && (preSimEuroStatus === "CL" || preSimEuroStatus === "cl")) {
            let clSfChance = Math.max(0.01, (state.club.baseOvr - 80) / 100) * 1.5;
            if (state.club.baseOvr >= 90) clSfChance = 0.6;
            if (state.club.baseOvr >= 95) clSfChance = 0.85;
+           clSfChance = Math.min(0.92, clSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < clSfChance)) {
                const validClOpps = clubsDb.filter(c => c.baseOvr >= 83 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedClOpp = validClOpps.length > 0 ? validClOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
@@ -1782,13 +1861,23 @@ export function Dashboard({
                    opponentOvr: clOppOvr,
                    playerOvr: state.club.baseOvr,
                    playerClubName: state.club.name,
-                   baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (state.club.baseOvr - clOppOvr) * 0.02)) * 100),
+                   baseWinProb: calculateKeyMatchWinProb({
+                     matchType: 'cl_sf',
+                     playerOvr: state.club.baseOvr,
+                     opponentOvr: clOppOvr,
+                     tactic: state.tactic,
+                     headCoachArchetype: state.headCoachArchetype,
+                     managerSkills: state.managerSkills,
+                     morale: state.club.morale,
+                     isHome: false,
+                   }).baseWinProb,
                });
            }
         } else if (preSimEuroStatus === "EL" || preSimEuroStatus === "el") {
            let elSfChance = Math.max(0.01, (state.club.baseOvr - 75) / 100) * 1.5;
            if (state.club.baseOvr >= 85) elSfChance = 0.6;
            if (state.club.baseOvr >= 90) elSfChance = 0.85;
+           elSfChance = Math.min(0.92, elSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < elSfChance)) {
                const validElOpps = clubsDb.filter(c => c.baseOvr >= 75 && c.baseOvr <= 85 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedElOpp = validElOpps.length > 0 ? validElOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
@@ -1807,13 +1896,23 @@ export function Dashboard({
                    opponentOvr: elOppOvr,
                    playerOvr: state.club.baseOvr,
                    playerClubName: state.club.name,
-                   baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (state.club.baseOvr - elOppOvr) * 0.02)) * 100),
+                   baseWinProb: calculateKeyMatchWinProb({
+                     matchType: 'euro_cup_sf',
+                     playerOvr: state.club.baseOvr,
+                     opponentOvr: elOppOvr,
+                     tactic: state.tactic,
+                     headCoachArchetype: state.headCoachArchetype,
+                     managerSkills: state.managerSkills,
+                     morale: state.club.morale,
+                     isHome: false,
+                   }).baseWinProb,
                });
            }
         } else if (tier === 1 && (preSimEuroStatus === "ECL" || preSimEuroStatus === "ecl")) {
            let eclSfChance = Math.max(0.01, (state.club.baseOvr - 65) / 100) * 1.5;
            if (state.club.baseOvr >= 75) eclSfChance = 0.6;
            if (state.club.baseOvr >= 85) eclSfChance = 0.85;
+           eclSfChance = Math.min(0.92, eclSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < eclSfChance)) {
                const validEclOpps = clubsDb.filter(c => c.baseOvr >= 65 && c.baseOvr <= 75 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedEclOpp = validEclOpps.length > 0 ? validEclOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
@@ -1832,7 +1931,16 @@ export function Dashboard({
                    opponentOvr: eclOppOvr,
                    playerOvr: state.club.baseOvr,
                    playerClubName: state.club.name,
-                   baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (state.club.baseOvr - eclOppOvr) * 0.02)) * 100),
+                   baseWinProb: calculateKeyMatchWinProb({
+                     matchType: 'euro_cup_sf',
+                     playerOvr: state.club.baseOvr,
+                     opponentOvr: eclOppOvr,
+                     tactic: state.tactic,
+                     headCoachArchetype: state.headCoachArchetype,
+                     managerSkills: state.managerSkills,
+                     morale: state.club.morale,
+                     isHome: false,
+                   }).baseWinProb,
                });
            }
         }
@@ -2768,7 +2876,16 @@ export function Dashboard({
                   opponentOvr: finalOppOvr,
                   playerOvr: match.playerOvr,
                   playerClubName: match.playerClubName,
-                  baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (match.playerOvr - finalOppOvr) * 0.02)) * 100),
+                  baseWinProb: calculateKeyMatchWinProb({
+                    matchType: 'cup_final',
+                    playerOvr: match.playerOvr,
+                    opponentOvr: finalOppOvr,
+                    tactic: state.tactic,
+                    headCoachArchetype: state.headCoachArchetype,
+                    managerSkills: state.managerSkills,
+                    morale: state.club.morale,
+                    isHome: Boolean(match.isAmateurCup),
+                  }).baseWinProb,
               });
          } else if (match.type === 'cl_final') {
              const ihfCandidates = clubsDb
@@ -2800,7 +2917,16 @@ export function Dashboard({
                  opponentOvr: ihfOppOvr,
                  playerOvr: match.playerOvr,
                  playerClubName: match.playerClubName,
-                 baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (match.playerOvr - ihfOppOvr) * 0.02)) * 100),
+                 baseWinProb: calculateKeyMatchWinProb({
+                   matchType: 'ihf_final',
+                   playerOvr: match.playerOvr,
+                   opponentOvr: ihfOppOvr,
+                   tactic: state.tactic,
+                   headCoachArchetype: state.headCoachArchetype,
+                   managerSkills: state.managerSkills,
+                   morale: Math.min(100, (state.club.morale || 75) + 15),
+                   isHome: false,
+                 }).baseWinProb,
              }]);
 
 
@@ -3129,7 +3255,16 @@ export function Dashboard({
                   opponentOvr: finalOppOvr,
                   playerOvr: match.playerOvr,
                   playerClubName: match.playerClubName,
-                  baseWinProb: Math.round(Math.max(0.1, Math.min(0.9, 0.5 + (match.playerOvr - finalOppOvr) * 0.02)) * 100),
+                  baseWinProb: calculateKeyMatchWinProb({
+                    matchType: isEuro ? 'euro_cup_final' : 'cl_final',
+                    playerOvr: match.playerOvr,
+                    opponentOvr: finalOppOvr,
+                    tactic: state.tactic,
+                    headCoachArchetype: state.headCoachArchetype,
+                    managerSkills: state.managerSkills,
+                    morale: state.club.morale,
+                    isHome: false,
+                  }).baseWinProb,
               });
          } else if (match.type === 'euro_cup_final') {
              trackEvent('cup_win', { title: 'euro_cup', club_name: state.club.name });

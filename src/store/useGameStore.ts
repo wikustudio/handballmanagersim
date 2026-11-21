@@ -2788,6 +2788,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 academyLevel: club.academyLevel || 1,
                 tacticTenure: currentTacticTenure,
                 hasTacticalMastermind: (state.managerSkills || []).includes('tactical_mastermind'),
+                headCoachArchetype: state.headCoachArchetype || 'Standard',
+                directorArchetype: state.directorArchetype || 'Standard',
+                fanStrategy: (club as any)?.fanStrategy || state.fanStrategy || 'balanced',
                 previousSeasonRecord: currentHist.length > 0 ? {
                     wins: currentHist[currentHist.length - 1].wins,
                     draws: currentHist[currentHist.length - 1].draws,
@@ -3241,6 +3244,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (state.tactic === 'Fast Break') {
             growthMult += 0.12 * headroomRatio;
         }
+        const activeFanStrat = (club as any)?.fanStrategy || state.fanStrategy || 'balanced';
+        if (activeFanStrat === 'community') {
+            // Grassroots & Family Movement: +25% supporter expansion speed + organic regional base pull
+            const organicGain = Math.max(0, growthMult - 1.0);
+            growthMult += organicGain * 0.25 + 0.04 * headroomRatio;
+        }
         if (relegated) growthMult *= 0.90;
         
         let newFanBase = Math.round(currentFanBase * growthMult);
@@ -3424,7 +3433,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             clubImpact = Math.max(15, clubImpact);
         }
         clubImpact = Math.round(Math.max(0, Math.min(100, clubImpact)));
-        club.morale = Math.round(Math.max(0, Math.min(100, newMorale)));
+        const motivatorMoraleFloor = state.headCoachArchetype === 'Motivator' ? 55 : 0;
+        club.morale = Math.round(Math.max(motivatorMoraleFloor, Math.min(100, newMorale)));
         
         const nextTier = relegated ? Math.min(getMaxTier(club.country || 'GER'), playedTier + 1) : (promoted ? Math.max(1, playedTier - 1) : playedTier);
         club.tier = nextTier;
