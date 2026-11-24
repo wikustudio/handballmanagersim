@@ -41,9 +41,6 @@ export const SEO: React.FC<SEOProps> = ({
       <link rel="alternate" hrefLang="en" href="https://handballmanagersim.com/" />
       <link rel="alternate" hrefLang="de" href="https://handballmanagersim.com/?lang=de" />
       <link rel="alternate" hrefLang="es" href="https://handballmanagersim.com/?lang=es" />
-      <link rel="alternate" hrefLang="fr" href="https://handballmanagersim.com/?lang=fr" />
-      <link rel="alternate" hrefLang="da" href="https://handballmanagersim.com/?lang=da" />
-      <link rel="alternate" hrefLang="pl" href="https://handballmanagersim.com/?lang=pl" />
 
       {/* OpenGraph / Facebook / Discord preview cards */}
       <meta property="og:type" content={type} />
