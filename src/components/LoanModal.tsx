@@ -35,6 +35,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   const debtAmount = Math.abs(state?.budget || 0);
   const tier = state?.club?.tier || 1;
   const country = state?.club?.country || 'GER';
+  const fm = (val: number) => formatMoney(val, country);
   const standardPrincipal = getBaseLoanPrincipal(tier, country);
 
   // Sync mode and default partial when opened or when state changes
@@ -172,7 +173,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                         {t('Remaining Balance', 'Restschuld')}
                       </span>
                       <span className="text-lg font-semibold text-rose-400 tabular-nums">
-                        {formatMoney(activeLoan.remainingBalance)}
+                        {fm(activeLoan.remainingBalance)}
                       </span>
                     </div>
                     <div className="bg-black/30 rounded-xl p-3 border border-white/[0.04]">
@@ -180,7 +181,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                         {t('Annual Installment', 'Jährliche Rate')}
                       </span>
                       <span className="text-lg font-semibold text-white tabular-nums">
-                        -{formatMoney(activeLoan.annualPayment)}
+                        -{fm(activeLoan.annualPayment)}
                         <span className="text-[10px] text-zinc-400 font-normal">/yr</span>
                       </span>
                     </div>
@@ -188,7 +189,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
 
                   <div className="flex justify-between text-xs text-zinc-400 pt-1 border-t border-white/[0.04]">
                     <span>{t('Original Principal:', 'Ursprünglicher Kredit:')}</span>
-                    <span className="font-semibold text-zinc-200 tabular-nums">{formatMoney(activeLoan.principal)} ({activeLoan.termYears} {t('Years', 'Jahre')})</span>
+                    <span className="font-semibold text-zinc-200 tabular-nums">{fm(activeLoan.principal)} ({activeLoan.termYears} {t('Years', 'Jahre')})</span>
                   </div>
                 </div>
 
@@ -219,7 +220,10 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                   <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 rounded-xl border border-white/[0.04]">
                     <button
                       type="button"
-                      onClick={() => setPayoffTab('full')}
+                      onClick={() => {
+                        setShowConfirmEarlyPay(false);
+                        setPayoffTab('full');
+                      }}
                       className={`py-2 px-3 rounded-lg text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 ${
                         payoffTab === 'full'
                           ? 'bg-emerald-500/[0.08] text-emerald-300 border border-emerald-500/20 shadow-sm'
@@ -232,6 +236,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        setShowConfirmEarlyPay(false);
                         setPayoffTab('partial');
                         if (partialAmount <= 0) {
                           setPartialAmount(Math.min(maxAffordable, activeLoan.annualPayment));
@@ -254,16 +259,16 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                       <div className="bg-black/30 rounded-xl p-3 border border-white/5 flex flex-col gap-1.5">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-zinc-400">{t('Total Debt Balance:', 'Vollständige Restschuld:')}</span>
-                          <span className="font-semibold text-zinc-400 line-through text-xs tabular-nums">{formatMoney(activeLoan.remainingBalance)}</span>
+                          <span className="font-semibold text-zinc-400 line-through text-xs tabular-nums">{fm(activeLoan.remainingBalance)}</span>
                         </div>
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-emerald-400 font-medium">{t('Early Settlement Payoff (-8% Rebate):', 'Vorzeitige Ablöse (-8% Zinsrabatt):')}</span>
-                          <span className="font-semibold text-emerald-400 text-sm tabular-nums">{formatMoney(fullPayoffDiscounted)} <span className="text-[10px] text-emerald-300/80">(-{formatMoney(fullPayoffSaved)})</span></span>
+                          <span className="font-semibold text-emerald-400 text-sm tabular-nums">{fm(fullPayoffDiscounted)} <span className="text-[10px] text-emerald-300/80">(-{fm(fullPayoffSaved)})</span></span>
                         </div>
                         <div className="flex justify-between items-center text-xs pt-1 border-t border-white/[0.04]">
                           <span className="text-zinc-400">{t('Available Treasury:', 'Verfügbarer Kassenbestand:')}</span>
                           <span className={`font-semibold tabular-nums ${state.budget >= fullPayoffDiscounted ? 'text-emerald-400' : 'text-zinc-300'}`}>
-                            {formatMoney(state.budget)}
+                            {fm(state.budget)}
                           </span>
                         </div>
                       </div>
@@ -277,8 +282,8 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             </div>
                             <p className="text-[11px] text-zinc-300 leading-relaxed">
                               {t(
-                                `Retire all ${formatMoney(activeLoan.remainingBalance)} in debt now for ${formatMoney(fullPayoffDiscounted)} (saving ${formatMoney(fullPayoffSaved)} with 8% early settlement rebate). Cancels all future annual installments.`,
-                                `Gesamte Restschuld von ${formatMoney(activeLoan.remainingBalance)} jetzt für ${formatMoney(fullPayoffDiscounted)} tilgen (${formatMoney(fullPayoffSaved)} Zinsersparnis). Alle zukünftigen Raten entfallen.`
+                                `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with 8% early settlement rebate). Cancels all future annual installments.`,
+                                `Gesamte Restschuld von ${fm(activeLoan.remainingBalance)} jetzt für ${fm(fullPayoffDiscounted)} tilgen (${fm(fullPayoffSaved)} Zinsersparnis). Alle zukünftigen Raten entfallen.`
                               )}
                             </p>
                             <div className="flex gap-2">
@@ -294,7 +299,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                                 onClick={() => handleEarlyPayoff(undefined)}
                                 className="flex-1 py-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/30 text-xs font-semibold transition cursor-pointer"
                               >
-                                {t('Pay in Full', 'Vollständig bezahlen')} ({formatMoney(fullPayoffDiscounted)})
+                                {t('Pay in Full', 'Vollständig bezahlen')} ({fm(fullPayoffDiscounted)})
                               </button>
                             </div>
                           </div>
@@ -309,7 +314,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                               className="w-full py-3.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/30 font-semibold text-xs sm:text-sm shadow-sm active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
                             >
                               <i className="fas fa-certificate text-emerald-400" />
-                              <span>{t('Settle Debt Early & Exit Restructuring', 'Schulden vorzeitig ablösen & Sanierungsplan beenden')} ({formatMoney(fullPayoffDiscounted)})</span>
+                              <span>{t('Settle Debt Early & Exit Restructuring', 'Schulden vorzeitig ablösen & Sanierungsplan beenden')} ({fm(fullPayoffDiscounted)})</span>
                             </button>
                             <p className="text-[11px] text-emerald-300/80 text-center font-normal">
                               {t('Full lump sum payment includes an 8% early interest rebate, retires all bank liabilities, and lifts all transfer vetos immediately.', 'Einmalzahlung inkl. 8% Zinsrabatt tilgt alle Verbindlichkeiten, beendet zukünftige Raten und hebt alle Transfer-Sperren sofort auf.')}
@@ -322,14 +327,15 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             <i className="fas fa-circle-exclamation shrink-0" />
                             <span>
                               {t(
-                                `Requires ${formatMoney(Math.max(0, fullPayoffDiscounted - state.budget))} more in treasury for 100% full retirement (${formatMoney(fullPayoffDiscounted)} after 8% rebate).`,
-                                `Es fehlen ${formatMoney(Math.max(0, fullPayoffDiscounted - state.budget))} für eine 100%ige Gesamttilgung (${formatMoney(fullPayoffDiscounted)} nach 8% Rabatt).`
+                                `Requires ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} more in treasury for 100% full retirement (${fm(fullPayoffDiscounted)} after 8% rebate).`,
+                                `Es fehlen ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} für eine 100%ige Gesamttilgung (${fm(fullPayoffDiscounted)} nach 8% Rabatt).`
                               )}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={() => {
+                              setShowConfirmEarlyPay(false);
                               setPayoffTab('partial');
                               setPartialAmount(Math.min(maxAffordable, activeLoan.annualPayment));
                             }}
@@ -345,79 +351,87 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                     /* Tab 2: Partial Repayment */
                     <div className="flex flex-col gap-3 pt-1">
                       {/* Quick Choice Presets */}
-                      <div className="flex flex-col gap-1.5">
-                        <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-                          {t('Quick Payment Presets', 'Schnell-Optionen')}
-                        </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setPartialAmount(Math.min(activeLoan.remainingBalance, activeLoan.annualPayment))}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
-                              partialAmount === Math.min(activeLoan.remainingBalance, activeLoan.annualPayment)
-                                ? 'bg-purple-500/25 border-purple-400 text-purple-200'
-                                : 'bg-black/30 border-white/5 text-zinc-300 hover:bg-white/5'
-                            }`}
-                          >
-                            <span className="block text-[10px] text-zinc-400">{t('1 Year Rate', '1 Jahresrate')}</span>
-                            <span className="font-semibold tabular-nums">{formatMoney(activeLoan.annualPayment)}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPartialAmount(Math.round(activeLoan.remainingBalance * 0.25))}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
-                              partialAmount === Math.round(activeLoan.remainingBalance * 0.25)
-                                ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
-                                : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <span className="block text-[10px] text-zinc-400">25% {t('Debt', 'Schuld')}</span>
-                            <span className="font-semibold tabular-nums">{formatMoney(Math.round(activeLoan.remainingBalance * 0.25))}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPartialAmount(Math.round(activeLoan.remainingBalance * 0.50))}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
-                              partialAmount === Math.round(activeLoan.remainingBalance * 0.50)
-                                ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
-                                : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <span className="block text-[10px] text-zinc-400">50% {t('Debt', 'Schuld')}</span>
-                            <span className="font-semibold tabular-nums">{formatMoney(Math.round(activeLoan.remainingBalance * 0.50))}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPartialAmount(maxAffordable)}
-                            disabled={maxAffordable <= 0}
-                            className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
-                              partialAmount === maxAffordable && maxAffordable > 0
-                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                                : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
-                            }`}
-                          >
-                            <span className="block text-[10px] text-zinc-400">{t('Max Affordable', 'Max. leistbar')}</span>
-                            <span className="font-semibold tabular-nums">{formatMoney(maxAffordable)}</span>
-                          </button>
-                        </div>
-                      </div>
+                      {(() => {
+                        const presetOneYear = Math.min(fullPayoffDiscounted, activeLoan.annualPayment);
+                        const presetQuarter = Math.min(fullPayoffDiscounted, Math.round(activeLoan.remainingBalance * 0.25));
+                        const presetHalf = Math.min(fullPayoffDiscounted, Math.round(activeLoan.remainingBalance * 0.50));
+                        return (
+                          <div className="flex flex-col gap-1.5">
+                            <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+                              {t('Quick Payment Presets', 'Schnell-Optionen')}
+                            </span>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPartialAmount(presetOneYear)}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                                  partialAmount === presetOneYear
+                                    ? 'bg-purple-500/25 border-purple-400 text-purple-200'
+                                    : 'bg-black/30 border-white/5 text-zinc-300 hover:bg-white/5'
+                                }`}
+                              >
+                                <span className="block text-[10px] text-zinc-400">{t('1 Year Rate', '1 Jahresrate')}</span>
+                                <span className="font-semibold tabular-nums">{fm(presetOneYear)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPartialAmount(presetQuarter)}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
+                                  partialAmount === presetQuarter
+                                    ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                                    : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                <span className="block text-[10px] text-zinc-400">25% {t('Debt', 'Schuld')}</span>
+                                <span className="font-semibold tabular-nums">{fm(presetQuarter)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPartialAmount(presetHalf)}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
+                                  partialAmount === presetHalf
+                                    ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                                    : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                <span className="block text-[10px] text-zinc-400">50% {t('Debt', 'Schuld')}</span>
+                                <span className="font-semibold tabular-nums">{fm(presetHalf)}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPartialAmount(maxAffordable)}
+                                disabled={maxAffordable <= 0}
+                                className={`py-2 px-2 rounded-xl text-[11px] font-medium border transition cursor-pointer ${
+                                  partialAmount === maxAffordable && maxAffordable > 0
+                                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                    : 'bg-[#10121a] border-white/[0.04] text-zinc-300 hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                <span className="block text-[10px] text-zinc-400">{t('Max Affordable', 'Max. leistbar')}</span>
+                                <span className="font-semibold tabular-nums">{fm(maxAffordable)}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Custom Amount Controls */}
                       <div className="bg-[#10121a] rounded-xl p-3 border border-white/[0.04] flex flex-col gap-2">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-zinc-400 font-medium">{t('Repayment Sum:', 'Rückzahlungsbetrag:')}</span>
-                          <span className="font-semibold text-white text-base tabular-nums">{formatMoney(partialAmount)}</span>
+                          <span className="font-semibold text-white text-base tabular-nums">{fm(partialAmount)}</span>
                         </div>
 
                         {/* Slider */}
                         <input
                           type="range"
-                          min={Math.min(5000, fullPayoffDiscounted)}
-                          max={Math.min(Math.max(5000, state.budget), fullPayoffDiscounted)}
-                          step={5000}
-                          value={partialAmount}
+                          min={maxAffordable > 0 ? Math.min(5000, maxAffordable) : 0}
+                          max={maxAffordable}
+                          step={maxAffordable >= 5000 ? 5000 : Math.max(1, maxAffordable)}
+                          disabled={maxAffordable <= 0}
+                          value={Math.min(partialAmount, maxAffordable)}
                           onChange={(e) => setPartialAmount(Number(e.target.value))}
-                          className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500"
+                          className="w-full h-2 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-purple-500 disabled:opacity-40 disabled:cursor-not-allowed"
                         />
 
                         {/* Increment chips */}
@@ -429,7 +443,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                               onClick={() => setPartialAmount(prev => Math.min(maxAffordable, prev + inc))}
                               className="px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[10px] font-medium text-zinc-300 border border-white/[0.04] transition cursor-pointer"
                             >
-                              +{formatMoney(inc)}
+                              +{fm(inc)}
                             </button>
                           ))}
                           <button
@@ -451,35 +465,44 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                           <div className="grid grid-cols-2 gap-2 text-[11px]">
                             <div>
                               <span className="text-zinc-400 block">{t('New Remaining Debt:', 'Neue Restschuld:')}</span>
-                              <span className="font-semibold text-white tabular-nums">{formatMoney(simulatedRemaining)}</span>
+                              <span className="font-semibold text-white tabular-nums">{fm(simulatedRemaining)}</span>
                             </div>
                             <div>
                               <span className="text-zinc-400 block">{t('New Annual Rate:', 'Neue Jahresrate:')}</span>
                               <span className="font-semibold text-emerald-400 tabular-nums">
-                                -{formatMoney(simulatedAnnualPayment)}/yr
+                                -{fm(simulatedAnnualPayment)}/yr
                               </span>
                             </div>
                           </div>
                           {annualSavings > 0 && (
                             <div className="text-[10px] text-emerald-300 font-medium pt-1 border-t border-purple-500/20 flex items-center gap-1">
                               <i className="fas fa-arrow-down text-emerald-400" />
-                              <span>{t(`Saves ${formatMoney(annualSavings)} each season in installments!`, `Spart ${formatMoney(annualSavings)} pro Saison an Raten!`)}</span>
+                              <span>{t(`Saves ${fm(annualSavings)} each season in installments!`, `Spart ${fm(annualSavings)} pro Saison an Raten!`)}</span>
                             </div>
                           )}
                         </div>
                       )}
 
-                      {showConfirmEarlyPay && !isFullPayoffSelected ? (
+                      {showConfirmEarlyPay ? (
                         <div className="bg-[#10121a] border border-purple-500/30 rounded-xl p-3 flex flex-col gap-2.5">
                           <div className="text-xs font-semibold text-purple-300 flex items-center gap-1.5">
                             <i className="fas fa-coins" />
-                            <span>{t('Confirm Partial Repayment', 'Vorzeitige Teiltilgung bestätigen')}?</span>
+                            <span>
+                              {partialAmount >= fullPayoffDiscounted
+                                ? t('Confirm Full Debt Retirement', 'Vollständige Tilgung bestätigen')
+                                : t('Confirm Partial Repayment', 'Vorzeitige Teiltilgung bestätigen')}?
+                            </span>
                           </div>
                           <p className="text-[11px] text-zinc-300 leading-relaxed font-normal">
-                            {t(
-                              `Paying ${formatMoney(partialAmount)} (+${formatMoney(partialRebateBonus)} 8% early rebate) reduces your remaining debt to ${formatMoney(simulatedRemaining)} and lowers your annual rate to ${formatMoney(simulatedAnnualPayment)}/season.`,
-                              `Durch Zahlung von ${formatMoney(partialAmount)} (+${formatMoney(partialRebateBonus)} 8% Zinsrabatt) sinkt deine Restschuld auf ${formatMoney(simulatedRemaining)} und die Jahresrate auf ${formatMoney(simulatedAnnualPayment)}/Saison.`
-                            )}
+                            {partialAmount >= fullPayoffDiscounted
+                              ? t(
+                                  `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with 8% early settlement rebate). Cancels all future annual installments.`,
+                                  `Gesamte Restschuld von ${fm(activeLoan.remainingBalance)} jetzt für ${fm(fullPayoffDiscounted)} tilgen (${fm(fullPayoffSaved)} Zinsersparnis). Alle zukünftigen Raten entfallen.`
+                                )
+                              : t(
+                                  `Paying ${fm(partialAmount)} (+${fm(partialRebateBonus)} 8% early rebate) reduces your remaining debt to ${fm(simulatedRemaining)} and lowers your annual rate to ${fm(simulatedAnnualPayment)}/season.`,
+                                  `Durch Zahlung von ${fm(partialAmount)} (+${fm(partialRebateBonus)} 8% Zinsrabatt) sinkt deine Restschuld auf ${fm(simulatedRemaining)} und die Jahresrate auf ${fm(simulatedAnnualPayment)}/Saison.`
+                                )}
                           </p>
                           <div className="flex gap-2">
                             <button
@@ -491,7 +514,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleEarlyPayoff(partialAmount)}
+                              onClick={() => handleEarlyPayoff(partialAmount >= fullPayoffDiscounted ? undefined : partialAmount)}
                               className="flex-1 py-2.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/30 text-xs font-semibold transition cursor-pointer"
                             >
                               {t('Execute Payment', 'Zahlung ausführen')}
@@ -514,10 +537,10 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                         >
                           <i className="fas fa-hand-holding-dollar" />
                           {canAffordPartial
-                            ? `${t('Make Early Payment', 'Sondertilgung leisten')} (${formatMoney(partialAmount)})`
+                            ? `${t('Make Early Payment', 'Sondertilgung leisten')} (${fm(partialAmount)})`
                             : partialAmount <= 0
                             ? t('Select Payment Amount', 'Betrag auswählen')
-                            : `${t('Insufficient Treasury', 'Unzureichendes Budget')} (${formatMoney(partialAmount)})`}
+                            : `${t('Insufficient Treasury', 'Unzureichendes Budget')} (${fm(partialAmount)})`}
                         </button>
                       )}
                     </div>
@@ -559,7 +582,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                           {loanMode === 'consolidation' && <i className="fas fa-check-circle text-purple-400 text-xs" />}
                         </div>
                         <span className="text-[11px] text-emerald-400 font-semibold tabular-nums">
-                          +{formatMoney(debtAmount)}
+                          +{fm(debtAmount)}
                         </span>
                         <span className="text-[10px] text-zinc-400 font-normal">
                           {t('Clears 100% of negative deficit', 'Deckt 100% des Defizits')}
@@ -580,7 +603,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                           {loanMode === 'commercial' && <i className="fas fa-check-circle text-purple-400 text-xs" />}
                         </div>
                         <span className="text-[11px] text-zinc-200 font-semibold tabular-nums">
-                          +{formatMoney(standardPrincipal)}
+                          +{fm(standardPrincipal)}
                         </span>
                         <span className="text-[10px] text-zinc-400 font-normal">
                           Tier {tier} Standard Cap
@@ -599,7 +622,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                         : t('Approved Loan Capital', 'Bewilligtes Darlehen')}
                     </span>
                     <span className="text-2xl font-semibold text-emerald-400 tabular-nums">
-                      +{formatMoney(effectivePrincipal)}
+                      +{fm(effectivePrincipal)}
                     </span>
                   </div>
                   <span className="text-xs text-zinc-400 bg-white/[0.03] border border-white/[0.04] px-2.5 py-1 rounded-xl font-medium">
@@ -634,7 +657,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             {isSelected && <i className="fas fa-circle-check text-purple-400 text-xs" />}
                           </div>
                           <div className="text-[11px] font-semibold text-zinc-200 tabular-nums">
-                            {formatMoney(opt.annualPayment)}
+                            {fm(opt.annualPayment)}
                             <span className="text-[10px] text-zinc-400 font-normal">/yr</span>
                           </div>
                           <div className="text-[10px] text-zinc-500 mt-0.5 tabular-nums font-normal">
@@ -650,15 +673,15 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                 <div className="bg-[#10121a] border border-white/[0.04] rounded-2xl p-4 flex flex-col gap-2.5 text-xs">
                   <div className="flex justify-between items-center text-zinc-300">
                     <span className="text-zinc-400 font-medium">{t('Annual Repayment Installment:', 'Jährliche Tilgungsrate:')}</span>
-                    <span className="font-semibold text-rose-400 tabular-nums">-{formatMoney(currentOption.annualPayment)} / season</span>
+                    <span className="font-semibold text-rose-400 tabular-nums">-{fm(currentOption.annualPayment)} / season</span>
                   </div>
                   <div className="flex justify-between items-center text-zinc-300">
                     <span className="text-zinc-400 font-medium">{t('Total Interest Over Term:', 'Gesamtzinsen über Laufzeit:')}</span>
-                    <span className="font-semibold text-zinc-200 tabular-nums">+{formatMoney(currentOption.totalInterest)}</span>
+                    <span className="font-semibold text-zinc-200 tabular-nums">+{fm(currentOption.totalInterest)}</span>
                   </div>
                   <div className="flex justify-between items-center text-zinc-300 pt-1.5 border-t border-white/[0.04]">
                     <span className="text-zinc-400 font-medium">{t('Total Amount Repaid:', 'Gesamtrückzahlung:')}</span>
-                    <span className="font-semibold text-white tabular-nums">{formatMoney(currentOption.totalRepayment)}</span>
+                    <span className="font-semibold text-white tabular-nums">{fm(currentOption.totalRepayment)}</span>
                   </div>
                 </div>
 
@@ -671,8 +694,8 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                     </div>
                     <p className="text-xs text-zinc-300 leading-relaxed font-normal">
                       {t(
-                        `Your club will immediately receive +${formatMoney(effectivePrincipal)} in cash. Starting this season, ${formatMoney(currentOption.annualPayment)} will be automatically deducted at each season finish for the next ${selectedTerm} years. Once taken, no additional bank loans can be contracted until fully repaid.`,
-                        `Dein Verein erhält sofort +${formatMoney(effectivePrincipal)} Kassenbestand. Es werden für die nächsten ${selectedTerm} Jahre jeweils ${formatMoney(currentOption.annualPayment)} am Saisonende abgebucht. Keine weiteren Kredite bis zur vollständigen Tilgung.`
+                        `Your club will immediately receive +${fm(effectivePrincipal)} in cash. Starting this season, ${fm(currentOption.annualPayment)} will be automatically deducted at each season finish for the next ${selectedTerm} years. Once taken, no additional bank loans can be contracted until fully repaid.`,
+                        `Dein Verein erhält sofort +${fm(effectivePrincipal)} Kassenbestand. Es werden für die nächsten ${selectedTerm} Jahre jeweils ${fm(currentOption.annualPayment)} am Saisonende abgebucht. Keine weiteren Kredite bis zur vollständigen Tilgung.`
                       )}
                     </p>
                     <div className="flex gap-2.5 pt-1">
@@ -700,7 +723,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                     className="w-full min-h-[48px] py-3.5 rounded-2xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/30 font-semibold text-sm shadow-sm transition active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2 mt-1"
                   >
                     <i className="fas fa-file-signature" />
-                    <span>{t(`Contract ${selectedTerm}-Year Loan`, `${selectedTerm}-Jahres-Kredit aufnehmen`)} (+{formatMoney(effectivePrincipal)})</span>
+                    <span>{t(`Contract ${selectedTerm}-Year Loan`, `${selectedTerm}-Jahres-Kredit aufnehmen`)} (+{fm(effectivePrincipal)})</span>
                   </button>
                 )}
               </div>
@@ -712,7 +735,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
             <div className="flex items-center gap-2 text-xs text-zinc-400">
               <span>{t('Treasury:', 'Kassenbestand:')}</span>
               <span className={`font-semibold tabular-nums ${state.budget >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {formatMoney(state.budget)}
+                {fm(state.budget)}
               </span>
             </div>
             <button

@@ -247,7 +247,12 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                         <CountUp value={totalTrophies} duration={850} />
                       </span>
                     </div>
-                    <span className="text-[11px] text-zinc-500">{domTrophies} Dom · {intTrophies} Intl</span>
+                    <span className="text-[11px] text-zinc-500">
+                      {domTrophies} Dom · {intTrophies} Intl
+                      {Math.max(0, totalTrophies - domTrophies - intTrophies) > 0
+                        ? ` · ${Math.max(0, totalTrophies - domTrophies - intTrophies)} Lower`
+                        : ''}
+                    </span>
                   </div>
 
                   {/* Reputation / Impact */}

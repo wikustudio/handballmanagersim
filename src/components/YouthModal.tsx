@@ -62,6 +62,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
   const hasPlayedTournamentThisSeason = state.youthChampionshipSimulatedYear === state.year;
   const tier = state.club.tier || 1;
   const cleanCountry = (state.club.country || 'GER').trim().toUpperCase();
+  const fm = (val: number) => formatMoney(val, cleanCountry);
   const isExportPowerhouse = ['ARG', 'BRA', 'COL', 'URU', 'CHI', 'ECU'].includes(cleanCountry);
   const trialistsRecruitedThisSeason = pipeline.filter(p => p.isTrialist && (p.enrolledYear === state.year || !p.enrolledYear)).length;
   const isTrialistLimitReached = trialistsRecruitedThisSeason >= 1 || (state.schoolTrialistsThisSeason || 0) >= 1;
@@ -368,7 +369,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                 {t('TREASURY', 'BUDGET')}
               </span>
               <span className={`text-lg sm:text-xl font-semibold tracking-tight tabular-nums ${state.budget < 0 ? 'text-rose-400' : 'text-white'}`}>
-                <CountUp value={state.budget} formatValue={formatMoney} duration={600} />
+                <CountUp value={state.budget} formatValue={fm} duration={600} />
               </span>
             </div>
 
@@ -616,16 +617,16 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                             onProtectYouth?.(p.id);
                             setScoutNotice({
                               type: 'success',
-                              text: `${p.name} contract shielded (-${formatMoney(protectionCost)})`
+                              text: `${p.name} contract shielded (-${fm(protectionCost)})`
                             });
                           }}
                           disabled={state.budget < -creditLimit + protectionCost}
                           className="flex-1 py-1.5 px-3 rounded-xl bg-[#181924] hover:bg-emerald-500/15 text-zinc-200 hover:text-white border border-white/[0.06] hover:border-emerald-500/30 text-xs font-medium transition cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap active:scale-95"
-                          title={`Shield from poachers (-${formatMoney(protectionCost)})`}
+                          title={`Shield from poachers (-${fm(protectionCost)})`}
                         >
                           <i className="fas fa-shield-halved text-[10px] text-emerald-400" />
                           <span>{t('Shield', 'Schützen')}</span>
-                          <span className="tabular-nums font-mono text-emerald-400">-{formatMoney(protectionCost)}</span>
+                          <span className="tabular-nums font-mono text-emerald-400">-{fm(protectionCost)}</span>
                         </button>
                       )}
                     </div>
@@ -690,7 +691,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                         className="py-2 px-2 sm:px-3 rounded-xl bg-[#181924] hover:bg-white/[0.08] text-zinc-200 border border-white/[0.06] text-xs font-medium transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap min-w-0"
                       >
                         <span className="truncate">{t('Sell', 'Verkauf')}</span>
-                        <span className="font-mono text-emerald-400 tabular-nums shrink-0">+{formatMoney(fee)}</span>
+                        <span className="font-mono text-emerald-400 tabular-nums shrink-0">+{fm(fee)}</span>
                       </button>
                     </div>
                   )}
@@ -718,7 +719,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                     </span>
                   </span>
                   <span className="font-mono text-emerald-400 tabular-nums">
-                    -{formatMoney(smallAcquisitionFee)}
+                    -{fm(smallAcquisitionFee)}
                   </span>
                 </button>
               )}
@@ -734,7 +735,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                     <span>{t('Foreign', 'Ausland')}</span>
                   </span>
                   <span className="font-mono text-sky-400 tabular-nums">
-                    -{formatMoney(smallAcquisitionFee)}
+                    -{fm(smallAcquisitionFee)}
                   </span>
                 </button>
               )}
@@ -746,7 +747,7 @@ export const YouthModal: React.FC<YouthModalProps> = ({
               >
                 <i className="fas fa-seedling text-emerald-400 text-xs" />
                 <span>{t('Free Trial', 'Schultalent')}</span>
-                <span className="font-mono text-emerald-400 tabular-nums">0 €</span>
+                <span className="font-mono text-emerald-400 tabular-nums">{fm(0)}</span>
               </button>
             </div>
           )}

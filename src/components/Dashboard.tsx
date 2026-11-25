@@ -956,6 +956,11 @@ export function Dashboard({
     state?.club?.name,
     state?.club?.tier,
     state?.club?.country,
+    state?.club?.baseOvr,
+    state?.club?.morale,
+    state?.tactic,
+    state?.headCoachArchetype,
+    state?.managerSkills,
     state?.history,
     clubsDb
   ]);
@@ -963,10 +968,16 @@ export function Dashboard({
   const buildSupercupModalPayload = (scMatch: any) => {
     const pOvr = state.club.baseOvr || 78;
     const oOvr = scMatch.opponentOvr || 78;
-    const baseWinProb =
-      typeof scMatch.baseWinProb === 'number' && !Number.isNaN(scMatch.baseWinProb)
-        ? scMatch.baseWinProb
-        : Math.round(Math.max(0.15, Math.min(0.85, 0.5 + (pOvr - oOvr) * 0.02)) * 100);
+    const baseWinProb = calculateKeyMatchWinProb({
+      matchType: 'domestic_supercup',
+      playerOvr: pOvr,
+      opponentOvr: oOvr,
+      tactic: state.tactic,
+      headCoachArchetype: state.headCoachArchetype,
+      managerSkills: state.managerSkills,
+      morale: state.club.morale,
+      isHome: false,
+    }).baseWinProb;
     return {
       ...scMatch,
       type: 'domestic_supercup',
@@ -4594,7 +4605,7 @@ export function Dashboard({
                         }
                     });
                     const refreshedScore = calculateLiveScore(useGameStore.getState());
-                    useGameStore.getState().updateState({ careerScore: refreshedScore });
+                    useGameStore.getState().updateState({ careerScore: refreshedScore, score: refreshedScore });
                     pendingSeasonResult.careerScore = refreshedScore;
                 }
             }

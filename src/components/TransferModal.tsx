@@ -10,6 +10,7 @@ import {
 import { CountUp } from './CountUp';
 import { ClubLogo } from './ClubLogo';
 import { useModalDismiss } from '../utils/modalUtils';
+import { getLeagueSize } from '../engine/engine';
 
 type TransferCategory = 'all' | 'signings' | 'loans_sales' | 'academy';
 
@@ -117,8 +118,10 @@ export const TransferModal: React.FC<TransferModalProps> = ({
     }
   }
 
-  // Net per match (34 matchdays in a European handball season)
-  const netPerMatch = Math.round(financials.net / 34);
+  const country = state.club.country || 'GER';
+  const fm = (val: number) => formatMoney(val, country);
+  const seasonMatchdays = Math.max(10, (getLeagueSize(state.club.tier || 1, country, state.club.id) - 1) * 2);
+  const netPerMatch = Math.round(financials.net / seasonMatchdays);
 
   return (
     <div
@@ -190,7 +193,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                   state.budget < 0 ? 'text-rose-400' : 'text-white'
                 }`}
               >
-                <CountUp value={state.budget} formatValue={formatMoney} duration={900} />
+                <CountUp value={state.budget} formatValue={fm} duration={900} />
               </span>
             </div>
 
@@ -205,7 +208,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               >
                 <span>
                   {netPerMatch >= 0 ? '+' : ''}
-                  {formatMoney(netPerMatch)}
+                  {fm(netPerMatch)}
                 </span>
               </span>
             </div>
@@ -325,8 +328,8 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     </span>
                     <span className="text-[11px] text-zinc-400 leading-snug">
                       {t(
-                        'Board veto freezes cash transfer fees until €0 net debt. Hard wage cap of 65% on external signings.',
-                        'Vorstands-Veto sperrt Transferausgaben bis 0 € Schulden. 65% Gehaltsobergrenze für Neuzugänge.'
+                        `Board veto freezes cash transfer fees until ${fm(0)} net debt. Hard wage cap of 65% on external signings.`,
+                        `Vorstands-Veto sperrt Transferausgaben bis ${fm(0)} Schulden. 65% Gehaltsobergrenze für Neuzugänge.`
                       )}
                     </span>
                   </div>
@@ -431,7 +434,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
                 <div className="px-2.5 py-1.5 rounded-xl bg-[#181924] border border-white/[0.06] text-right shrink-0 tabular-nums">
                   <span className="font-mono font-semibold text-white text-xs">
-                    -{formatMoney(actionCosts.bidReg)}
+                    -{fm(actionCosts.bidReg)}
                   </span>
                 </div>
               </button>
@@ -505,7 +508,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
                 <div className="px-2.5 py-1.5 rounded-xl bg-[#181924] border border-white/[0.06] text-right shrink-0 tabular-nums">
                   <span className="font-mono font-semibold text-white text-xs">
-                    -{formatMoney(actionCosts.bidKey)}
+                    -{fm(actionCosts.bidKey)}
                   </span>
                 </div>
               </button>
@@ -580,7 +583,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
                       <div className="px-2.5 py-1.5 rounded-xl bg-[#181924] border border-white/[0.06] text-right shrink-0 tabular-nums">
                         <span className="font-mono font-semibold text-amber-400 text-xs">
-                          -{formatMoney(superstarCost)}
+                          -{fm(superstarCost)}
                         </span>
                       </div>
                     </button>
@@ -659,7 +662,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
                       <div className="px-2.5 py-1.5 rounded-xl bg-[#181924] border border-white/[0.06] text-right shrink-0 tabular-nums">
                         <span className="font-mono font-semibold text-amber-400 text-xs">
-                          -{formatMoney(ringerFee)}
+                          -{fm(ringerFee)}
                         </span>
                       </div>
                     </button>
@@ -753,7 +756,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                             className="flex-1 py-1.5 px-2 rounded-xl bg-[#181924] hover:bg-white/[0.08] text-xs font-medium text-zinc-200 border border-white/[0.06] transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed text-center truncate cursor-pointer tabular-nums"
                             title="Sell Bench / Reserve Player"
                           >
-                            Bench +{formatMoney(benchSellValue)} {sellReason}
+                            Bench +{fm(benchSellValue)} {sellReason}
                           </button>
                           <button
                             onClick={(e) => {
@@ -764,7 +767,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                             className="flex-1 py-1.5 px-2 rounded-xl bg-[#181924] hover:bg-emerald-500/15 text-xs font-medium text-emerald-400 border border-white/[0.06] transition-colors active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed text-center truncate cursor-pointer tabular-nums"
                             title="Sell First-Team Starter"
                           >
-                            Starter +{formatMoney(starterSellValue)} {sellReason}
+                            Starter +{fm(starterSellValue)} {sellReason}
                           </button>
                         </>
                       );
@@ -792,14 +795,14 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate">
                       {t(
-                        'Release contract by mutual agreement with €0 severance.',
-                        'Vertrag ohne Abfindung einvernehmlich auflösen.'
+                        `Release contract by mutual agreement with ${fm(0)} severance.`,
+                        `Vertrag ohne Abfindung einvernehmlich auflösen.`
                       )}
                     </div>
                   </div>
                 </div>
                 <span className="text-[10px] font-mono text-zinc-300 uppercase bg-white/[0.03] border border-white/[0.06] px-2 py-1 rounded-lg shrink-0 tabular-nums">
-                  {t('€0 Severance', '0 € Abfindung')}
+                  {t(`${fm(0)} Severance`, `${fm(0)} Abfindung`)}
                 </span>
               </button>
             </div>

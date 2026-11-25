@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ARENA_DESIGN_LIST,
+  ARENA_INTERIOR_LIST,
   buildArenaArchitectureModel,
   resolveArenaScaleTier,
 } from './arenaArchitecture';
@@ -223,3 +224,106 @@ test('attendance scales to center line and directly behind goal first, leaving c
     );
   }
 });
+
+test('all 4 arena interior architecture presets are distinct and independent from court surface design', () => {
+  assert.equal(ARENA_INTERIOR_LIST.length, 4);
+
+  const roofStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.roofStyle));
+  const wallStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.perimeterWallStyle));
+  const seatStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.seatStyle));
+  const riserBases = new Set(ARENA_INTERIOR_LIST.map((p) => p.riserBaseHex));
+
+  assert.equal(roofStyles.size, 4, 'Each interior option must have a distinct roof architecture');
+  assert.equal(wallStyles.size, 4, 'Each interior option must have a distinct perimeter wall architecture');
+  assert.equal(seatStyles.size, 4, 'Each interior option must have a distinct seat shell style');
+  assert.equal(riserBases.size, 4, 'Each interior option must have a distinct riser material palette');
+
+  // Verify interior selection combines cleanly with any court surface design (4x4 = 16 combos)
+  for (const interiorPreset of ARENA_INTERIOR_LIST) {
+    for (const courtPreset of ARENA_DESIGN_LIST) {
+      const model = buildArenaArchitectureModel({
+        capacity: 9500,
+        attendance: 0,
+        designId: courtPreset.id,
+        interiorId: interiorPreset.id,
+        clubColors: sampleColors,
+      });
+      assert.equal(model.interior.id, interiorPreset.id);
+      assert.equal(model.design.id, courtPreset.id);
+      assert.equal(
+        model.resolvedCreaseHex,
+        courtPreset.creasePaintOverride || sampleColors.courtPaintColor
+      );
+    }
+  }
+
+  // Fallback to Classic Cauldron when interiorId is omitted or invalid
+  const fallbackModel = buildArenaArchitectureModel({
+    capacity: 6600,
+    attendance: 0,
+    designId: 'nordic_birch',
+    interiorId: 'unknown_interior',
+    clubColors: sampleColors,
+  });
+  assert.equal(fallbackModel.interior.id, 'hexenkessel_cauldron');
+  assert.equal(fallbackModel.design.id, 'nordic_birch');
+});
+
+test('interior features (filledCorners, vipSuites, pressSeats) have distinct defaults per interior and support explicit overrides', () => {
+  const defaultCombos = new Set(
+    ARENA_INTERIOR_LIST.map((p) =>
+      `${p.defaultFeatures.filledCorners}-${p.defaultFeatures.vipSuites}-${p.defaultFeatures.pressSeats}`
+    )
+  );
+  assert.equal(
+    defaultCombos.size,
+    4,
+    'Each of the 4 interior presets should showcase a unique default feature combination'
+  );
+
+  // Classic Cauldron defaults: open corners, no VIP on 6,600 arena, press seats ON
+  const cauldronDefault = buildArenaArchitectureModel({
+    capacity: 6600,
+    attendance: 6600,
+    designId: 'terracotta_courtside',
+    interiorId: 'hexenkessel_cauldron',
+    clubColors: sampleColors,
+  });
+  assert.equal(cauldronDefault.features.filledCorners, false);
+  assert.equal(cauldronDefault.features.vipSuites, false);
+  assert.equal(cauldronDefault.features.pressSeats, true);
+
+  // Toggling Filled Corners ON adds visual corner seats and keeps 100% sellout exact
+  const cauldronFilled = buildArenaArchitectureModel({
+    capacity: 6600,
+    attendance: 6600,
+    designId: 'terracotta_courtside',
+    interiorId: 'hexenkessel_cauldron',
+    interiorFeatures: { filledCorners: true, vipSuites: true, pressSeats: false },
+    clubColors: sampleColors,
+  });
+  assert.equal(cauldronFilled.features.filledCorners, true);
+  assert.equal(cauldronFilled.features.vipSuites, true);
+  assert.equal(cauldronFilled.features.pressSeats, false);
+  assert.ok(
+    cauldronFilled.totalVisualSeats > cauldronDefault.totalVisualSeats,
+    `Filled corners (${cauldronFilled.totalVisualSeats}) should add visual seats over open corners (${cauldronDefault.totalVisualSeats})`
+  );
+  assert.equal(
+    cauldronFilled.occupiedVisualSeats,
+    cauldronFilled.totalVisualSeats,
+    '100% sellout with filled corners must occupy every visual seat including corner bays'
+  );
+
+  // VIP Fan Strategy activates vipSuites even when preset default has vipSuites: false
+  const cauldronVipStrategy = buildArenaArchitectureModel({
+    capacity: 6600,
+    attendance: 5000,
+    designId: 'terracotta_courtside',
+    interiorId: 'hexenkessel_cauldron',
+    vipEnabled: true,
+    clubColors: sampleColors,
+  });
+  assert.equal(cauldronVipStrategy.features.vipSuites, true);
+});
+

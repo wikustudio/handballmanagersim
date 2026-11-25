@@ -7,12 +7,13 @@ import { getLeagueSize } from '../engine/engine';
 import { getLeagueInfo, getDynamicLeagueAvgOvr, getDomesticCupInfo, isReserveClub, getMaxTier, getLeagueScaledVal, formatMoney } from '../data/gameConstants';
 import { getContinentalCupNames } from '../utils/regionHelpers';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
-import { isAnyModActive } from '../utils/modManager';
+import { isAnyModActive, getActiveClubs } from '../utils/modManager';
 import { BroadcastLogo } from './BroadcastLogo';
 import { CountUp } from './CountUp';
 import { ClubLogo } from './ClubLogo';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { getPressureTier } from '../engine/pressureEngine';
+import { resolveMidSeasonStanding } from '../utils/courtsideStats';
 
 interface WinterBreakModalProps {
   state: GameState;
@@ -91,23 +92,33 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
   const initializedYearRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const numTeams = getLeagueSize(tier, country, state.club.id, tier, country);
-    setNumLeagueTeams(numTeams);
     const computedLeagueAvg = Math.round(getDynamicLeagueAvgOvr(state, tier, country));
     setLeagueAvg(computedLeagueAvg);
-    let ovrDiff = state.club.baseOvr - computedLeagueAvg;
 
-    const morale = state.club.morale ?? 100;
-    if (morale <= 30) ovrDiff -= 3;
-    else if (morale <= 50) ovrDiff -= 1;
-    else if (morale >= 90) ovrDiff += 1;
+    const activePool = getActiveClubs(country);
+    const liveStanding = resolveMidSeasonStanding(state, activePool);
 
-    const diffMultiplier = (numTeams / 18) * 1.2;
-    const seed = ((state.year || 2026) * 131 + Number(state.club.id || 1) * 37) % 997;
-    const deterministicOffset = ((seed / 997) * 2) - 1;
-    const rawPos = (numTeams / 2 + 0.5) - (ovrDiff * diffMultiplier) + deterministicOffset;
-    const approxPos = Math.max(1, Math.min(numTeams, Math.round(rawPos)));
+    let numTeams = getLeagueSize(tier, country, state.club.id, tier, country);
+    let approxPos: number;
 
+    if (liveStanding && liveStanding.fromSimulation) {
+      numTeams = liveStanding.numTeams;
+      approxPos = liveStanding.pos;
+    } else {
+      let ovrDiff = state.club.baseOvr - computedLeagueAvg;
+      const morale = state.club.morale ?? 100;
+      if (morale <= 30) ovrDiff -= 3;
+      else if (morale <= 50) ovrDiff -= 1;
+      else if (morale >= 90) ovrDiff += 1;
+
+      const diffMultiplier = (numTeams / 18) * 1.2;
+      const seed = ((state.year || 2026) * 131 + Number(state.club.id || 1) * 37) % 997;
+      const deterministicOffset = ((seed / 997) * 2) - 1;
+      const rawPos = (numTeams / 2 + 0.5) - (ovrDiff * diffMultiplier) + deterministicOffset;
+      approxPos = Math.max(1, Math.min(numTeams, Math.round(rawPos)));
+    }
+
+    setNumLeagueTeams(numTeams);
     setMidSeasonPos(approxPos);
 
     const targetPos = state.boardTargetPos || Math.floor(numTeams / 2);
@@ -133,7 +144,7 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
       setStatusText(t(lang, 'On Target', 'Im Soll'));
       setStatusTone('sky');
     }
-  }, [state.year, tier, country, state.club.id, state.club.baseOvr, state.club.morale, state.boardTargetPos, lang]);
+  }, [state.year, tier, country, state.club.id, state.club.baseOvr, state.club.morale, state.boardTargetPos, state.pendingSeasonState, lang]);
 
   useEffect(() => {
     if (initializedYearRef.current === state.year) {
@@ -213,7 +224,8 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
 
     const freshStore = useGameStore.getState() as any;
     const oldOvr = freshStore.club?.baseOvr ?? currentBaseOvr;
-    const newOvr = Math.min(100, Math.max(30, oldOvr + change));
+    const ovrCeiling = Math.max(oldOvr, freshStore.maxOvrCap || 100);
+    const newOvr = Math.min(ovrCeiling, Math.max(30, oldOvr + change));
     const actualDelta = newOvr - oldOvr;
     const updatedWorldClubs = { ...(freshStore.worldClubs || {}) };
     if (freshStore.club?.id && updatedWorldClubs[freshStore.club.id]) {
@@ -321,7 +333,7 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
   const isBondingLimitReached = (state.teamBondingThisSeason || 0) >= 1;
   const currentMorale = state.club.morale ?? 100;
   const hasTacticalGenius = (state.managerSkills || []).includes('tactical_mastermind');
-  const currentTactic = state.tactic || 'Balanced 6-0';
+  const currentTactic = state.tactic || 'Balanced';
 
   const seasonOvrLogs = (state.ovrHistory || []).filter(h => h.season === state.year);
   const seasonOvrDelta = seasonOvrLogs.length > 0

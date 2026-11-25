@@ -5,7 +5,7 @@ import { ClubLogo } from './ClubLogo';
 import { TrophyGraphic } from './TrophyGraphic';
 import { getBroadcastingPackage, BroadcastingPackage, cleanBroadcastBadge } from '../data/broadcastingPackages';
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../utils/modManager';
-import { getOvrColor, getClubHomeArena } from '../data/gameConstants';
+import { getOvrColor, getClubHomeArena, isReserveClub } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
 import { calculateKeyMatchWinProb, getTacticalDirectiveConfigs, calculateClutch7mProbs } from '../engine/matchOdds';
 import { useModalScrollLock } from '../utils/modalUtils';
@@ -50,6 +50,8 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   const [finishSuffix, setFinishSuffix] = useState<string>('');
   const intervalRef = useRef<any>(null);
   const resultTimeoutRef = useRef<any>(null);
+  const clutchExecutedRef = useRef<boolean>(false);
+  const hasResolvedRef = useRef<boolean>(false);
   const matchContextRef = useRef<{
     t: number;
     s: [number, number];
@@ -343,15 +345,24 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       return chosenArena;
     }
 
-    const isAmateurCup = Boolean(
-      matchData.isAmateurCup ||
-      matchData.cupName?.toLowerCase().includes('amateur') ||
-      matchData.subtitle?.toLowerCase().includes('amateur') ||
-      matchData.title?.toLowerCase().includes('amateur') ||
-      matchData.cupName?.toLowerCase().includes('regional') ||
-      matchData.subtitle?.toLowerCase().includes('regional') ||
-      (playerClub && playerClub.tier > 2)
-    );
+    const isAmateurCup =
+      matchData.isAmateurCup === false
+        ? false
+        : Boolean(
+            matchData.isAmateurCup ||
+              matchData.cupName?.toLowerCase().includes('amateur') ||
+              matchData.subtitle?.toLowerCase().includes('amateur') ||
+              matchData.title?.toLowerCase().includes('amateur') ||
+              matchData.cupName?.toLowerCase().includes('regional') ||
+              matchData.subtitle?.toLowerCase().includes('regional') ||
+              (matchData.isAmateurCup === undefined &&
+                !isIhfMatch &&
+                !isSupercupMatch &&
+                !matchData.type?.includes('cl_') &&
+                !matchData.type?.includes('euro_') &&
+                playerClub &&
+                playerClub.tier > 2)
+          );
 
     const isQuarterFinal = matchData.type === 'cup_qf' || 
       Boolean(matchData.title?.toLowerCase().includes('quarter')) || 
@@ -429,6 +440,8 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     setMatchEvents([]);
     setIsCupMagic(false);
     setFinishSuffix('');
+    clutchExecutedRef.current = false;
+    hasResolvedRef.current = false;
     return () => {
       if (intervalRef.current) {
         clearTimeout(intervalRef.current);
@@ -1005,7 +1018,15 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     });
   };
 
+  const handleSafeResolve = (won: boolean, finalScore: [number, number]) => {
+    if (hasResolvedRef.current) return;
+    hasResolvedRef.current = true;
+    onResolve(won, finalScore);
+  };
+
   const executeClutch = (type: 'power' | 'bounce' | 'lob' | 'specialist') => {
+    if (clutchExecutedRef.current || clutchDesc !== null) return;
+    clutchExecutedRef.current = true;
     const probs = getClutchProbs();
     const isWin = Math.random() < probs[type];
 
@@ -1023,6 +1044,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     }
     setFinishSuffix(' (p)');
     setClutchDesc(msg);
+    if (resultTimeoutRef.current) clearTimeout(resultTimeoutRef.current);
     resultTimeoutRef.current = setTimeout(() => {
       setStage('result');
     }, simSpeedRef.current === 2 ? 750 : 1300);
@@ -1041,7 +1063,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       } else if (stage === 'result' && (e.key === ' ' || e.code === 'Space' || e.key === 'Enter')) {
         e.preventDefault();
         e.stopPropagation();
-        onResolve(result || false, score as [number, number]);
+        handleSafeResolve(result || false, score as [number, number]);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -1050,13 +1072,14 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
   const getResultWording = () => {
     const tier = matchData.tier || useGameStore.getState().club.tier || 1;
+    const isTier2Reserve = tier === 2 && isReserveClub(playerClub?.name || matchData.playerClubName || '');
     if (matchData.type === 'championship_decider') {
       const lossText = matchData.isDirect
         ? `${matchData.opponentName} wins and steals the championship trophy!`
         : `${matchData.rivalName} wins their fixture and clinches the league title!`;
       return result
         ? `Victory confirmed! You are officially crowned Champions!`
-        : tier > 1
+        : tier > 1 && !isTier2Reserve
         ? `${lossText} However, promotion as league runner-up remains secured!`
         : lossText;
     } else if (matchData.type === 'relegation_playoff') {
@@ -2039,7 +2062,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
             {/* CTA Continue */}
             <button
-              onClick={() => onResolve(result || false, score as [number, number])}
+              onClick={() => handleSafeResolve(result || false, score as [number, number])}
               className="w-full sm:w-auto min-w-[200px] bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:via-yellow-200 hover:to-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider py-3.5 px-8 sm:px-10 rounded-xl transition duration-150 active:scale-[0.98] cursor-pointer shadow-[0_6px_22px_-4px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.6)] border border-amber-300/40 touch-manipulation"
             >
               Continue Career

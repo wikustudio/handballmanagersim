@@ -3754,8 +3754,8 @@ export const calculateClubFinancials = (state: {
   let shareholderDividend = 0;
   if (state.club.isPublic && state.club.ipoPrice && state.club.stockPrice && preTaxOperatingMargin > 0) {
     const baseDividendRate = 0.10; // 10% base slice of profits
-    // The trap: If stock price < IPO price, the multiplier skyrockets.
-    const dividendMultiplier = state.club.ipoPrice / state.club.stockPrice; 
+    // The trap: If stock price < IPO price, the multiplier skyrockets (baseline 10% floor when at/above IPO).
+    const dividendMultiplier = Math.max(1, state.club.ipoPrice / state.club.stockPrice);
     
     const rawDividend = Math.floor(preTaxOperatingMargin * baseDividendRate * dividendMultiplier);
     // Hard clamp at 60% of operating profit to prevent instant bankruptcy, but guarantee misery.

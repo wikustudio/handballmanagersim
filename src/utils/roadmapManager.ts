@@ -305,31 +305,31 @@ export function generateBoardRoadmap(
         rewardCash: getLeagueScaledVal(1, 1000000, country),
       };
     } else if (currentStadium < maxArenaCap) {
-      const megaCapacity = Math.min(maxArenaCap, currentStadium + 2000, 15000);
+      const megaCapacity = Math.min(maxArenaCap, currentStadium + 2000);
       infraGoal = {
         id: `arena_expand_${currentYear}`,
         titleEn: 'Super-Coliseum Expansion',
         titleDe: 'Super-Arena-Ausbau',
-        descriptionEn: `Expand arena capacity to at least ${megaCapacity.toLocaleString()} seats to establish Europe\'s ultimate handball cathedral.`,
+        descriptionEn: `Expand arena capacity to at least ${megaCapacity.toLocaleString()} seats to establish Europe's ultimate handball cathedral.`,
         descriptionDe: `Erweitere die Hallenkapazität auf mindestens ${megaCapacity.toLocaleString()} Plätze.`,
         targetType: 'arena_expansion',
         targetValue: megaCapacity,
         currentValue: currentStadium,
-        completed: currentStadium >= megaCapacity,
+        completed: false,
         rewardMp: 3,
         rewardCash: getLeagueScaledVal(1, 1500000, country),
       };
     } else {
       infraGoal = {
-        id: `academy_expand_${currentYear}`,
-        titleEn: 'World-Class Youth Academy Standards',
-        titleDe: 'Weltklasse-Nachwuchsakademie',
-        descriptionEn: 'Maintain Level 5 Youth Academy excellence across the roadmap cycle.',
-        descriptionDe: 'Halte die Nachwuchsakademie auf Maximalstufe 5.',
-        targetType: 'academy_growth',
-        targetValue: 5,
-        currentValue: currentAcademy,
-        completed: currentAcademy >= 5,
+        id: `domestic_cup_glory_${currentYear}`,
+        titleEn: 'National Cup Supremacy',
+        titleDe: 'Nationaler Pokal-Triumph',
+        descriptionEn: 'With world-class facilities already built, lift the National Cup at least once during this roadmap cycle.',
+        descriptionDe: 'Gewinne mit deiner Weltklasse-Infrastruktur mindestens einmal den nationalen Pokal in diesem Zyklus.',
+        targetType: 'domestic_cup_glory',
+        targetValue: 1,
+        currentValue: 0,
+        completed: false,
         rewardMp: 3,
         rewardCash: getLeagueScaledVal(1, 1000000, country),
       };
@@ -947,6 +947,15 @@ export function evaluateRoadmapProgress(
       case 'european_glory': {
         const hasEuroTrophy = roadmapHistory.some(h => (h.trophiesThisYear?.cl || h.trophiesThisYear?.ecl || h.trophiesThisYear?.el || h.trophiesThisYear?.cwc)) || Boolean(_trophiesWon?.cl || _trophiesWon?.ecl || _trophiesWon?.el || _trophiesWon?.cwc);
         currentVal = hasEuroTrophy ? 1 : 0;
+        if (currentVal >= goal.targetValue) {
+          newlyCompleted = true;
+        }
+        break;
+      }
+
+      case 'domestic_cup_glory': {
+        const hasDomCupTrophy = roadmapHistory.some(h => Boolean(h.trophiesThisYear?.dfb)) || Boolean(_trophiesWon?.dfb);
+        currentVal = hasDomCupTrophy ? 1 : 0;
         if (currentVal >= goal.targetValue) {
           newlyCompleted = true;
         }

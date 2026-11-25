@@ -9,6 +9,7 @@ import { ClubLogo } from './ClubLogo';
 import { BroadcastLogo } from './BroadcastLogo';
 import { TrophyGraphic } from './TrophyGraphic';
 import { triggerRealisticConfetti } from '../utils/confettiHelper';
+import { isReserveClub } from '../data/gameConstants';
 
 interface Match {
     id: string;
@@ -40,6 +41,15 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
     const [champion, setChampion] = useState<string | null>(null);
     const [isSimulating, setIsSimulating] = useState(false);
     const hasCompletedRef = useRef(false);
+    const simTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (simTimeoutRef.current) {
+                clearTimeout(simTimeoutRef.current);
+            }
+        };
+    }, []);
 
     const handleCloseModal = () => {
         if (!hasCompletedRef.current && round >= 1) {
@@ -82,7 +92,7 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
     useEffect(() => {
         if (pipelineCount < 6) return;
         const mergedClubs = getActiveClubs(country).map(c => mergeClubWithWorldState(c, state.worldClubs?.[c.id]));
-        let aiClubs = mergedClubs.filter(c => (c.country || 'GER').trim().toUpperCase() === country && c.id !== state.club.id && !/\s(II|B)$/i.test(c.name))
+        let aiClubs = mergedClubs.filter(c => (c.country || 'GER').trim().toUpperCase() === country && c.id !== state.club.id && !isReserveClub(c.name))
             .sort((a, b) => a.tier - b.tier)
             .slice(0, 7)
             .map(c => {
@@ -92,7 +102,7 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
             });
 
         if (aiClubs.length < 7) {
-            const extraClubs = mergedClubs.filter(c => c.id !== state.club.id && !aiClubs.some(ac => ac.name.startsWith(c.name)))
+            const extraClubs = mergedClubs.filter(c => c.id !== state.club.id && !isReserveClub(c.name) && !aiClubs.some(ac => ac.name === c.name + ' U19'))
                 .slice(0, 7 - aiClubs.length)
                 .map(c => {
                     const aiSeniorOvr = c.baseOvr || 65;
@@ -190,7 +200,8 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
         if (isSimulating) return;
         setIsSimulating(true);
 
-        setTimeout(() => {
+        if (simTimeoutRef.current) clearTimeout(simTimeoutRef.current);
+        simTimeoutRef.current = setTimeout(() => {
             if (round === 0) {
                 const played = qfMatches.map(simulateMatch);
                 setQfMatches(played);
@@ -231,8 +242,10 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
                     } catch (err) {
                         console.error('Confetti trigger error:', err);
                     }
-                    hasCompletedRef.current = true;
-                    onComplete(true);
+                    if (!hasCompletedRef.current) {
+                        hasCompletedRef.current = true;
+                        onComplete(true);
+                    }
                 } else if (!hasCompletedRef.current) {
                     hasCompletedRef.current = true;
                     onComplete(false);
@@ -243,7 +256,7 @@ export const YouthChampionshipModal: React.FC<YouthChampionshipModalProps> = ({ 
     };
 
     const getClubForTeam = (teamU19Name: string) => {
-        const isPlayer = teamU19Name === state.club.name + ' U19' || teamU19Name.toLowerCase().startsWith(state.club.name.toLowerCase());
+        const isPlayer = teamU19Name.trim().toLowerCase() === (state.club.name + ' U19').trim().toLowerCase();
         if (isPlayer) {
             return {
                 name: state.club.name,

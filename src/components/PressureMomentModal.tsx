@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Club, Language, PressureChoice, PressureMoment } from '../types';
 import { getPressureTier } from '../engine/pressureEngine';
@@ -26,6 +26,10 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
   const [resolvedMoment, setResolvedMoment] = useState<PressureMoment | null>(() =>
     moment.resolvedChoiceId ? moment : null
   );
+
+  useEffect(() => {
+    setResolvedMoment(moment.resolvedChoiceId ? moment : null);
+  }, [moment.id, moment.resolvedChoiceId]);
 
   const storeSnapshot = useGameStore();
   const activeMoment = resolvedMoment || moment;
@@ -94,6 +98,7 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
   }[tierInfo.tone];
 
   const handleChoose = (choiceId: PressureChoice['id']) => {
+    if (isResolved) return;
     const result = onSelectChoice(choiceId);
     if (result) {
       setResolvedMoment(result);

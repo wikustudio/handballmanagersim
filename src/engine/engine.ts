@@ -368,9 +368,10 @@ export function calculateProbabilisticSeason(
   const expectedSafetyPts = Math.round(championPts - ((relegationThreshold - 2) / Math.max(1, numTeams - 1)) * (championPts - bottomPts));
 
   const titleRaceChance = tier === 1 ? 0.60 : 0.33;
+  const canContestPromotionPlayoff = tier > 1 && !(isReserveClub(team.name) && tier === 2);
   if ((approxPos === 1 || approxPos === 2) && Math.random() < titleRaceChance) {
     ddType = 'title';
-  } else if (approxPos === 3 && Math.random() < 0.33) {
+  } else if (canContestPromotionPlayoff && approxPos === 3 && Math.random() < 0.33) {
     ddType = 'promotion_playoff';
   } else if (approxPos === relegationThreshold - 1) {
     // Relegation playoff spot (e.g. 16th place)

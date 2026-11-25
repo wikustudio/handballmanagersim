@@ -352,7 +352,7 @@ const OfferCard: React.FC<{ club: Club; lang: Language; onAccept: () => void; t:
         <div className="flex flex-col text-right">
           <span className="text-[10px] uppercase tracking-wider text-zinc-500 font-medium">{t('Starting Budget', 'Startbudget')}</span>
           <span className="text-xs font-semibold text-emerald-400 tabular-nums">
-            {formatMoney(getStartingBudget(club.tier, club.country || 'GER'))}
+            {formatMoney(getStartingBudget(club.tier, club.country || 'GER'), club.country || 'GER')}
           </span>
         </div>
       </div>

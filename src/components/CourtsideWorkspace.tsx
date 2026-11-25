@@ -13,7 +13,14 @@ import {
   MANAGER_SKILLS,
 } from '../data/gameConstants';
 import { buildCourtsideAnalytics, LiveSeasonProgress } from '../utils/courtsideStats';
-import { ARENA_DESIGN_LIST, ArenaDesignId } from '../utils/arenaArchitecture';
+import {
+  ARENA_DESIGN_LIST,
+  ARENA_INTERIOR_LIST,
+  ARENA_INTERIOR_PRESETS,
+  ArenaDesignId,
+  ArenaInteriorFeatures,
+  ArenaInteriorId,
+} from '../utils/arenaArchitecture';
 import { buildOfficeArchitectureModel } from '../utils/officeArchitecture';
 import { getBaseLoanPrincipal, calculateLoanTerms } from '../utils/loanManager';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
@@ -146,6 +153,34 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
   const activeArenaDesign: ArenaDesignId =
     (state.club as any)?.arenaDesign || 'terracotta_courtside';
+  const activeArenaInterior: ArenaInteriorId =
+    (state.club as any)?.arenaInterior || 'hexenkessel_cauldron';
+  const presetFeatureDefaults =
+    ARENA_INTERIOR_PRESETS[activeArenaInterior]?.defaultFeatures || {
+      filledCorners: false,
+      vipSuites: false,
+      pressSeats: true,
+    };
+  const savedArenaFeatures = ((state.club as any)?.arenaInteriorFeatures || {}) as Partial<ArenaInteriorFeatures>;
+  const currentFanStrategy = (state.club as any)?.fanStrategy || state.fanStrategy || 'balanced';
+  const activeInteriorFeatures: ArenaInteriorFeatures = useMemo(
+    () => ({
+      filledCorners: savedArenaFeatures.filledCorners ?? presetFeatureDefaults.filledCorners,
+      vipSuites:
+        savedArenaFeatures.vipSuites ??
+        (presetFeatureDefaults.vipSuites || currentFanStrategy === 'corporate'),
+      pressSeats: savedArenaFeatures.pressSeats ?? presetFeatureDefaults.pressSeats,
+    }),
+    [
+      savedArenaFeatures.filledCorners,
+      savedArenaFeatures.vipSuites,
+      savedArenaFeatures.pressSeats,
+      presetFeatureDefaults.filledCorners,
+      presetFeatureDefaults.vipSuites,
+      presetFeatureDefaults.pressSeats,
+      currentFanStrategy,
+    ]
+  );
 
   const handleSelectArenaDesign = (designId: ArenaDesignId) => {
     if (!state.club) return;
@@ -155,6 +190,60 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       nextWorldClubs[String(state.club.id)] = {
         ...(nextWorldClubs[String(state.club.id)] || state.club),
         arenaDesign: designId,
+      };
+    }
+    useGameStore.getState().updateState({
+      club: updatedClub,
+      worldClubs: nextWorldClubs,
+    });
+  };
+
+  const handleSelectArenaInterior = (interiorId: ArenaInteriorId) => {
+    if (!state.club) return;
+    const defaults = ARENA_INTERIOR_PRESETS[interiorId]?.defaultFeatures || {
+      filledCorners: false,
+      vipSuites: false,
+      pressSeats: true,
+    };
+    const nextFeatures: ArenaInteriorFeatures = {
+      filledCorners: defaults.filledCorners,
+      vipSuites: defaults.vipSuites || currentFanStrategy === 'corporate',
+      pressSeats: defaults.pressSeats,
+    };
+    const updatedClub = {
+      ...state.club,
+      arenaInterior: interiorId,
+      arenaInteriorFeatures: nextFeatures,
+    };
+    const nextWorldClubs = { ...(state.worldClubs || {}) };
+    if (state.club.id !== undefined) {
+      nextWorldClubs[String(state.club.id)] = {
+        ...(nextWorldClubs[String(state.club.id)] || state.club),
+        arenaInterior: interiorId,
+        arenaInteriorFeatures: nextFeatures,
+      };
+    }
+    useGameStore.getState().updateState({
+      club: updatedClub,
+      worldClubs: nextWorldClubs,
+    });
+  };
+
+  const handleToggleArenaFeature = (featureKey: keyof ArenaInteriorFeatures) => {
+    if (!state.club) return;
+    const nextFeatures: ArenaInteriorFeatures = {
+      ...activeInteriorFeatures,
+      [featureKey]: !activeInteriorFeatures[featureKey],
+    };
+    const updatedClub = {
+      ...state.club,
+      arenaInteriorFeatures: nextFeatures,
+    };
+    const nextWorldClubs = { ...(state.worldClubs || {}) };
+    if (state.club.id !== undefined) {
+      nextWorldClubs[String(state.club.id)] = {
+        ...(nextWorldClubs[String(state.club.id)] || state.club),
+        arenaInteriorFeatures: nextFeatures,
       };
     }
     useGameStore.getState().updateState({
@@ -728,6 +817,8 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     : undefined
                 }
                 overrideDesignId={activeArenaDesign}
+                overrideInteriorId={activeArenaInterior}
+                overrideInteriorFeatures={activeInteriorFeatures}
                 sponsors={activeSponsorBrands}
                 isSimulatingLive={isSimulatingLive}
                 simulationPhase={simulationPhase}
@@ -2034,20 +2125,126 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* 4 Selectable 40x20m Handball Court & Arena Designs */}
+              {/* 4 Selectable Arena Interior Architectures */}
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#14161D]">
-                    40×20m Court Design
+                    Arena Interior Architecture
                   </span>
                   <span className="text-[10px] text-[#525866]">
-                    Applies to Matchday &amp; Arena
+                    Bowl, Roof &amp; Seating
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Select Arena Interior Architecture"
+                  className="grid grid-cols-2 gap-2"
+                >
+                  {ARENA_INTERIOR_LIST.map((interiorPreset) => {
+                    const isSelected = activeArenaInterior === interiorPreset.id;
+                    return (
+                      <button
+                        key={interiorPreset.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => handleSelectArenaInterior(interiorPreset.id)}
+                        className={`p-2.5 sm:p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col gap-1.5 min-h-[64px] ${
+                          isSelected
+                            ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
+                            : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-bold truncate">
+                            {interiorPreset.name}
+                          </span>
+                          <span className="flex items-center gap-0.5 shrink-0">
+                            {interiorPreset.previewSwatches.map((hex, swIdx) => (
+                              <span
+                                key={swIdx}
+                                className="w-2.5 h-2.5 rounded-full border border-white/40"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] leading-snug line-clamp-2 ${
+                            isSelected ? 'text-zinc-300' : 'text-[#6E7381]'
+                          }`}
+                        >
+                          {interiorPreset.subtitle}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Architectural Interior Features (Filled Corners, VIP Suites, Press Seats) */}
+              <div className="flex flex-col gap-2 pt-3 border-t border-black/[0.06]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#14161D]">
+                    Interior Features
+                  </span>
+                  <span className="text-[10px] text-[#525866]">
+                    Corners, Suites &amp; Media
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Toggle Arena Interior Features"
+                  className="grid grid-cols-3 gap-1.5"
+                >
+                  {(
+                    [
+                      { key: 'filledCorners', label: 'Filled Corners' },
+                      { key: 'vipSuites', label: 'VIP Suites' },
+                      { key: 'pressSeats', label: 'Press Seats' },
+                    ] as const
+                  ).map((feat) => {
+                    const isEnabled = activeInteriorFeatures[feat.key];
+                    return (
+                      <button
+                        key={feat.key}
+                        type="button"
+                        aria-pressed={isEnabled}
+                        onClick={() => handleToggleArenaFeature(feat.key)}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-1.5 min-h-[40px] ${
+                          isEnabled
+                            ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
+                            : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
+                        }`}
+                      >
+                        <span className="text-[11px] font-bold truncate">{feat.label}</span>
+                        <span
+                          className={`text-[10px] font-semibold shrink-0 ${
+                            isEnabled ? 'text-emerald-300' : 'text-[#6E7381]'
+                          }`}
+                        >
+                          {isEnabled ? 'On' : 'Off'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4 Selectable 40x20m Handball Court Surfaces */}
+              <div className="flex flex-col gap-2 pt-3 border-t border-black/[0.06]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#14161D]">
+                    40×20m Court Surface
+                  </span>
+                  <span className="text-[10px] text-[#525866]">
+                    Floor &amp; 6m Creases
                   </span>
                 </div>
                 <div
                   role="radiogroup"
                   aria-label="Select 40x20m Handball Arena Court Design"
-                  className="grid grid-cols-2 gap-2"
+                  className="grid grid-cols-2 gap-1.5"
                 >
                   {ARENA_DESIGN_LIST.map((preset) => {
                     const isSelected = activeArenaDesign === preset.id;
@@ -2060,31 +2257,22 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                         role="radio"
                         aria-checked={isSelected}
                         onClick={() => handleSelectArenaDesign(preset.id)}
-                        className={`p-2.5 sm:p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col gap-1.5 min-h-[60px] ${
+                        className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 min-h-[40px] ${
                           isSelected
                             ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                             : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold truncate">{preset.name}</span>
-                          <span className="flex items-center gap-1 shrink-0">
-                            <span
-                              className="w-3 h-3 rounded-full border border-white/40"
-                              style={{ backgroundColor: preset.floorStops[1] }}
-                            />
-                            <span
-                              className="w-3 h-3 rounded-full border border-white/40"
-                              style={{ backgroundColor: swatchCrease }}
-                            />
-                          </span>
-                        </div>
-                        <span
-                          className={`text-[10px] leading-snug line-clamp-2 ${
-                            isSelected ? 'text-zinc-300' : 'text-[#6E7381]'
-                          }`}
-                        >
-                          {preset.subtitle}
+                        <span className="text-[11px] font-bold truncate">{preset.shortLabel}</span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-white/40"
+                            style={{ backgroundColor: preset.floorStops[1] }}
+                          />
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-white/40"
+                            style={{ backgroundColor: swatchCrease }}
+                          />
                         </span>
                       </button>
                     );
@@ -2260,6 +2448,8 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               overrideCapacity={liveClubCapacity}
               overrideAttendance={0}
               overrideDesignId={activeArenaDesign}
+              overrideInteriorId={activeArenaInterior}
+              overrideInteriorFeatures={activeInteriorFeatures}
               sponsors={activeSponsorBrands}
               onSimulate={onSimulate}
               onOpenTactics={onOpenPhilosophy}

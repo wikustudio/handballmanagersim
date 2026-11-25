@@ -4,6 +4,8 @@ import { CourtsideAnalytics, LiveSeasonProgress, resolveArenaColorScheme } from 
 import {
   ArenaArchitectureModel,
   ArenaDesignId,
+  ArenaInteriorFeatures,
+  ArenaInteriorId,
   buildArenaArchitectureModel,
   evaluateArenaSeat,
 } from '../utils/arenaArchitecture';
@@ -40,6 +42,8 @@ interface CourtSimulationCardProps {
   overrideCapacity?: number;
   overrideAttendance?: number;
   overrideDesignId?: ArenaDesignId;
+  overrideInteriorId?: ArenaInteriorId;
+  overrideInteriorFeatures?: Partial<ArenaInteriorFeatures>;
   sponsors?: ActiveSponsorBrand[];
   isSimulatingLive?: boolean;
   simulationPhase?: 'first_half' | 'second_half' | 'full' | 'idle';
@@ -74,6 +78,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   overrideCapacity,
   overrideAttendance,
   overrideDesignId,
+  overrideInteriorId,
+  overrideInteriorFeatures,
   sponsors,
   isSimulatingLive = false,
   simulationPhase = 'full',
@@ -150,6 +156,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     : overrideAttendance ?? analytics.featuredMatch.attendanceNumeric ?? Math.round(effectiveCapacity * 0.85);
   const effectiveDesignId: ArenaDesignId =
     overrideDesignId ?? club?.arenaDesign ?? analytics.arenaDesign ?? 'terracotta_courtside';
+  const effectiveInteriorId: ArenaInteriorId =
+    overrideInteriorId ?? club?.arenaInterior ?? analytics.arenaInterior ?? 'hexenkessel_cauldron';
+  const effectiveInteriorFeatures: Partial<ArenaInteriorFeatures> | undefined =
+    overrideInteriorFeatures ?? club?.arenaInteriorFeatures ?? analytics.arenaInteriorFeatures;
 
   const activeFanStrategy = club?.fanStrategy || simState?.fanStrategy || 'balanced';
   const isVipStrategyActive = activeFanStrategy === 'corporate';
@@ -162,6 +172,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         capacity: effectiveCapacity,
         attendance: effectiveAttendance,
         designId: effectiveDesignId,
+        interiorId: effectiveInteriorId,
+        interiorFeatures: effectiveInteriorFeatures,
         clubColors: activeColors,
         vipEnabled: isVipStrategyActive,
         seed: (analytics.selectedYear || 2026) + String(analytics.clubFullName || '').length * 13,
@@ -170,6 +182,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       effectiveCapacity,
       effectiveAttendance,
       effectiveDesignId,
+      effectiveInteriorId,
+      effectiveInteriorFeatures,
       activeColors,
       isVipStrategyActive,
       analytics.selectedYear,
@@ -316,30 +330,53 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         opponentShort: curOpponentShort,
       } = propsRef.current;
 
-      const { design, tier } = arch;
+      const { design, interior, features, tier } = arch;
 
-      // 1. Arena Bowl Background
+      // 1. Arena Bowl Background (Driven by Selected Interior Architecture)
       const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-      bgGrad.addColorStop(0, design.bowlBgStops[0]);
-      bgGrad.addColorStop(0.5, design.bowlBgStops[1]);
-      bgGrad.addColorStop(1, design.bowlBgStops[2]);
+      bgGrad.addColorStop(0, interior.bowlBgStops[0]);
+      bgGrad.addColorStop(0.5, interior.bowlBgStops[1]);
+      bgGrad.addColorStop(1, interior.bowlBgStops[2]);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      // Subtle arena spotlight glow over center court (scales brighter for bigger roof rigs & 14k+ luxury)
+      // Architectural Ceiling & Spotlight Atmosphere tailored to each Interior Style
       const spotY = curVariant === 'infrastructure' ? H * 0.54 : isCompact ? H * 0.57 : H * 0.55;
-      const spot = ctx.createRadialGradient(W * 0.5, spotY, 16, W * 0.5, spotY, W * (tier.hasLuxuryFinish ? 0.62 : 0.56));
-      spot.addColorStop(
-        0,
-        tier.hasLuxuryFinish
-          ? 'rgba(255, 228, 178, 0.22)'
-          : tier.hasRoofRig
-          ? 'rgba(255, 232, 198, 0.16)'
-          : 'rgba(255, 224, 185, 0.11)'
+      const spot = ctx.createRadialGradient(
+        W * 0.5,
+        spotY,
+        16,
+        W * 0.5,
+        spotY,
+        W * (tier.hasLuxuryFinish ? 0.64 : 0.58)
       );
-      spot.addColorStop(1, 'rgba(16, 22, 36, 0)');
+      spot.addColorStop(0, interior.spotlightRgba);
+      spot.addColorStop(1, interior.spotlightOuterRgba);
       ctx.fillStyle = spot;
       ctx.fillRect(0, 0, W, H);
+
+      if (interior.id === 'nordic_timber_hall') {
+        // Warm diffused Scandinavian skylight glow along upper roof bay
+        const skyGlow = ctx.createLinearGradient(0, 0, 0, H * 0.42);
+        skyGlow.addColorStop(0, 'rgba(255, 232, 194, 0.16)');
+        skyGlow.addColorStop(1, 'rgba(255, 232, 194, 0)');
+        ctx.fillStyle = skyGlow;
+        ctx.fillRect(0, 0, W, H * 0.42);
+      } else if (interior.id === 'cyber_obsidian_arena') {
+        // Crisp broadcast upper rim glow tinted subtly by club LED accent
+        const rimGlow = ctx.createRadialGradient(W * 0.5, H * 0.16, 12, W * 0.5, H * 0.28, W * 0.52);
+        rimGlow.addColorStop(0, 'rgba(56, 189, 248, 0.13)');
+        rimGlow.addColorStop(1, 'rgba(10, 14, 23, 0)');
+        ctx.fillStyle = rimGlow;
+        ctx.fillRect(0, 0, W, H * 0.58);
+      } else if (interior.id === 'mediterranean_palau') {
+        // Warm Mediterranean golden-ochre architectural dome uplight
+        const domeGlow = ctx.createRadialGradient(W * 0.5, H * 0.24, 18, W * 0.5, H * 0.34, W * 0.56);
+        domeGlow.addColorStop(0, 'rgba(245, 196, 120, 0.16)');
+        domeGlow.addColorStop(1, 'rgba(40, 32, 30, 0)');
+        ctx.fillStyle = domeGlow;
+        ctx.fillRect(0, 0, W, H * 0.62);
+      }
 
       // Responsive 3D -> 2D Camera Projection (scales cleanly down to 320px mobile!)
       const hasUpper = tier.upperRows > 0;
@@ -452,11 +489,38 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       ) => {
         const rBase = (isTopDown ? 2.2 : 2.76) * seatScale;
         if (occupant === 'empty') {
-          // Empty structural plastic bucket seat shell
-          ctx.fillStyle = design.emptySeatHex;
-          ctx.fillRect(pt.x - rBase * 0.95, pt.y - rBase * 0.75, rBase * 1.9, rBase * 1.35);
-          ctx.fillStyle = design.emptySeatBackHex;
-          ctx.fillRect(pt.x - rBase * 0.85, pt.y - rBase * 1.05, rBase * 1.7, rBase * 0.45);
+          // Empty structural arena seat tailored to selected interior architecture
+          if (interior.seatStyle === 'timber_frame') {
+            // Nordic Timber: Deep forest cushion framed in pale Scandinavian oak trim
+            ctx.fillStyle = interior.emptySeatHex;
+            ctx.fillRect(pt.x - rBase * 0.92, pt.y - rBase * 0.72, rBase * 1.84, rBase * 1.32);
+            ctx.fillStyle = interior.emptySeatBackHex;
+            ctx.fillRect(pt.x - rBase * 0.96, pt.y - rBase * 1.12, rBase * 1.92, rBase * 0.44);
+            ctx.fillRect(pt.x - rBase * 0.96, pt.y - rBase * 0.68, rBase * 0.24, rBase * 1.2);
+            ctx.fillRect(pt.x + rBase * 0.72, pt.y - rBase * 0.68, rBase * 0.24, rBase * 1.2);
+          } else if (interior.seatStyle === 'sleek_bucket') {
+            // Modern Glass & LED: Sleek obsidian bucket shell with brushed chrome top rail
+            ctx.fillStyle = interior.emptySeatHex;
+            ctx.fillRect(pt.x - rBase * 0.92, pt.y - rBase * 0.75, rBase * 1.84, rBase * 1.35);
+            ctx.fillStyle = interior.emptySeatBackHex;
+            ctx.fillRect(pt.x - rBase * 0.9, pt.y - rBase * 1.04, rBase * 1.8, rBase * 0.34);
+          } else if (interior.seatStyle === 'classic_shell') {
+            // Mediterranean Coliseum: Rounded terracotta-crimson classic stadium shell
+            ctx.fillStyle = interior.emptySeatHex;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y - rBase * 0.12, rBase * 0.92, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = interior.emptySeatBackHex;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y - rBase * 0.52, rBase * 0.78, Math.PI, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Classic Cauldron: Molded dark slate stadium bucket seat
+            ctx.fillStyle = interior.emptySeatHex;
+            ctx.fillRect(pt.x - rBase * 0.95, pt.y - rBase * 0.75, rBase * 1.9, rBase * 1.35);
+            ctx.fillStyle = interior.emptySeatBackHex;
+            ctx.fillRect(pt.x - rBase * 0.85, pt.y - rBase * 1.05, rBase * 1.7, rBase * 0.45);
+          }
           return;
         }
 
@@ -516,7 +580,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
 
         // Subtle bucket-seat base glimpse underneath jumping supporters
         if (fanPose.dyNormalized < -0.55) {
-          ctx.fillStyle = design.emptySeatHex;
+          ctx.fillStyle = interior.emptySeatHex;
           ctx.fillRect(pt.x - rBase * 0.8, pt.y - rBase * 0.35, rBase * 1.6, rBase * 0.75);
         }
 
@@ -626,6 +690,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         upperRows: number;
         cols: number;
         hasVip: boolean;
+        hasPress?: boolean;
       }) => {
         const mapPoint = (along: number, depthOut: number, z: number): Vec2 => {
           if (opts.axis === 'sideline_far' || opts.axis === 'sideline_left_ez') {
@@ -640,28 +705,63 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           return project(opts.baseOffset + depthOut, along, z);
         };
 
+        const effectiveRowRise = opts.rowRise * interior.rakeMultiplier;
         const totalLowerDepth = opts.lowerRows * opts.rowDepth;
-        const totalLowerZ = opts.lowerRows * opts.rowRise;
+        const totalLowerZ = opts.lowerRows * effectiveRowRise;
+        const isBackgroundStand =
+          opts.axis !== 'sideline_near_cutaway' && opts.axis !== 'endzone_right_cutaway';
 
         // Lower Bowl Structural Riser Slab
         const lb0 = mapPoint(opts.spanStart, 0, 0);
         const lb1 = mapPoint(opts.spanEnd, 0, 0);
         const lb2 = mapPoint(opts.spanEnd, totalLowerDepth + 0.04, totalLowerZ);
         const lb3 = mapPoint(opts.spanStart, totalLowerDepth + 0.04, totalLowerZ);
-        fillQuad(lb0, lb1, lb2, lb3, design.riserBaseHex, 'rgba(255,255,255,0.08)');
+        fillQuad(lb0, lb1, lb2, lb3, interior.riserBaseHex, interior.riserEdgeStroke);
 
         // Stepped Terrace Lines on Lower Bowl
-        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = interior.riserEdgeStroke;
+        ctx.lineWidth = 0.85;
         for (let r = 1; r <= opts.lowerRows; r++) {
           const d = r * opts.rowDepth;
-          const z = r * opts.rowRise;
+          const z = r * effectiveRowRise;
           const a = mapPoint(opts.spanStart, d, z);
           const b = mapPoint(opts.spanEnd, d, z);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
           ctx.stroke();
+        }
+
+        // Architectural Concrete / Timber Staircase Aisles
+        const aisleStride = Math.max(7, Math.floor(opts.cols / (tier.aisleCount + 1)));
+        if (isBackgroundStand) {
+          for (let c = aisleStride; c < opts.cols - 1; c += aisleStride) {
+            const tCenter = opts.cols > 1 ? c / (opts.cols - 1) : 0.5;
+            const halfStep = 0.014;
+            const alongA = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.max(0, tCenter - halfStep);
+            const alongB = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.min(1, tCenter + halfStep);
+            const s0 = mapPoint(alongA, 0.01, 0.004);
+            const s1 = mapPoint(alongB, 0.01, 0.004);
+            const s2 = mapPoint(alongB, totalLowerDepth + 0.02, totalLowerZ + 0.004);
+            const s3 = mapPoint(alongA, totalLowerDepth + 0.02, totalLowerZ + 0.004);
+            fillQuad(s0, s1, s2, s3, interior.aisleStepHex);
+
+            // Recessed Concrete Vomitory Entry Portal on Classic Cauldron stands
+            if (interior.perimeterWallStyle === 'vomitories' && opts.lowerRows >= 4) {
+              const vDepthStart = Math.max(0.08, totalLowerDepth * 0.48);
+              const vDepthEnd = Math.min(totalLowerDepth + 0.01, vDepthStart + opts.rowDepth * 1.9);
+              const vZStart = vDepthStart / opts.rowDepth * effectiveRowRise;
+              const vZEnd = vDepthEnd / opts.rowDepth * effectiveRowRise;
+              const vSpan = 0.024;
+              const va = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.max(0.02, tCenter - vSpan);
+              const vb = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.min(0.98, tCenter + vSpan);
+              const vp0 = mapPoint(va, vDepthStart, vZStart + 0.005);
+              const vp1 = mapPoint(vb, vDepthStart, vZStart + 0.005);
+              const vp2 = mapPoint(vb, vDepthEnd, vZEnd + 0.005);
+              const vp3 = mapPoint(va, vDepthEnd, vZEnd + 0.005);
+              fillQuad(vp0, vp1, vp2, vp3, '#0B101B', 'rgba(148,163,184,0.38)');
+            }
+          }
         }
 
         // Draw Lower Bowl Seats (back-to-front or row-by-row)
@@ -672,10 +772,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
 
         for (const r of rowOrderLower) {
           const d = (r + 0.55) * opts.rowDepth;
-          const z = (r + 0.55) * opts.rowRise;
+          const z = (r + 0.55) * effectiveRowRise;
           for (let c = 0; c < opts.cols; c++) {
-            // Leave realistic concrete stair aisles while keeping stands densely packed
-            const aisleStride = Math.max(7, Math.floor(opts.cols / (tier.aisleCount + 1)));
             if (c > 0 && c < opts.cols - 1 && c % aisleStride === 0) continue;
 
             const t = opts.cols > 1 ? c / (opts.cols - 1) : 0.5;
@@ -694,110 +792,494 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           }
         }
 
-        // VIP Hospitality Skybox Gallery — renders on ANY arena size when VIP strategy or 8k+ capacity is active!
+        // VIP Hospitality Skybox Gallery — styled to match selected Interior Architecture
         const renderVipSkyboxBand = (vipD0: number, vipZ0: number, vipD1: number, vipZ1: number) => {
           const v0 = mapPoint(opts.spanStart, vipD0, vipZ0);
           const v1 = mapPoint(opts.spanEnd, vipD0, vipZ0);
           const v2 = mapPoint(opts.spanEnd, vipD1, vipZ1);
           const v3 = mapPoint(opts.spanStart, vipD1, vipZ1);
 
-          fillQuad(
-            v0,
-            v1,
-            v2,
-            v3,
-            tier.hasLuxuryFinish ? 'rgba(18, 22, 34, 0.95)' : 'rgba(22, 28, 44, 0.92)',
-            '#D4AF37'
-          );
+          fillQuad(v0, v1, v2, v3, interior.vipWallHex, interior.vipTrimHex);
 
           const suiteCount = Math.max(
-            3,
+            4,
             Math.min(10, tier.vipSuiteCount || Math.floor(opts.cols / 5))
           );
           for (let sb = 0; sb < suiteCount; sb++) {
             const st0 = sb / suiteCount;
             const st1 = (sb + 1) / suiteCount;
-            const u0 = opts.spanStart + (opts.spanEnd - opts.spanStart) * (st0 + 0.015);
-            const u1 = opts.spanStart + (opts.spanEnd - opts.spanStart) * (st1 - 0.015);
-            const b0 = mapPoint(u0, vipD0 + 0.008, vipZ0 + 0.012);
-            const b1 = mapPoint(u1, vipD0 + 0.008, vipZ0 + 0.012);
-            const b2 = mapPoint(u1, vipD1 - 0.006, vipZ1 - 0.01);
-            const b3 = mapPoint(u0, vipD1 - 0.006, vipZ1 - 0.01);
-            fillQuad(
-              b0,
-              b1,
-              b2,
-              b3,
-              tier.isVipStrategyActive || tier.hasLuxuryFinish
-                ? 'rgba(251, 211, 128, 0.42)'
-                : 'rgba(251, 191, 36, 0.30)',
-              'rgba(246, 208, 118, 0.72)'
-            );
+            const u0 = opts.spanStart + (opts.spanEnd - opts.spanStart) * (st0 + 0.012);
+            const u1 = opts.spanStart + (opts.spanEnd - opts.spanStart) * (st1 - 0.012);
+            const b0 = mapPoint(u0, vipD0 + 0.008, vipZ0 + 0.014);
+            const b1 = mapPoint(u1, vipD0 + 0.008, vipZ0 + 0.014);
+            const b2 = mapPoint(u1, vipD1 - 0.006, vipZ1 - 0.012);
+            const b3 = mapPoint(u0, vipD1 - 0.006, vipZ1 - 0.012);
+            fillQuad(b0, b1, b2, b3, interior.vipGlassHex, interior.vipTrimHex);
 
-            // Warm interior hospitality lounge sconce accent
-            const lamp = mapPoint((u0 + u1) * 0.5, (vipD0 + vipD1) * 0.5, (vipZ0 + vipZ1) * 0.54);
+            // Interior hospitality counter rail along lower glass pane
+            const c0 = mapPoint(u0 + (u1 - u0) * 0.08, vipD0 + 0.025, vipZ0 + (vipZ1 - vipZ0) * 0.28);
+            const c1 = mapPoint(u1 - (u1 - u0) * 0.08, vipD0 + 0.025, vipZ0 + (vipZ1 - vipZ0) * 0.28);
             ctx.beginPath();
-            ctx.arc(lamp.x, lamp.y, 1.5, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(255, 244, 214, 0.90)';
+            ctx.moveTo(c0.x, c0.y);
+            ctx.lineTo(c1.x, c1.y);
+            ctx.strokeStyle =
+              interior.id === 'cyber_obsidian_arena'
+                ? 'rgba(186, 230, 253, 0.55)'
+                : 'rgba(253, 230, 138, 0.52)';
+            ctx.lineWidth = 1.05;
+            ctx.stroke();
+
+            // Warm/ice-white pendant suite ceiling glow
+            const lamp = mapPoint((u0 + u1) * 0.5, (vipD0 + vipD1) * 0.56, vipZ0 + (vipZ1 - vipZ0) * 0.74);
+            ctx.beginPath();
+            ctx.arc(lamp.x, lamp.y, 1.75 * seatScale, 0, Math.PI * 2);
+            ctx.fillStyle =
+              interior.id === 'cyber_obsidian_arena'
+                ? 'rgba(224, 242, 254, 0.96)'
+                : 'rgba(255, 244, 214, 0.94)';
             ctx.fill();
+
+            // Seated VIP hospitality guests inside glass bays on Matchday
+            if (curVariant !== 'infrastructure' && arch.occupancyRatio > 0.1) {
+              const guestFracs = [0.34, 0.66];
+              guestFracs.forEach((gf, gIdx) => {
+                if ((sb * 3 + gIdx) % 5 === 0 && arch.occupancyRatio < 0.72) return;
+                const gp = mapPoint(
+                  u0 + (u1 - u0) * gf,
+                  vipD0 + (vipD1 - vipD0) * 0.36,
+                  vipZ0 + (vipZ1 - vipZ0) * 0.36
+                );
+                const gr = 1.55 * seatScale;
+                ctx.beginPath();
+                ctx.arc(gp.x, gp.y, gr, 0, Math.PI * 2);
+                ctx.fillStyle = gIdx === 0 ? '#0F172A' : colors.homeJerseyColor;
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(gp.x, gp.y - gr * 1.1, gr * 0.62, 0, Math.PI * 2);
+                ctx.fillStyle = '#F2C9A4';
+                ctx.fill();
+              });
+            }
           }
 
-          // Brushed champagne-gold VIP rail cornice along lower and upper skybox edges
-          ctx.strokeStyle = 'rgba(245, 198, 92, 0.88)';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle =
+            interior.fasciaAccentMode === 'dual_neon'
+              ? colors.ledRibbonColor
+              : interior.vipTrimHex;
+          ctx.lineWidth = interior.fasciaAccentMode === 'dual_neon' ? 2.2 : 1.7;
           ctx.beginPath();
           ctx.moveTo(v0.x, v0.y);
           ctx.lineTo(v1.x, v1.y);
           ctx.moveTo(v3.x, v3.y);
           ctx.lineTo(v2.x, v2.y);
           ctx.stroke();
+
+          // Architectural VIP SUITES cornice badge on far sideline
+          if (opts.axis === 'sideline_far' && !isCompact) {
+            const pL = mapPoint(-0.18, vipD1, vipZ1 + 0.01);
+            const pR = mapPoint(0.18, vipD1, vipZ1 + 0.01);
+            const midX = (pL.x + pR.x) * 0.5;
+            const midY = (pL.y + pR.y) * 0.5 - 3.5;
+            const bAng = normalizeReadableBoardAngle(Math.atan2(pR.y - pL.y, pR.x - pL.x));
+            ctx.save();
+            ctx.translate(midX, midY);
+            ctx.rotate(bAng);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+            ctx.fillRect(-26, -5.5, 52, 10.5);
+            ctx.strokeStyle = interior.vipTrimHex;
+            ctx.lineWidth = 0.9;
+            ctx.strokeRect(-26, -5.5, 52, 10.5);
+            ctx.font = '800 6.5px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#FEF3C7';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('VIP SUITES', 0, 0);
+            ctx.restore();
+          }
         };
 
-        // Single-tier arena with VIP Strategy enabled: crown the lower bowl with an illuminated VIP Hospitality Penthouse Band!
-        if (opts.upperRows === 0 && opts.hasVip) {
-          renderVipSkyboxBand(
-            totalLowerDepth + 0.018,
-            totalLowerZ + 0.01,
-            totalLowerDepth + 0.105,
-            totalLowerZ + 0.105
-          );
+        // Dedicated Midfield Press & Broadcast Media Tribune (2 rows of desks, glowing monitors, commentary booths & camera rig)
+        const renderPressTribuneBay = (pressD0: number, pressZ0: number) => {
+          if (!opts.hasPress) return;
+          const isSidelineFar = opts.axis === 'sideline_far';
+          const isEndzoneSide = opts.axis === 'sideline_left_ez';
+          if (!isSidelineFar && !isEndzoneSide) return;
+
+          const pSpanHalf = isSidelineFar ? 0.35 : 0.32;
+          const deckD0 = Math.max(0.03, pressD0 - opts.rowDepth * 1.95);
+          const deckD1 = pressD0 + 0.025;
+          const deckZ0 = Math.max(0.02, pressZ0 - effectiveRowRise * 1.95);
+          const deckZ1 = pressZ0 + 0.024;
+
+          // Recessed press platform slab
+          const pd0 = mapPoint(-pSpanHalf, deckD0, deckZ0);
+          const pd1 = mapPoint(pSpanHalf, deckD0, deckZ0);
+          const pd2 = mapPoint(pSpanHalf, deckD1, deckZ1);
+          const pd3 = mapPoint(-pSpanHalf, deckD1, deckZ1);
+          fillQuad(pd0, pd1, pd2, pd3, '#101724', 'rgba(148, 163, 184, 0.65)');
+
+          // Front vertical press desk parapet fascia
+          const pfTop0 = mapPoint(-pSpanHalf, deckD0, deckZ0 + 0.042);
+          const pfTop1 = mapPoint(pSpanHalf, deckD0, deckZ0 + 0.042);
+          fillQuad(pd0, pd1, pfTop1, pfTop0, '#1E293B', 'rgba(226, 232, 240, 0.55)');
+
+          // 2 Tiered Rows of Press Desks + Glowing Telemetry Monitors + Media Seats/Journalists
+          const deskRows = 2;
+          const deskCols = isCompact ? 6 : 9;
+          for (let dr = 0; dr < deskRows; dr++) {
+            const fracR = (dr + 0.35) / deskRows;
+            const dRow = deckD0 + (deckD1 - deckD0) * fracR;
+            const zRow = deckZ0 + (deckZ1 - deckZ0) * fracR + 0.03;
+
+            // Continuous long press desk surface
+            const dl0 = mapPoint(-pSpanHalf + 0.045, dRow, zRow);
+            const dl1 = mapPoint(pSpanHalf - 0.045, dRow, zRow);
+            const dl2 = mapPoint(pSpanHalf - 0.045, dRow + 0.024, zRow + 0.01);
+            const dl3 = mapPoint(-pSpanHalf + 0.045, dRow + 0.024, zRow + 0.01);
+            fillQuad(
+              dl0,
+              dl1,
+              dl2,
+              dl3,
+              interior.id === 'nordic_timber_hall' ? '#C79F6D' : '#CBD5E1',
+              'rgba(15, 23, 42, 0.5)'
+            );
+
+            for (let dc = 0; dc < deskCols; dc++) {
+              const uDesk =
+                -pSpanHalf + 0.075 + ((pSpanHalf * 2 - 0.15) * dc) / Math.max(1, deskCols - 1);
+              const screenPt = mapPoint(uDesk, dRow + 0.01, zRow + 0.014);
+              const seatPt = mapPoint(uDesk, dRow + 0.034, zRow + 0.018);
+
+              // Glowing press laptop / stats monitor
+              const mw = 3.2 * seatScale;
+              const mh = 2.0 * seatScale;
+              ctx.fillStyle =
+                curVariant === 'infrastructure'
+                  ? 'rgba(56, 189, 248, 0.58)'
+                  : dc % 2 === 0
+                  ? '#38BDF8'
+                  : '#FDE68A';
+              ctx.fillRect(screenPt.x - mw * 0.5, screenPt.y - mh, mw, mh);
+
+              // Media seat (empty executive swivel chair in Infrastructure; journalist with headset on Matchday)
+              if (curVariant === 'infrastructure' || arch.occupancyRatio <= 0.05) {
+                const sr = 1.75 * seatScale;
+                ctx.beginPath();
+                ctx.arc(seatPt.x, seatPt.y, sr, 0, Math.PI * 2);
+                ctx.fillStyle = '#334155';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(241, 245, 249, 0.45)';
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+              } else {
+                const jr = 2.05 * seatScale;
+                ctx.beginPath();
+                ctx.arc(seatPt.x, seatPt.y, jr, 0, Math.PI * 2);
+                ctx.fillStyle = dc % 3 === 0 ? '#1E293B' : dc % 3 === 1 ? '#334155' : '#0F172A';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(seatPt.x, seatPt.y - jr * 1.05, jr * 0.62, 0, Math.PI * 2);
+                ctx.fillStyle = dc % 2 === 0 ? '#E8BE9E' : '#C99672';
+                ctx.fill();
+              }
+            }
+          }
+
+          // Flanking Glazed TV Commentary Booths on Left & Right Ends of Press Tribune
+          if (isSidelineFar) {
+            (
+              [
+                [-pSpanHalf - 0.065, -pSpanHalf + 0.01],
+                [pSpanHalf - 0.01, pSpanHalf + 0.065],
+              ] as const
+            ).forEach(([bu0, bu1]) => {
+              const cb0 = mapPoint(bu0, deckD0 + 0.008, deckZ0 + 0.018);
+              const cb1 = mapPoint(bu1, deckD0 + 0.008, deckZ0 + 0.018);
+              const cb2 = mapPoint(bu1, deckD1, deckZ1 + 0.07);
+              const cb3 = mapPoint(bu0, deckD1, deckZ1 + 0.07);
+              fillQuad(cb0, cb1, cb2, cb3, 'rgba(56, 189, 248, 0.28)', '#E2E8F0');
+            });
+
+            // Centered Midfield Broadcast TV Camera Rig on Press Parapet
+            const camBase = mapPoint(0, deckD0 + 0.006, deckZ0 + 0.055);
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(camBase.x - 4.2 * seatScale, camBase.y - 3.6 * seatScale, 8.4 * seatScale, 4.4 * seatScale);
+            ctx.strokeStyle = '#94A3B8';
+            ctx.lineWidth = 0.85;
+            ctx.strokeRect(camBase.x - 4.2 * seatScale, camBase.y - 3.6 * seatScale, 8.4 * seatScale, 4.4 * seatScale);
+            // Red live tally light on Matchday (amber standby in Infrastructure)
+            ctx.beginPath();
+            ctx.arc(camBase.x + 2.5 * seatScale, camBase.y - 2.3 * seatScale, 1.3 * seatScale, 0, Math.PI * 2);
+            ctx.fillStyle = curVariant === 'infrastructure' ? '#FBBF24' : '#EF4444';
+            ctx.fill();
+
+            // Crisp PRESS label on front fascia
+            const labelMid = mapPoint(0, deckD0, deckZ0 + 0.02);
+            const pressAng = normalizeReadableBoardAngle(
+              Math.atan2(pd1.y - pd0.y, pd1.x - pd0.x)
+            );
+            ctx.save();
+            ctx.translate(labelMid.x, labelMid.y);
+            ctx.rotate(pressAng);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(-18, -4.5, 36, 9);
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 0.85;
+            ctx.strokeRect(-18, -4.5, 36, 9);
+            ctx.font = '800 6px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = '#E0F2FE';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('PRESS', 0, 0);
+            ctx.restore();
+          }
+        };
+
+        // Helper: Architectural Upper Perimeter Back Wall crowning the top of each background stand
+        const renderUpperPerimeterWall = (topDepth: number, topZ: number) => {
+          if (!isBackgroundStand) return;
+          const wallHeight =
+            interior.perimeterWallStyle === 'colonnade_arches'
+              ? 0.24
+              : interior.perimeterWallStyle === 'timber_slats'
+              ? 0.22
+              : interior.perimeterWallStyle === 'glass_led_crown'
+              ? 0.21
+              : 0.17;
+          const wBase0 = mapPoint(opts.spanStart, topDepth, topZ);
+          const wBase1 = mapPoint(opts.spanEnd, topDepth, topZ);
+          const wTop1 = mapPoint(opts.spanEnd, topDepth + 0.015, topZ + wallHeight);
+          const wTop0 = mapPoint(opts.spanStart, topDepth + 0.015, topZ + wallHeight);
+
+          fillQuad(wBase0, wBase1, wTop1, wTop0, interior.wallPrimaryHex, 'rgba(255,255,255,0.12)');
+
+          if (interior.perimeterWallStyle === 'timber_slats') {
+            // Vertical Nordic oak acoustic slats + warm skylight cornice
+            const slatCount = Math.max(14, Math.round(opts.cols * 0.55));
+            for (let si = 1; si < slatCount; si++) {
+              const frac = si / slatCount;
+              const along = opts.spanStart + (opts.spanEnd - opts.spanStart) * frac;
+              const sb = mapPoint(along, topDepth, topZ);
+              const st = mapPoint(along, topDepth + 0.015, topZ + wallHeight);
+              ctx.beginPath();
+              ctx.moveTo(sb.x, sb.y);
+              ctx.lineTo(st.x, st.y);
+              ctx.strokeStyle = si % 2 === 0 ? interior.wallAccentHex : interior.wallSecondaryHex;
+              ctx.lineWidth = si % 4 === 0 ? 1.5 : 0.9;
+              ctx.stroke();
+            }
+            // Warm backlit oak crown beam
+            ctx.beginPath();
+            ctx.moveTo(wTop0.x, wTop0.y);
+            ctx.lineTo(wTop1.x, wTop1.y);
+            ctx.strokeStyle = '#F3D6A7';
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+          } else if (interior.perimeterWallStyle === 'glass_led_crown') {
+            // Smoked panoramic sky-lounge curtain glass + mullions + dual 360° glowing club LED ribbons
+            const panelCount = Math.max(8, Math.round(opts.cols * 0.24));
+            for (let gi = 0; gi < panelCount; gi++) {
+              const f0 = gi / panelCount + 0.008;
+              const f1 = (gi + 1) / panelCount - 0.008;
+              const a0 = opts.spanStart + (opts.spanEnd - opts.spanStart) * f0;
+              const a1 = opts.spanStart + (opts.spanEnd - opts.spanStart) * f1;
+              const gp0 = mapPoint(a0, topDepth + 0.003, topZ + 0.025);
+              const gp1 = mapPoint(a1, topDepth + 0.003, topZ + 0.025);
+              const gp2 = mapPoint(a1, topDepth + 0.012, topZ + wallHeight - 0.03);
+              const gp3 = mapPoint(a0, topDepth + 0.012, topZ + wallHeight - 0.03);
+              fillQuad(
+                gp0,
+                gp1,
+                gp2,
+                gp3,
+                gi % 2 === 0 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(148, 163, 184, 0.16)',
+                'rgba(226, 232, 240, 0.32)'
+              );
+            }
+            // Lower & Upper glowing club-accent LED strips along the crown wall
+            ctx.save();
+            ctx.strokeStyle = colors.ledRibbonColor;
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(wTop0.x, wTop0.y);
+            ctx.lineTo(wTop1.x, wTop1.y);
+            ctx.stroke();
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(wBase0.x, wBase0.y);
+            ctx.lineTo(wBase1.x, wBase1.y);
+            ctx.stroke();
+            ctx.restore();
+          } else if (interior.perimeterWallStyle === 'colonnade_arches') {
+            // Iconic Mediterranean vaulted stone colonnade gallery with warm sunlit clerestory arches
+            const archCount = Math.max(5, Math.min(10, Math.round(opts.cols * 0.18)));
+            for (let ai = 0; ai < archCount; ai++) {
+              const f0 = ai / archCount + 0.018;
+              const f1 = (ai + 1) / archCount - 0.018;
+              const fMid = (f0 + f1) * 0.5;
+              const a0 = opts.spanStart + (opts.spanEnd - opts.spanStart) * f0;
+              const a1 = opts.spanStart + (opts.spanEnd - opts.spanStart) * f1;
+              const aMid = opts.spanStart + (opts.spanEnd - opts.spanStart) * fMid;
+              const pBotL = mapPoint(a0, topDepth + 0.004, topZ + 0.018);
+              const pBotR = mapPoint(a1, topDepth + 0.004, topZ + 0.018);
+              const pMidL = mapPoint(a0, topDepth + 0.009, topZ + wallHeight * 0.58);
+              const pMidR = mapPoint(a1, topDepth + 0.009, topZ + wallHeight * 0.58);
+              const pCrown = mapPoint(aMid, topDepth + 0.013, topZ + wallHeight * 0.90);
+
+              ctx.beginPath();
+              ctx.moveTo(pBotL.x, pBotL.y);
+              ctx.lineTo(pMidL.x, pMidL.y);
+              ctx.quadraticCurveTo(pCrown.x, pCrown.y, pMidR.x, pMidR.y);
+              ctx.lineTo(pBotR.x, pBotR.y);
+              ctx.closePath();
+              ctx.fillStyle = 'rgba(255, 214, 148, 0.34)';
+              ctx.fill();
+              ctx.strokeStyle = interior.wallAccentHex;
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+            }
+            // Sculpted travertine stone cornice cap
+            ctx.beginPath();
+            ctx.moveTo(wTop0.x, wTop0.y);
+            ctx.lineTo(wTop1.x, wTop1.y);
+            ctx.strokeStyle = interior.wallAccentHex;
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+
+            // Midfield Presidential Royal Tribune Box on the Far Sideline
+            if (opts.axis === 'sideline_far') {
+              const r0 = mapPoint(-0.22, topDepth - 0.01, topZ - 0.01);
+              const r1 = mapPoint(0.22, topDepth - 0.01, topZ - 0.01);
+              const r2 = mapPoint(0.22, topDepth + 0.014, topZ + wallHeight * 0.72);
+              const r3 = mapPoint(-0.22, topDepth + 0.014, topZ + wallHeight * 0.72);
+              fillQuad(r0, r1, r2, r3, '#4B2822', '#E3C79E');
+            }
+          } else {
+            // Classic Cauldron: Industrial steel pilasters + concourse safety bays
+            const bayCount = Math.max(5, Math.round(opts.cols * 0.16));
+            for (let bi = 1; bi < bayCount; bi++) {
+              const frac = bi / bayCount;
+              const along = opts.spanStart + (opts.spanEnd - opts.spanStart) * frac;
+              const pb = mapPoint(along, topDepth, topZ);
+              const pt = mapPoint(along, topDepth + 0.015, topZ + wallHeight);
+              ctx.beginPath();
+              ctx.moveTo(pb.x, pb.y);
+              ctx.lineTo(pt.x, pt.y);
+              ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+            }
+            ctx.beginPath();
+            ctx.moveTo(wTop0.x, wTop0.y);
+            ctx.lineTo(wTop1.x, wTop1.y);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+        };
+
+        // Midfield Press & Broadcast Media Tribune mounted at upper rim of Lower Bowl
+        if (opts.hasPress) {
+          renderPressTribuneBay(totalLowerDepth + 0.01, totalLowerZ);
         }
 
-        // Multi-tier Upper Deck + Mezzanine VIP Hospitality Skybox Ribbon
+        // Single-tier arena with VIP Suites enabled: crown the lower bowl with an illuminated VIP Hospitality Penthouse Band!
+        let crownDepth = totalLowerDepth + 0.04;
+        let crownZ = totalLowerZ;
+        if (opts.upperRows === 0 && opts.hasVip) {
+          renderVipSkyboxBand(
+            totalLowerDepth + 0.02,
+            totalLowerZ + 0.012,
+            totalLowerDepth + 0.135,
+            totalLowerZ + 0.145
+          );
+          crownDepth = totalLowerDepth + 0.135;
+          crownZ = totalLowerZ + 0.145;
+        }
+
+        // Multi-tier Upper Deck + Mezzanine Fascia / VIP Skybox Ribbon
         if (opts.upperRows > 0) {
-          const concourseGap = opts.hasVip ? 0.092 : 0.055;
-          const vipRise = opts.hasVip ? 0.095 : 0.045;
+          const concourseGap = opts.hasVip ? 0.112 : 0.058;
+          const vipRise = opts.hasVip ? 0.118 : 0.052;
           const upperBaseDepth = totalLowerDepth + concourseGap;
           const upperBaseZ = totalLowerZ + vipRise;
 
           if (opts.hasVip) {
             renderVipSkyboxBand(totalLowerDepth + 0.02, totalLowerZ + 0.01, upperBaseDepth, upperBaseZ);
           } else {
-            // Second-tier LED Fascia Wall
-            const f0 = mapPoint(opts.spanStart, totalLowerDepth + 0.02, totalLowerZ);
-            const f1 = mapPoint(opts.spanEnd, totalLowerDepth + 0.02, totalLowerZ);
-            ctx.beginPath();
-            ctx.moveTo(f0.x, f0.y);
-            ctx.lineTo(f1.x, f1.y);
-            ctx.strokeStyle = colors.ledRibbonColor;
-            ctx.lineWidth = 2;
-            ctx.stroke();
+            // Architectural Mezzanine Fascia Beam tailored to selected interior
+            const f0 = mapPoint(opts.spanStart, totalLowerDepth + 0.015, totalLowerZ);
+            const f1 = mapPoint(opts.spanEnd, totalLowerDepth + 0.015, totalLowerZ);
+            const f2 = mapPoint(opts.spanEnd, upperBaseDepth, upperBaseZ);
+            const f3 = mapPoint(opts.spanStart, upperBaseDepth, upperBaseZ);
+            fillQuad(f0, f1, f2, f3, interior.fasciaHex, interior.riserEdgeStroke);
+
+            if (interior.fasciaAccentMode === 'dual_neon') {
+              ctx.strokeStyle = colors.ledRibbonColor;
+              ctx.lineWidth = 2.4;
+              ctx.beginPath();
+              ctx.moveTo(f0.x, f0.y);
+              ctx.lineTo(f1.x, f1.y);
+              ctx.stroke();
+              ctx.strokeStyle = '#38BDF8';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(f3.x, f3.y);
+              ctx.lineTo(f2.x, f2.y);
+              ctx.stroke();
+            } else if (interior.fasciaAccentMode === 'warm_timber') {
+              ctx.strokeStyle = '#E5C392';
+              ctx.lineWidth = 2.1;
+              ctx.beginPath();
+              ctx.moveTo(f3.x, f3.y);
+              ctx.lineTo(f2.x, f2.y);
+              ctx.stroke();
+            } else if (interior.fasciaAccentMode === 'brass_stone') {
+              ctx.strokeStyle = '#E3C79E';
+              ctx.lineWidth = 2.0;
+              ctx.beginPath();
+              ctx.moveTo(f3.x, f3.y);
+              ctx.lineTo(f2.x, f2.y);
+              ctx.stroke();
+            } else {
+              ctx.beginPath();
+              ctx.moveTo(f0.x, f0.y);
+              ctx.lineTo(f1.x, f1.y);
+              ctx.strokeStyle = colors.ledRibbonColor;
+              ctx.lineWidth = 2.2;
+              ctx.stroke();
+            }
           }
 
           const totalUpperDepth = upperBaseDepth + opts.upperRows * opts.rowDepth * 0.95;
-          const totalUpperZ = upperBaseZ + opts.upperRows * opts.rowRise * 1.12;
+          const totalUpperZ = upperBaseZ + opts.upperRows * effectiveRowRise * 1.12;
 
           const ub0 = mapPoint(opts.spanStart, upperBaseDepth, upperBaseZ);
           const ub1 = mapPoint(opts.spanEnd, upperBaseDepth, upperBaseZ);
           const ub2 = mapPoint(opts.spanEnd, totalUpperDepth + 0.03, totalUpperZ);
           const ub3 = mapPoint(opts.spanStart, totalUpperDepth + 0.03, totalUpperZ);
-          fillQuad(ub0, ub1, ub2, ub3, design.riserUpperHex, 'rgba(255,255,255,0.09)');
+          fillQuad(ub0, ub1, ub2, ub3, interior.riserUpperHex, interior.riserEdgeStroke);
+
+          // Upper tier staircase aisles
+          if (isBackgroundStand) {
+            for (let c = aisleStride; c < opts.cols - 1; c += aisleStride) {
+              const tCenter = opts.cols > 1 ? c / (opts.cols - 1) : 0.5;
+              const alongA = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.max(0, tCenter - 0.013);
+              const alongB = opts.spanStart + (opts.spanEnd - opts.spanStart) * Math.min(1, tCenter + 0.013);
+              const us0 = mapPoint(alongA, upperBaseDepth + 0.005, upperBaseZ + 0.004);
+              const us1 = mapPoint(alongB, upperBaseDepth + 0.005, upperBaseZ + 0.004);
+              const us2 = mapPoint(alongB, totalUpperDepth + 0.015, totalUpperZ + 0.004);
+              const us3 = mapPoint(alongA, totalUpperDepth + 0.015, totalUpperZ + 0.004);
+              fillQuad(us0, us1, us2, us3, interior.aisleStepHex);
+            }
+          }
 
           for (let r = opts.upperRows - 1; r >= 0; r--) {
             const d = upperBaseDepth + (r + 0.55) * opts.rowDepth * 0.95;
-            const z = upperBaseZ + (r + 0.55) * opts.rowRise * 1.12;
+            const z = upperBaseZ + (r + 0.55) * effectiveRowRise * 1.12;
             for (let c = 0; c < opts.cols; c++) {
-              const aisleStride = Math.max(7, Math.floor(opts.cols / (tier.aisleCount + 1)));
               if (c > 0 && c < opts.cols - 1 && c % aisleStride === 0) continue;
 
               const t = opts.cols > 1 ? c / (opts.cols - 1) : 0.5;
@@ -815,7 +1297,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               drawSeatOrFan(pt, occ, opts.standIndex, 1, r, c, opts.cols, false);
             }
           }
+
+          crownDepth = totalUpperDepth + 0.03;
+          crownZ = totalUpperZ;
         }
+
+        renderUpperPerimeterWall(crownDepth, crownZ);
       };
 
       // =======================================================================
@@ -827,30 +1314,215 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         const endLower = Math.max(2, Math.min(tier.lowerRows, tier.endzoneRows));
         const endUpper = tier.upperRows > 0 ? Math.max(1, tier.upperRows - 1) : 0;
 
-        // Enclosed Back Corner Wedge for Municipal Bowl & Larger Arenas (Upgraded to Glazed VIP Atrium at 14k+)
-        if (tier.hasCornerTowers) {
-          const cornerDepth = (tier.lowerRows + tier.upperRows * 0.9) * 0.068 + 0.14;
-          const cornerZ = (tier.lowerRows + tier.upperRows * 1.1) * 0.052;
-          const cInner = project(-1.09, -1.11, 0.02);
-          const cLeft = project(-1.09 - cornerDepth, -1.11, cornerZ);
-          const cApex = project(-1.09 - cornerDepth * 0.85, -1.11 - cornerDepth * 0.85, cornerZ * 1.04);
-          const cRight = project(-1.09, -1.11 - cornerDepth, cornerZ);
-          fillQuad(
-            cInner,
-            cLeft,
-            cApex,
-            cRight,
-            design.riserUpperHex,
-            tier.hasLuxuryFinish ? 'rgba(245, 198, 92, 0.55)' : 'rgba(255,255,255,0.10)'
-          );
+        // Architectural Back Corner: Filled Curved Seating Bowl vs. Open Corner Feature
+        {
+          const cornerRowDepth = 0.066;
+          const cornerRowRise = 0.051 * tier.standElevationScale * interior.rakeMultiplier;
+          const cornerLowerRows = Math.max(2, Math.min(tier.lowerRows, endLower));
+          const cornerUpperRows = endUpper;
+          const lowerCornerD = cornerLowerRows * cornerRowDepth;
+          const lowerCornerZ = cornerLowerRows * cornerRowRise;
+          const hasCornerVip = features.vipSuites;
+          const vipD0 = lowerCornerD + 0.02;
+          const vipZ0 = lowerCornerZ + 0.012;
+          const vipD1 =
+            cornerUpperRows > 0
+              ? lowerCornerD + (hasCornerVip ? 0.112 : 0.058)
+              : lowerCornerD + (hasCornerVip ? 0.135 : 0.04);
+          const vipZ1 =
+            cornerUpperRows > 0
+              ? lowerCornerZ + (hasCornerVip ? 0.118 : 0.052)
+              : lowerCornerZ + (hasCornerVip ? 0.145 : 0);
 
-          if (tier.hasLuxuryFinish) {
-            // Glazed Golden Hospitality Sky-Atrium Crown on Back Corner Tower
-            const lInner = project(-1.09 - cornerDepth * 0.42, -1.11 - cornerDepth * 0.42, cornerZ * 0.58);
-            const lLeft = project(-1.09 - cornerDepth * 0.82, -1.11 - cornerDepth * 0.2, cornerZ * 0.96);
-            const lApex = project(-1.09 - cornerDepth * 0.86, -1.11 - cornerDepth * 0.86, cornerZ * 1.12);
-            const lRight = project(-1.09 - cornerDepth * 0.2, -1.11 - cornerDepth * 0.82, cornerZ * 0.96);
-            fillQuad(lInner, lLeft, lApex, lRight, 'rgba(251, 211, 128, 0.26)', 'rgba(245, 198, 92, 0.72)');
+          if (features.filledCorners) {
+            // FILLED CORNERS: Curved Multi-Tier Corner Seating Bowl wrapping seamlessly between sidelines & endzone
+            const arcSegs = 6;
+            const cornerPt = (angleT: number, radialD: number, z: number): Vec2 => {
+              const theta = angleT * (Math.PI * 0.5);
+              // Bridge (-1.11, -1.01) at theta=0 smoothly to (-1.03, -1.12) at theta=PI/2
+              const baseU = -1.02 - 0.09 * Math.cos(theta);
+              const baseV = -1.01 - 0.11 * Math.sin(theta);
+              const u = baseU - radialD * Math.cos(theta);
+              const v = baseV - radialD * Math.sin(theta);
+              return project(u, v, z);
+            };
+
+            // Curved Lower Corner Riser Slab
+            for (let seg = 0; seg < arcSegs; seg++) {
+              const a0 = seg / arcSegs;
+              const a1 = (seg + 1) / arcSegs;
+              fillQuad(
+                cornerPt(a0, 0, 0),
+                cornerPt(a1, 0, 0),
+                cornerPt(a1, lowerCornerD + 0.04, lowerCornerZ),
+                cornerPt(a0, lowerCornerD + 0.04, lowerCornerZ),
+                interior.riserBaseHex,
+                interior.riserEdgeStroke
+              );
+            }
+
+            // Curved terrace step lines
+            ctx.strokeStyle = interior.riserEdgeStroke;
+            ctx.lineWidth = 0.85;
+            for (let r = 1; r <= cornerLowerRows; r++) {
+              const d = r * cornerRowDepth;
+              const z = r * cornerRowRise;
+              ctx.beginPath();
+              for (let seg = 0; seg <= arcSegs; seg++) {
+                const pt = cornerPt(seg / arcSegs, d, z);
+                if (seg === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+              }
+              ctx.stroke();
+            }
+
+            // Lower Corner Curved Rows of Seats / Fans
+            const cornerColsBase = isCompact ? 5 : 7;
+            for (let r = cornerLowerRows - 1; r >= 0; r--) {
+              const d = (r + 0.55) * cornerRowDepth;
+              const z = (r + 0.55) * cornerRowRise;
+              const rowCols = cornerColsBase + Math.floor(r * 0.65);
+              for (let c = 0; c < rowCols; c++) {
+                const aT = (c + 0.5) / rowCols;
+                const pt = cornerPt(aT, d, z);
+                const occ = evaluateArenaSeat({
+                  standIndex: 4,
+                  tierIndex: 0,
+                  rowIndex: r,
+                  totalRowsInTier: cornerLowerRows,
+                  colIndex: c,
+                  totalCols: rowCols,
+                  occupancyRatio: arch.occupancyRatio,
+                });
+                drawSeatOrFan(pt, occ, 4, 0, r, c, rowCols, false);
+              }
+            }
+
+            // Curved Corner VIP Skybox Bridge (when VIP Suites are enabled!)
+            if (hasCornerVip) {
+              for (let seg = 0; seg < arcSegs; seg++) {
+                const a0 = seg / arcSegs;
+                const a1 = (seg + 1) / arcSegs;
+                fillQuad(
+                  cornerPt(a0, vipD0, vipZ0),
+                  cornerPt(a1, vipD0, vipZ0),
+                  cornerPt(a1, vipD1, vipZ1),
+                  cornerPt(a0, vipD1, vipZ1),
+                  interior.vipGlassHex,
+                  interior.vipTrimHex
+                );
+              }
+            }
+
+            let cornerCrownD = hasCornerVip ? vipD1 : lowerCornerD + 0.04;
+            let cornerCrownZ = hasCornerVip ? vipZ1 : lowerCornerZ;
+
+            // Curved Upper Corner Seating Deck (multi-tier arenas)
+            if (cornerUpperRows > 0) {
+              const upperEndD = vipD1 + cornerUpperRows * cornerRowDepth * 0.95;
+              const upperEndZ = vipZ1 + cornerUpperRows * cornerRowRise * 1.12;
+              for (let seg = 0; seg < arcSegs; seg++) {
+                const a0 = seg / arcSegs;
+                const a1 = (seg + 1) / arcSegs;
+                fillQuad(
+                  cornerPt(a0, vipD1, vipZ1),
+                  cornerPt(a1, vipD1, vipZ1),
+                  cornerPt(a1, upperEndD + 0.03, upperEndZ),
+                  cornerPt(a0, upperEndD + 0.03, upperEndZ),
+                  interior.riserUpperHex,
+                  interior.riserEdgeStroke
+                );
+              }
+              for (let r = cornerUpperRows - 1; r >= 0; r--) {
+                const d = vipD1 + (r + 0.55) * cornerRowDepth * 0.95;
+                const z = vipZ1 + (r + 0.55) * cornerRowRise * 1.12;
+                const rowCols = cornerColsBase + 3 + r;
+                for (let c = 0; c < rowCols; c++) {
+                  const aT = (c + 0.5) / rowCols;
+                  const pt = cornerPt(aT, d, z);
+                  const occ = evaluateArenaSeat({
+                    standIndex: 4,
+                    tierIndex: 1,
+                    rowIndex: r,
+                    totalRowsInTier: cornerUpperRows,
+                    colIndex: c,
+                    totalCols: rowCols,
+                    occupancyRatio: arch.occupancyRatio,
+                  });
+                  drawSeatOrFan(pt, occ, 4, 1, r, c, rowCols, false);
+                }
+              }
+              cornerCrownD = upperEndD + 0.03;
+              cornerCrownZ = upperEndZ;
+            }
+
+            // Curved Upper Perimeter Wall capping the filled corner seamlessly
+            const wallH = interior.perimeterWallStyle === 'colonnade_arches' ? 0.24 : 0.20;
+            for (let seg = 0; seg < arcSegs; seg++) {
+              const a0 = seg / arcSegs;
+              const a1 = (seg + 1) / arcSegs;
+              fillQuad(
+                cornerPt(a0, cornerCrownD, cornerCrownZ),
+                cornerPt(a1, cornerCrownD, cornerCrownZ),
+                cornerPt(a1, cornerCrownD + 0.015, cornerCrownZ + wallH),
+                cornerPt(a0, cornerCrownD + 0.015, cornerCrownZ + wallH),
+                interior.wallPrimaryHex,
+                'rgba(255,255,255,0.12)'
+              );
+            }
+            ctx.beginPath();
+            for (let seg = 0; seg <= arcSegs; seg++) {
+              const pt = cornerPt(seg / arcSegs, cornerCrownD + 0.015, cornerCrownZ + wallH);
+              if (seg === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.strokeStyle =
+              interior.id === 'cyber_obsidian_arena' ? colors.ledRibbonColor : interior.wallAccentHex;
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+          } else if (tier.hasCornerTowers || interior.id !== 'hexenkessel_cauldron') {
+            // OPEN CORNERS: Architectural Corner Concourse / Media Pylon / Atrium / Rotunda (No Corner Seating)
+            const cornerDepth = (tier.lowerRows + tier.upperRows * 0.9) * 0.068 + 0.14;
+            const cornerZ = (tier.lowerRows + tier.upperRows * 1.1) * 0.052 * interior.rakeMultiplier;
+            const cInner = project(-1.09, -1.11, 0.02);
+            const cLeft = project(-1.09 - cornerDepth, -1.11, cornerZ * 0.42);
+            const cApex = project(-1.09 - cornerDepth * 0.85, -1.11 - cornerDepth * 0.85, cornerZ * 0.48);
+            const cRight = project(-1.09, -1.11 - cornerDepth, cornerZ * 0.42);
+            fillQuad(cInner, cLeft, cApex, cRight, '#0B101C', interior.riserEdgeStroke);
+
+            if (interior.id === 'cyber_obsidian_arena') {
+              const pyBaseL = project(-1.09 - cornerDepth * 0.62, -1.11 - cornerDepth * 0.28, cornerZ * 0.35);
+              const pyBaseR = project(-1.09 - cornerDepth * 0.28, -1.11 - cornerDepth * 0.62, cornerZ * 0.35);
+              const pyTopR = project(-1.09 - cornerDepth * 0.28, -1.11 - cornerDepth * 0.62, cornerZ * 1.28);
+              const pyTopL = project(-1.09 - cornerDepth * 0.62, -1.11 - cornerDepth * 0.28, cornerZ * 1.28);
+              fillQuad(pyBaseL, pyBaseR, pyTopR, pyTopL, 'rgba(15, 23, 42, 0.94)', '#38BDF8');
+              ctx.strokeStyle = colors.ledRibbonColor;
+              ctx.lineWidth = 2.4;
+              ctx.beginPath();
+              ctx.moveTo(pyBaseL.x, pyBaseL.y);
+              ctx.lineTo(pyTopL.x, pyTopL.y);
+              ctx.moveTo(pyBaseR.x, pyBaseR.y);
+              ctx.lineTo(pyTopR.x, pyTopR.y);
+              ctx.stroke();
+            } else if (interior.id === 'nordic_timber_hall') {
+              const lInner = project(-1.09 - cornerDepth * 0.36, -1.11 - cornerDepth * 0.36, cornerZ * 0.34);
+              const lLeft = project(-1.09 - cornerDepth * 0.82, -1.11 - cornerDepth * 0.18, cornerZ * 0.92);
+              const lApex = project(-1.09 - cornerDepth * 0.86, -1.11 - cornerDepth * 0.86, cornerZ * 1.08);
+              const lRight = project(-1.09 - cornerDepth * 0.18, -1.11 - cornerDepth * 0.82, cornerZ * 0.92);
+              fillQuad(lInner, lLeft, lApex, lRight, 'rgba(182, 138, 92, 0.55)', '#F3D6A7');
+            } else if (interior.id === 'mediterranean_palau') {
+              const lInner = project(-1.09 - cornerDepth * 0.38, -1.11 - cornerDepth * 0.38, cornerZ * 0.34);
+              const lLeft = project(-1.09 - cornerDepth * 0.82, -1.11 - cornerDepth * 0.20, cornerZ * 0.92);
+              const lApex = project(-1.09 - cornerDepth * 0.86, -1.11 - cornerDepth * 0.86, cornerZ * 1.06);
+              const lRight = project(-1.09 - cornerDepth * 0.20, -1.11 - cornerDepth * 0.82, cornerZ * 0.92);
+              fillQuad(lInner, lLeft, lApex, lRight, 'rgba(218, 178, 122, 0.36)', '#E3C79E');
+            } else if (tier.hasLuxuryFinish) {
+              const lInner = project(-1.09 - cornerDepth * 0.42, -1.11 - cornerDepth * 0.42, cornerZ * 0.4);
+              const lLeft = project(-1.09 - cornerDepth * 0.82, -1.11 - cornerDepth * 0.2, cornerZ * 0.86);
+              const lApex = project(-1.09 - cornerDepth * 0.86, -1.11 - cornerDepth * 0.86, cornerZ * 1.02);
+              const lRight = project(-1.09 - cornerDepth * 0.2, -1.11 - cornerDepth * 0.82, cornerZ * 0.86);
+              fillQuad(lInner, lLeft, lApex, lRight, 'rgba(251, 211, 128, 0.26)', 'rgba(245, 198, 92, 0.72)');
+            }
           }
         }
 
@@ -866,7 +1538,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           lowerRows: tier.lowerRows,
           upperRows: tier.upperRows,
           cols: sidelineCols,
-          hasVip: tier.hasVipBoxes,
+          hasVip: features.vipSuites,
+          hasPress: features.pressSeats,
         });
 
         // Left / Home Endzone Stand (Top-Left Tribune behind Left Goal)
@@ -881,55 +1554,162 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           lowerRows: endLower,
           upperRows: endUpper,
           cols: endzoneCols,
-          hasVip: tier.hasVipBoxes && (endUpper > 0 || tier.isVipStrategyActive),
+          hasVip: features.vipSuites,
         });
 
-        // Overhead Arena Roof Lighting Rig Truss (Twin-Tier Cauldron & Larger; Champagne Luxury Truss at 14k+)
-        if (tier.hasRoofRig) {
-          const r1 = project(-0.88, -0.88, tier.hasLuxuryFinish ? 0.96 : 0.92);
-          const r2 = project(0.88, -0.88, tier.hasLuxuryFinish ? 0.96 : 0.92);
+        // Overhead Arena Roof & Ceiling Architecture (4 Distinct Architectural Systems!)
+        {
           ctx.save();
-          ctx.strokeStyle = tier.hasLuxuryFinish ? 'rgba(245, 198, 92, 0.55)' : 'rgba(255, 245, 222, 0.22)';
-          ctx.lineWidth = tier.hasLuxuryFinish ? 2.2 : 1.6;
-          ctx.beginPath();
-          ctx.moveTo(r1.x, r1.y);
-          ctx.lineTo(r2.x, r2.y);
-          ctx.stroke();
+          const roofZ = tier.hasLuxuryFinish ? 1.02 : 0.96;
+          const r1 = project(-0.92, -0.92, roofZ);
+          const r2 = project(0.92, -0.92, roofZ);
 
-          if (tier.hasLuxuryFinish) {
-            const r1b = project(-0.84, -0.78, 0.90);
-            const r2b = project(0.84, -0.78, 0.90);
-            ctx.strokeStyle = 'rgba(255, 245, 215, 0.30)';
-            ctx.lineWidth = 1.2;
+          if (interior.roofStyle === 'timber_arches') {
+            // Sweeping Glulam Laminated-Timber Roof Arches spanning above the bowl
+            const archPositions = [-0.72, -0.22, 0.28, 0.76];
+            archPositions.forEach((uPos) => {
+              const pFar = project(uPos, -1.55, roofZ * 0.68);
+              const pNear = project(uPos, -0.58, roofZ * 0.88);
+              const pApex = project(uPos, -1.04, roofZ * 1.24);
+              ctx.strokeStyle = 'rgba(218, 174, 118, 0.62)';
+              ctx.lineWidth = 3.2;
+              ctx.beginPath();
+              ctx.moveTo(pFar.x, pFar.y);
+              ctx.quadraticCurveTo(pApex.x, pApex.y, pNear.x, pNear.y);
+              ctx.stroke();
+
+              // Warm recessed pendant downlight under arch apex
+              ctx.beginPath();
+              ctx.arc(pApex.x, pApex.y + 4, 2.3, 0, Math.PI * 2);
+              ctx.fillStyle = '#FEF3C7';
+              ctx.fill();
+            });
+            // Longitudinal timber ridge purlin
+            const pr1 = project(-0.88, -1.04, roofZ * 1.14);
+            const pr2 = project(0.88, -1.04, roofZ * 1.14);
+            ctx.strokeStyle = 'rgba(235, 198, 146, 0.45)';
+            ctx.lineWidth = 1.8;
             ctx.beginPath();
+            ctx.moveTo(pr1.x, pr1.y);
+            ctx.lineTo(pr2.x, pr2.y);
+            ctx.stroke();
+          } else if (interior.roofStyle === 'led_halo') {
+            // Floating Carbon-Graphite Overhead LED Halo Ring & Broadcast Rig
+            const h1 = project(-0.84, -0.96, roofZ * 1.02);
+            const h2 = project(0.84, -0.96, roofZ * 1.02);
+            const h3 = project(0.76, -0.68, roofZ * 0.94);
+            const h4 = project(-0.76, -0.68, roofZ * 0.94);
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.moveTo(h1.x, h1.y);
+            ctx.lineTo(h2.x, h2.y);
+            ctx.lineTo(h3.x, h3.y);
+            ctx.lineTo(h4.x, h4.y);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Glowing inner club-color LED Halo rim + crisp cyan outer trim
+            ctx.strokeStyle = colors.ledRibbonColor;
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.moveTo(h1.x, h1.y);
+            ctx.lineTo(h2.x, h2.y);
+            ctx.lineTo(h3.x, h3.y);
+            ctx.lineTo(h4.x, h4.y);
+            ctx.closePath();
+            ctx.stroke();
+
+            // Crisp broadcast LED pods along halo
+            const podCount = 6;
+            for (let li = 0; li <= podCount; li++) {
+              const lt = li / podCount;
+              const lx = h1.x + (h2.x - h1.x) * lt;
+              const ly = h1.y + (h2.y - h1.y) * lt;
+              const halo = ctx.createRadialGradient(lx, ly, 1, lx, ly, 8);
+              halo.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+              halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(lx, ly, 8, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+              ctx.fillStyle = '#F0F9FF';
+              ctx.fill();
+            }
+          } else if (interior.roofStyle === 'coliseum_vault') {
+            // Vaulted Ribbed Concrete Dome Arches radiating from the upper colonnade
+            const ribStops = [-0.82, -0.42, 0.0, 0.42, 0.82];
+            const crownPt = project(-0.12, -0.78, roofZ * 1.24);
+            ribStops.forEach((uPos) => {
+              const pierPt = project(uPos, -1.52, roofZ * 0.66);
+              const ctrlPt = project(uPos * 0.55, -1.14, roofZ * 1.18);
+              ctx.strokeStyle = 'rgba(227, 199, 158, 0.44)';
+              ctx.lineWidth = 2.6;
+              ctx.beginPath();
+              ctx.moveTo(pierPt.x, pierPt.y);
+              ctx.quadraticCurveTo(ctrlPt.x, ctrlPt.y, crownPt.x, crownPt.y);
+              ctx.stroke();
+            });
+            // Warm golden oculus ring at dome crown
+            ctx.strokeStyle = 'rgba(245, 204, 134, 0.62)';
+            ctx.lineWidth = 2.0;
+            ctx.beginPath();
+            ctx.ellipse(crownPt.x, crownPt.y, 18 * seatScale, 8 * seatScale, -0.22, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (tier.hasRoofRig) {
+            // Classic Cauldron: Exposed Industrial Double-Chord Steel Lattice Roof Truss
+            const r1b = project(-0.88, -0.82, roofZ - 0.06);
+            const r2b = project(0.88, -0.82, roofZ - 0.06);
+            ctx.strokeStyle = tier.hasLuxuryFinish ? 'rgba(245, 198, 92, 0.58)' : 'rgba(203, 213, 225, 0.34)';
+            ctx.lineWidth = tier.hasLuxuryFinish ? 2.2 : 1.7;
+            ctx.beginPath();
+            ctx.moveTo(r1.x, r1.y);
+            ctx.lineTo(r2.x, r2.y);
             ctx.moveTo(r1b.x, r1b.y);
             ctx.lineTo(r2b.x, r2b.y);
             ctx.stroke();
-          }
 
-          const lightCount = tier.hasLuxuryFinish ? 7 : 5;
-          for (let li = 0; li <= lightCount; li++) {
-            const lt = li / lightCount;
-            const lx = r1.x + (r2.x - r1.x) * lt;
-            const ly = r1.y + (r2.y - r1.y) * lt;
-            if (tier.hasLuxuryFinish) {
-              const halo = ctx.createRadialGradient(lx, ly, 1, lx, ly, 9);
-              halo.addColorStop(0, 'rgba(255, 244, 214, 0.65)');
+            // Diagonal steel lattice cross-bracing between chords
+            const braceSegments = 8;
+            ctx.strokeStyle = tier.hasLuxuryFinish ? 'rgba(245, 198, 92, 0.32)' : 'rgba(203, 213, 225, 0.22)';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            for (let bs = 0; bs < braceSegments; bs++) {
+              const t0 = bs / braceSegments;
+              const t1 = (bs + 1) / braceSegments;
+              const a0x = r1.x + (r2.x - r1.x) * t0;
+              const a0y = r1.y + (r2.y - r1.y) * t0;
+              const b1x = r1b.x + (r2b.x - r1b.x) * t1;
+              const b1y = r1b.y + (r2b.y - r1b.y) * t1;
+              ctx.moveTo(a0x, a0y);
+              ctx.lineTo(b1x, b1y);
+            }
+            ctx.stroke();
+
+            const lightCount = tier.hasLuxuryFinish ? 7 : 5;
+            for (let li = 0; li <= lightCount; li++) {
+              const lt = li / lightCount;
+              const lx = r1.x + (r2.x - r1.x) * lt;
+              const ly = r1.y + (r2.y - r1.y) * lt;
+              const halo = ctx.createRadialGradient(lx, ly, 1, lx, ly, tier.hasLuxuryFinish ? 10 : 7);
+              halo.addColorStop(0, 'rgba(255, 244, 214, 0.62)');
               halo.addColorStop(1, 'rgba(255, 224, 150, 0)');
               ctx.fillStyle = halo;
               ctx.beginPath();
-              ctx.arc(lx, ly, 9, 0, Math.PI * 2);
+              ctx.arc(lx, ly, tier.hasLuxuryFinish ? 10 : 7, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(lx, ly, tier.hasLuxuryFinish ? 2.5 : 2.2, 0, Math.PI * 2);
+              ctx.fillStyle = tier.hasLuxuryFinish ? '#FFFBEB' : 'rgba(255, 250, 230, 0.78)';
               ctx.fill();
             }
-            ctx.beginPath();
-            ctx.arc(lx, ly, tier.hasLuxuryFinish ? 2.5 : 2.2, 0, Math.PI * 2);
-            ctx.fillStyle = tier.hasLuxuryFinish ? '#FFFBEB' : 'rgba(255, 250, 230, 0.72)';
-            ctx.fill();
           }
 
-          // Hanging Championship Rafter Pennants (earned silverware displayed from the arena roof truss!)
+          // Hanging Championship Rafter Pennants (earned silverware displayed from the arena ceiling!)
           const visiblePennants = Math.min(6, curCareerTrophies);
-          if (visiblePennants > 0) {
+          if (visiblePennants > 0 && (tier.hasRoofRig || interior.id !== 'hexenkessel_cauldron')) {
             for (let pi = 0; pi < visiblePennants; pi++) {
               const ptFrac = 0.24 + (pi / Math.max(1, visiblePennants - 1 || 1)) * (visiblePennants === 1 ? 0 : 0.52);
               const px = r1.x + (r2.x - r1.x) * ptFrac;
@@ -1088,6 +1868,46 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       } else if (cam === 'endzone') {
         const ezCols = isCompact ? Math.round(tier.endzoneCols * 0.8) : tier.endzoneCols;
         const sideCols = isCompact ? Math.round(tier.sidelineCols * 0.65) : Math.round(tier.sidelineCols * 0.8);
+        // Endzone Filled Far Corners (connect Far Endzone to Left & Right Sidelines)
+        if (features.filledCorners) {
+          const ezCornerRows = Math.max(2, Math.min(4, tier.endzoneRows));
+          ([-1, 1] as const).forEach((vDir) => {
+            const cD = ezCornerRows * 0.064;
+            const cZ = ezCornerRows * 0.048 * tier.standElevationScale * interior.rakeMultiplier;
+            fillQuad(
+              project(-1.09, vDir * 1.04, 0),
+              project(-1.09 - cD, vDir * 1.04, cZ),
+              project(-1.09 - cD * 0.85, vDir * (1.04 + cD * 0.9), cZ * 1.02),
+              project(-1.09, vDir * (1.04 + cD), cZ),
+              interior.riserBaseHex,
+              interior.riserEdgeStroke
+            );
+            for (let r = ezCornerRows - 1; r >= 0; r--) {
+              const d = (r + 0.55) * 0.064;
+              const z = (r + 0.55) * 0.048 * tier.standElevationScale * interior.rakeMultiplier;
+              for (let c = 0; c < 4; c++) {
+                const aT = (c + 0.5) / 4;
+                const theta = aT * (Math.PI * 0.5);
+                const pt = project(
+                  -1.09 - d * Math.cos(theta),
+                  vDir * (1.04 + d * Math.sin(theta)),
+                  z
+                );
+                const occ = evaluateArenaSeat({
+                  standIndex: 4,
+                  tierIndex: 0,
+                  rowIndex: r,
+                  totalRowsInTier: ezCornerRows,
+                  colIndex: c,
+                  totalCols: 4,
+                  occupancyRatio: arch.occupancyRatio,
+                });
+                drawSeatOrFan(pt, occ, 4, 0, r, c, 4, false);
+              }
+            }
+          });
+        }
+
         // Far Endzone Tribune rising behind far goal
         render3DStand({
           axis: 'endzone_left',
@@ -1100,7 +1920,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           lowerRows: Math.max(2, tier.endzoneRows),
           upperRows: tier.upperRows > 0 ? Math.max(1, tier.upperRows - 1) : 0,
           cols: ezCols + 4,
-          hasVip: tier.hasVipBoxes,
+          hasVip: features.vipSuites,
         });
         // Left & Right Sideline Tribunes framing the perspective court
         render3DStand({
@@ -1114,7 +1934,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           lowerRows: Math.min(5, tier.lowerRows),
           upperRows: Math.min(3, tier.upperRows),
           cols: sideCols,
-          hasVip: tier.hasVipBoxes,
+          hasVip: features.vipSuites,
+          hasPress: features.pressSeats,
         });
         render3DStand({
           axis: 'sideline_right_ez',
@@ -1127,7 +1948,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           lowerRows: Math.min(5, tier.lowerRows),
           upperRows: Math.min(3, tier.upperRows),
           cols: sideCols,
-          hasVip: tier.hasVipBoxes,
+          hasVip: features.vipSuites,
         });
 
         // Far endzone LED perimeter sponsor boards (strictly off the court, behind far goal)
@@ -1188,7 +2009,17 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           const s1 = project(1.04, innerV);
           const s2 = project(1.04, outerV);
           const s3 = project(-1.04, outerV);
-          fillQuad(s0, s1, s2, s3, design.riserBaseHex, 'rgba(255,255,255,0.10)');
+          fillQuad(s0, s1, s2, s3, interior.riserBaseHex, interior.riserEdgeStroke);
+          // Interior architectural rim accent along outer bowl perimeter in Top-Down view
+          ctx.beginPath();
+          ctx.moveTo(s3.x, s3.y);
+          ctx.lineTo(s2.x, s2.y);
+          ctx.strokeStyle =
+            interior.id === 'cyber_obsidian_arena'
+              ? colors.ledRibbonColor
+              : interior.wallAccentHex;
+          ctx.lineWidth = interior.id === 'cyber_obsidian_arena' ? 2.6 : 2.0;
+          ctx.stroke();
 
           for (let r = 0; r < totalTopRows; r++) {
             const isUpperRow = r >= tier.lowerRows;
@@ -1228,7 +2059,16 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           const e1 = project(outerU, -1.04);
           const e2 = project(outerU, 1.04);
           const e3 = project(innerU, 1.04);
-          fillQuad(e0, e1, e2, e3, design.riserUpperHex, 'rgba(255,255,255,0.10)');
+          fillQuad(e0, e1, e2, e3, interior.riserUpperHex, interior.riserEdgeStroke);
+          ctx.beginPath();
+          ctx.moveTo(e1.x, e1.y);
+          ctx.lineTo(e2.x, e2.y);
+          ctx.strokeStyle =
+            interior.id === 'cyber_obsidian_arena'
+              ? '#38BDF8'
+              : interior.wallAccentHex;
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
 
           for (let r = 0; r < ezTopRows; r++) {
             const ur = uDir * (1.115 + r * 0.052);
@@ -1257,6 +2097,138 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             }
           }
         });
+
+        // Top-Down Filled Corners (4 curved terraced corner seating quadrants creating a full 360° bowl!)
+        if (features.filledCorners) {
+          const tdCornerRows = Math.min(4, Math.max(2, ezTopRows));
+          const cornerSigns: Array<[-1 | 1, -1 | 1]> = [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+          ];
+          cornerSigns.forEach(([uDir, vDir], qIdx) => {
+            const innerU = uDir * 1.04;
+            const innerV = vDir * 1.04;
+            const outerU = uDir * (1.09 + ezTopRows * 0.055);
+            const outerV = vDir * (1.12 + totalTopRows * 0.095);
+            const segs = 5;
+            for (let seg = 0; seg < segs; seg++) {
+              const t0 = (seg / segs) * (Math.PI * 0.5);
+              const t1 = ((seg + 1) / segs) * (Math.PI * 0.5);
+              const c0 = project(innerU + uDir * 0.05 * Math.cos(t0), innerV + vDir * 0.08 * Math.sin(t0));
+              const c1 = project(innerU + uDir * 0.05 * Math.cos(t1), innerV + vDir * 0.08 * Math.sin(t1));
+              const c2 = project(
+                innerU + (outerU - innerU) * Math.cos(t1),
+                innerV + (outerV - innerV) * Math.sin(t1)
+              );
+              const c3 = project(
+                innerU + (outerU - innerU) * Math.cos(t0),
+                innerV + (outerV - innerV) * Math.sin(t0)
+              );
+              fillQuad(c0, c1, c2, c3, interior.riserBaseHex, interior.riserEdgeStroke);
+            }
+            // Curved outer rim stroke matching interior accent
+            ctx.beginPath();
+            for (let seg = 0; seg <= segs; seg++) {
+              const t = (seg / segs) * (Math.PI * 0.5);
+              const pt = project(
+                innerU + (outerU - innerU) * Math.cos(t),
+                innerV + (outerV - innerV) * Math.sin(t)
+              );
+              if (seg === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.strokeStyle =
+              interior.id === 'cyber_obsidian_arena' ? colors.ledRibbonColor : interior.wallAccentHex;
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+
+            // Corner seats / fans in concentric arcs
+            for (let r = 0; r < tdCornerRows; r++) {
+              const radFrac = 0.24 + (r / Math.max(1, tdCornerRows)) * 0.68;
+              const arcSeats = 3 + r;
+              for (let c = 0; c < arcSeats; c++) {
+                const t = ((c + 0.5) / arcSeats) * (Math.PI * 0.5);
+                const pt = project(
+                  innerU + (outerU - innerU) * radFrac * Math.cos(t),
+                  innerV + (outerV - innerV) * radFrac * Math.sin(t)
+                );
+                const occ = evaluateArenaSeat({
+                  standIndex: 4 + qIdx,
+                  tierIndex: r >= 2 ? 1 : 0,
+                  rowIndex: r,
+                  totalRowsInTier: tdCornerRows,
+                  colIndex: c,
+                  totalCols: arcSeats,
+                  occupancyRatio: arch.occupancyRatio,
+                });
+                drawSeatOrFan(pt, occ, 4 + qIdx, r >= 2 ? 1 : 0, r, c, arcSeats, true);
+              }
+            }
+          });
+        }
+
+        // Top-Down VIP Suites Glazed Gallery along North Sideline Outer Rim
+        if (features.vipSuites) {
+          const vipInV = -(1.12 + totalTopRows * 0.095);
+          const vipOutV = vipInV - 0.14;
+          const vg0 = project(-0.92, vipInV);
+          const vg1 = project(0.92, vipInV);
+          const vg2 = project(0.92, vipOutV);
+          const vg3 = project(-0.92, vipOutV);
+          fillQuad(vg0, vg1, vg2, vg3, interior.vipWallHex, interior.vipTrimHex);
+          const bayCount = 6;
+          for (let bi = 0; bi < bayCount; bi++) {
+            const u0 = -0.88 + (1.76 * bi) / bayCount + 0.02;
+            const u1 = -0.88 + (1.76 * (bi + 1)) / bayCount - 0.02;
+            fillQuad(
+              project(u0, vipInV - 0.015),
+              project(u1, vipInV - 0.015),
+              project(u1, vipOutV + 0.015),
+              project(u0, vipOutV + 0.015),
+              interior.vipGlassHex,
+              interior.vipTrimHex
+            );
+          }
+          const vipMid = project(0, (vipInV + vipOutV) * 0.5);
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+          ctx.fillRect(vipMid.x - 24, vipMid.y - 5, 48, 10);
+          ctx.strokeStyle = interior.vipTrimHex;
+          ctx.lineWidth = 0.85;
+          ctx.strokeRect(vipMid.x - 24, vipMid.y - 5, 48, 10);
+          ctx.font = '800 6.2px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = '#FEF3C7';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('VIP SUITES', vipMid.x, vipMid.y);
+          ctx.restore();
+        }
+
+        // Top-Down Midfield Press & Media Box along South Sideline Inner Rim
+        if (features.pressSeats) {
+          const pr0 = project(-0.36, 1.125);
+          const pr1 = project(0.36, 1.125);
+          const pr2 = project(0.36, 1.29);
+          const pr3 = project(-0.36, 1.29);
+          fillQuad(pr0, pr1, pr2, pr3, '#0F172A', '#38BDF8');
+          const deskCount = 8;
+          for (let di = 0; di < deskCount; di++) {
+            const du = -0.30 + (0.60 * di) / (deskCount - 1);
+            const dp = project(du, 1.17);
+            ctx.fillStyle = curVariant === 'infrastructure' ? 'rgba(56, 189, 248, 0.65)' : '#38BDF8';
+            ctx.fillRect(dp.x - 1.8, dp.y - 1.2, 3.6, 2.2);
+          }
+          const prMid = project(0, 1.235);
+          ctx.save();
+          ctx.font = '800 6.2px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = '#E0F2FE';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('PRESS TRIBUNE', prMid.x, prMid.y);
+          ctx.restore();
+        }
 
         // North Perimeter LED Sponsor Fascia Boards (Strictly outside playing boundary)
         if (curSponsors.length > 0) {
@@ -1906,6 +2878,61 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           hasVip: false,
         });
 
+        // Foreground Cutaway Filled Corner Wedges (Front-Right, Far-Right, and Front-Left) when Filled Corners is enabled
+        if (features.filledCorners) {
+          const fgRows = Math.max(2, tier.nearCutawayRows);
+          const fgCorners: Array<{ uSign: -1 | 1; vSign: -1 | 1; rows: number }> = [
+            { uSign: 1, vSign: 1, rows: fgRows },
+            { uSign: 1, vSign: -1, rows: Math.max(1, fgRows - 1) },
+            { uSign: -1, vSign: 1, rows: Math.max(1, fgRows - 1) },
+          ];
+          fgCorners.forEach((fc, fcIdx) => {
+            const maxD = fc.rows * 0.056;
+            const maxZ = fc.rows * 0.024 * interior.rakeMultiplier;
+            const segs = 4;
+            for (let seg = 0; seg < segs; seg++) {
+              const t0 = (seg / segs) * (Math.PI * 0.5);
+              const t1 = ((seg + 1) / segs) * (Math.PI * 0.5);
+              const p0 = project(fc.uSign * (1.03 + 0.07 * Math.cos(t0)), fc.vSign * (1.03 + 0.08 * Math.sin(t0)), 0);
+              const p1 = project(fc.uSign * (1.03 + 0.07 * Math.cos(t1)), fc.vSign * (1.03 + 0.08 * Math.sin(t1)), 0);
+              const p2 = project(
+                fc.uSign * (1.03 + (0.07 + maxD) * Math.cos(t1)),
+                fc.vSign * (1.03 + (0.08 + maxD) * Math.sin(t1)),
+                maxZ
+              );
+              const p3 = project(
+                fc.uSign * (1.03 + (0.07 + maxD) * Math.cos(t0)),
+                fc.vSign * (1.03 + (0.08 + maxD) * Math.sin(t0)),
+                maxZ
+              );
+              fillQuad(p0, p1, p2, p3, interior.riserBaseHex, interior.riserEdgeStroke);
+            }
+            for (let r = 0; r < fc.rows; r++) {
+              const d = (r + 0.55) * 0.056;
+              const z = (r + 0.55) * 0.024 * interior.rakeMultiplier;
+              const cols = 3 + r;
+              for (let c = 0; c < cols; c++) {
+                const t = ((c + 0.5) / cols) * (Math.PI * 0.5);
+                const pt = project(
+                  fc.uSign * (1.03 + (0.07 + d) * Math.cos(t)),
+                  fc.vSign * (1.03 + (0.08 + d) * Math.sin(t)),
+                  z
+                );
+                const occ = evaluateArenaSeat({
+                  standIndex: 5 + fcIdx,
+                  tierIndex: 0,
+                  rowIndex: r,
+                  totalRowsInTier: fc.rows,
+                  colIndex: c,
+                  totalCols: cols,
+                  occupancyRatio: arch.occupancyRatio,
+                });
+                drawSeatOrFan(pt, occ, 5 + fcIdx, 0, r, c, cols, false);
+              }
+            }
+          });
+        }
+
         // Away Supporter Fence Banner along Right Endzone Away Block (Matchday only)
         if (curVariant !== 'infrastructure' && arch.occupancyRatio > 0.12) {
           const aw0 = project(1.10, -0.04, 0.015);
@@ -1988,10 +3015,13 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         variant === 'infrastructure' ? 'infrastructure-arena-stage' : 'court-simulation-stage'
       }
       data-arena-design={arenaModel.design.id}
+      data-arena-interior={arenaModel.interior.id}
+      data-arena-corners={arenaModel.features.filledCorners ? 'filled' : 'open'}
+      data-arena-vip={arenaModel.features.vipSuites ? 'true' : 'false'}
+      data-arena-press={arenaModel.features.pressSeats ? 'true' : 'false'}
       data-arena-tier={arenaModel.tier.id}
       data-arena-name={analytics.arenaName}
       data-arena-capacity={String(arenaModel.capacity)}
-      data-arena-vip={arenaModel.tier.hasVipBoxes ? 'true' : 'false'}
       data-arena-utilization={String(arenaModel.utilizationPct)}
       data-sponsor-count={String(activeSponsors.length)}
       data-sponsors={activeSponsors.map((s) => s.name).join('|')}
@@ -2044,7 +3074,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                     {analytics.arenaName}
                   </h3>
                   <p className="text-[10px] text-[#686D7B] truncate">
-                    {arenaModel.tier.label} · {arenaModel.design.name}
+                    {arenaModel.tier.label} · {arenaModel.interior.shortLabel}
                   </p>
                 </div>
               </div>
@@ -2061,7 +3091,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
 
           {/* Tablet & Desktop (>= 640px) Dual Floating Cards */}
           <div className="relative z-10 p-3.5 hidden sm:flex items-start justify-between gap-2.5 pointer-events-none">
-            <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] max-w-[330px]">
+            <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] max-w-[360px]">
               <div className="flex items-center gap-2 min-w-0">
                 <ClubLogo
                   club={club}
@@ -2078,7 +3108,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                     {analytics.arenaName}
                   </h3>
                   <p className="text-[11px] text-[#686D7B] truncate">
-                    {arenaModel.tier.label} · {arenaModel.design.name}
+                    {arenaModel.tier.label} · {arenaModel.interior.shortLabel} · {arenaModel.design.shortLabel}
                   </p>
                 </div>
               </div>

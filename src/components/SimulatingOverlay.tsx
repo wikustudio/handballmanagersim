@@ -4,7 +4,7 @@ import { t } from '../data/translations';
 import { Language, GameState } from '../types';
 import { ClubLogo } from './ClubLogo';
 import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
-import { formatMoney, normalizeCountry, isReserveClub, getCountryMult } from '../data/gameConstants';
+import { formatMoney, normalizeCountry, isReserveClub, getCountryMult, getLeagueScaledVal } from '../data/gameConstants';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
 import { useGameStore } from '../store/useGameStore';
 import { TvCupTieModal } from './TvCupTieModal';
@@ -225,7 +225,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
   const clubName = state?.club?.name || 'Your Club';
   const playerOvr = state?.club?.baseOvr || 70;
   const tier = state?.club?.tier || 1;
-  const tactic = state?.tactics?.defensiveSystem || state?.tactic || '6:0 Defense';
+  const tactic = state?.tactic || state?.tactics?.defensiveSystem || 'Balanced';
   const philosophy = state?.club?.philosophy || 'Total Handball';
   const morale = state?.club?.morale ?? 75;
 
@@ -366,12 +366,23 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     if (phase === 'second_half' && prevPending && meta?.firstHalfOutcomes) {
       const activePressureMod =
         state?.pressureSecondHalfMod?.year === state?.year ? state.pressureSecondHalfMod : null;
+      const curHeadCoach = state?.headCoachArchetype || 'Standard';
+      const curDirector = state?.directorArchetype || 'Standard';
+      const curFanStrategy = (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced';
+      const curMedicalLevel = state?.club?.medicalLevel || 1;
+      const curAcademyLevel = state?.club?.academyLevel || 1;
       const hasMidSeasonChanges =
         playerOvr !== meta.initialOvr ||
         morale !== meta.initialMorale ||
         tactic !== meta.initialTactic ||
+        (meta.initialHeadCoach !== undefined && curHeadCoach !== meta.initialHeadCoach) ||
+        (meta.initialDirector !== undefined && curDirector !== meta.initialDirector) ||
+        (meta.initialFanStrategy !== undefined && curFanStrategy !== meta.initialFanStrategy) ||
+        (meta.initialMedicalLevel !== undefined && curMedicalLevel !== meta.initialMedicalLevel) ||
+        (meta.initialAcademyLevel !== undefined && curAcademyLevel !== meta.initialAcademyLevel) ||
+        (meta.initialTacticalMastermind !== undefined && hasTacticalMastermind !== meta.initialTacticalMastermind) ||
         Boolean(activePressureMod);
-      const currentSecondHalfKey = `${playerOvr}_${morale}_${tactic}_${activePressureMod?.stanceLabel || 'none'}`;
+      const currentSecondHalfKey = `${playerOvr}_${morale}_${tactic}_${curHeadCoach}_${curDirector}_${curFanStrategy}_${curMedicalLevel}_${curAcademyLevel}_${hasTacticalMastermind}_${activePressureMod?.stanceLabel || 'none'}`;
 
       if (!hasMidSeasonChanges || meta.secondHalfAppliedKey === currentSecondHalfKey) {
         return prevPending;
@@ -518,6 +529,12 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           initialOvr: playerOvr,
           initialMorale: morale,
           initialTactic: tactic,
+          initialHeadCoach: state?.headCoachArchetype || 'Standard',
+          initialDirector: state?.directorArchetype || 'Standard',
+          initialFanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
+          initialMedicalLevel: state?.club?.medicalLevel || 1,
+          initialAcademyLevel: state?.club?.academyLevel || 1,
+          initialTacticalMastermind: hasTacticalMastermind,
           initialPts: prevPending.pts,
           initialPos: prevPending.pos,
           initialRawGf: prevPending.gf,
@@ -591,6 +608,12 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         initialOvr: playerOvr,
         initialMorale: morale,
         initialTactic: tactic,
+        initialHeadCoach: state?.headCoachArchetype || 'Standard',
+        initialDirector: state?.directorArchetype || 'Standard',
+        initialFanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
+        initialMedicalLevel: state?.club?.medicalLevel || 1,
+        initialAcademyLevel: state?.club?.academyLevel || 1,
+        initialTacticalMastermind: hasTacticalMastermind,
         initialPts: reconciledBase.pts,
         initialPos: reconciledBase.pos,
         initialRawGf: reconciledBase.gf,
@@ -615,6 +638,13 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     morale,
     moraleMod,
     state?.headCoachArchetype,
+    state?.directorArchetype,
+    (state?.club as any)?.fanStrategy,
+    state?.fanStrategy,
+    state?.club?.medicalLevel,
+    state?.club?.academyLevel,
+    hasTacticalMastermind,
+    state?.pressureSecondHalfMod,
     halfMatchdays,
     totalMatchdays,
   ]);
@@ -1022,10 +1052,24 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         const seedDilemma = (freshState.year || 2026) + Number(freshState.club?.id || 1);
         const baseDilemma = MANAGERIAL_DILEMMAS[seedDilemma % MANAGERIAL_DILEMMAS.length];
         const medLvl = freshState.club?.medicalLevel || 1;
-        const pickedDilemma: ManagerialDilemma =
-          baseDilemma.id === 'ligament_injury' && medLvl >= 2
-            ? {
-                ...baseDilemma,
+        const dilemmaCountry = normalizeCountry(freshState.club?.country || currentCountry || 'GER');
+        const dilemmaTier = freshState.club?.tier || tier || 1;
+        const scaleDilemmaAmount = (eurTier1Amt: number): number => {
+          if (eurTier1Amt === 0) return 0;
+          const sign = eurTier1Amt < 0 ? -1 : 1;
+          const scaled = Math.max(500, Math.round(getLeagueScaledVal(dilemmaTier, Math.abs(eurTier1Amt), dilemmaCountry) / 500) * 500);
+          return sign * scaled;
+        };
+        const scaledCostA = scaleDilemmaAmount(baseDilemma.optA.cost);
+        const scaledCostB = scaleDilemmaAmount(baseDilemma.optB.cost);
+        const fmtMoney = (amt: number) => formatMoney(Math.abs(amt), dilemmaCountry);
+        const fmtZero = formatMoney(0, dilemmaCountry);
+
+        const buildScaledDilemma = (d: ManagerialDilemma): ManagerialDilemma => {
+          if (d.id === 'ligament_injury') {
+            if (medLvl >= 2) {
+              return {
+                ...d,
                 descriptionEn:
                   medLvl >= 3
                     ? 'Your leading scorer suffered a knee strain in matchday drills, but your Level 3+ Sports Science Lab is equipped for immediate free recovery and morale boosts.'
@@ -1042,15 +1086,89 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
                   moraleChange: medLvl >= 3 ? 5 : 0,
                   tagEn:
                     medLvl >= 3
-                      ? 'Free (€0 · Lvl 3+ Lab) · 0 OVR Loss & +5 Morale'
-                      : 'Free (€0 · Lvl 2 Rehab) · Immediate Recovery (0 OVR Loss)',
+                      ? `Free (${fmtZero} · Lvl 3+ Lab) · 0 OVR Loss & +5 Morale`
+                      : `Free (${fmtZero} · Lvl 2 Rehab) · Immediate Recovery (0 OVR Loss)`,
                   tagDe:
                     medLvl >= 3
-                      ? 'Kostenlos (0 € · Stufe 3+ Labor) · 0 GES Abzug & +5 Moral'
-                      : 'Kostenlos (0 € · Stufe 2 Reha) · Sofortige Genesung (0 GES Abzug)',
+                      ? `Kostenlos (${fmtZero} · Stufe 3+ Labor) · 0 GES Abzug & +5 Moral`
+                      : `Kostenlos (${fmtZero} · Stufe 2 Reha) · Sofortige Genesung (0 GES Abzug)`,
                 },
-              }
-            : baseDilemma;
+                optB: {
+                  ...d.optB,
+                  cost: 0,
+                  tagEn: `Free (${fmtZero}) · Out 8 Matches (-2 OVR Deficit)`,
+                  tagDe: `Kostenlos (${fmtZero}) · 8 Wochen Pause (-2 GES Defizit)`,
+                },
+              };
+            }
+            return {
+              ...d,
+              optA: {
+                ...d.optA,
+                cost: scaledCostA,
+                tagEn: `-${fmtMoney(scaledCostA)} · Immediate Recovery (0 OVR Loss)`,
+                tagDe: `-${fmtMoney(scaledCostA)} · Sofortige Genesung (0 GES Abzug)`,
+              },
+              optB: {
+                ...d.optB,
+                cost: 0,
+                tagEn: `Free (${fmtZero}) · Out 8 Matches (-2 OVR Deficit)`,
+                tagDe: `Kostenlos (${fmtZero}) · 8 Wochen Pause (-2 GES Defizit)`,
+              },
+            };
+          }
+          if (d.id === 'tapping_up') {
+            return {
+              ...d,
+              optA: {
+                ...d.optA,
+                textDe: `Sofort für ${fmtMoney(scaledCostA)} verkaufen`,
+                cost: scaledCostA,
+                tagEn: `+${fmtMoney(scaledCostA)} Windfall · Key Player Departs (-2 OVR)`,
+                tagDe: `+${fmtMoney(scaledCostA)} Einnahme · Schlüsselspieler geht (-2 GES)`,
+              },
+              optB: { ...d.optB, cost: scaledCostB },
+            };
+          }
+          if (d.id === 'bonus_revolt') {
+            return {
+              ...d,
+              descriptionEn: `Squad captains corner you in the tunnel demanding an emergency ${fmtMoney(scaledCostA)} promotion bonus pool before the derby.`,
+              descriptionDe: `Der Mannschaftsrat fordert ultimativ eine Sonderprämie von ${fmtMoney(scaledCostA)} vor dem anstehenden Derby.`,
+              optA: {
+                ...d.optA,
+                cost: scaledCostA,
+                tagEn: `-${fmtMoney(scaledCostA)} · Squad Morale Surges (+15 Morale)`,
+                tagDe: `-${fmtMoney(scaledCostA)} · Höchste Motivation (+15 Moral)`,
+              },
+              optB: {
+                ...d.optB,
+                cost: scaledCostB,
+                tagDe: `${fmtZero} gespart · Mannschaft murrt (-10 Moral)`,
+              },
+            };
+          }
+          if (d.id === 'tactical_leak') {
+            return {
+              ...d,
+              optA: {
+                ...d.optA,
+                cost: scaledCostA,
+                tagEn: `-${fmtMoney(scaledCostA)} · Tactical System Upgrade (+1 OVR)`,
+                tagDe: `-${fmtMoney(scaledCostA)} · System-Upgrade (+1 GES)`,
+              },
+              optB: {
+                ...d.optB,
+                cost: 0,
+                tagEn: `Free (${fmtZero}) · Tactical Staleness (-1 OVR Drag)`,
+                tagDe: `${fmtZero} Kosten · Vorhersehbare Spielzüge (-1 GES)`,
+              },
+            };
+          }
+          return d;
+        };
+
+        const pickedDilemma = buildScaledDilemma(baseDilemma);
         setActiveDilemma(pickedDilemma);
         return;
       }

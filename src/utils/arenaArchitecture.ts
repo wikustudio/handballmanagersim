@@ -15,6 +15,67 @@ export type ArenaDesignId =
   | 'championship_taraflex'
   | 'nordic_birch';
 
+export type ArenaInteriorId =
+  | 'hexenkessel_cauldron'
+  | 'nordic_timber_hall'
+  | 'cyber_obsidian_arena'
+  | 'mediterranean_palau';
+
+export type ArenaInteriorRoofStyle =
+  | 'steel_truss'
+  | 'timber_arches'
+  | 'led_halo'
+  | 'coliseum_vault';
+
+export type ArenaInteriorWallStyle =
+  | 'vomitories'
+  | 'timber_slats'
+  | 'glass_led_crown'
+  | 'colonnade_arches';
+
+export type ArenaInteriorSeatStyle =
+  | 'molded'
+  | 'timber_frame'
+  | 'sleek_bucket'
+  | 'classic_shell';
+
+export interface ArenaInteriorFeatures {
+  filledCorners: boolean;
+  vipSuites: boolean;
+  pressSeats: boolean;
+}
+
+export interface ArenaInteriorPreset {
+  id: ArenaInteriorId;
+  name: string;
+  shortLabel: string;
+  subtitle: string;
+  architecturalTag: string;
+  defaultFeatures: ArenaInteriorFeatures;
+  bowlBgStops: [string, string, string];
+  riserBaseHex: string;
+  riserUpperHex: string;
+  riserEdgeStroke: string;
+  aisleStepHex: string;
+  emptySeatHex: string;
+  emptySeatBackHex: string;
+  seatStyle: ArenaInteriorSeatStyle;
+  spotlightRgba: string;
+  spotlightOuterRgba: string;
+  roofStyle: ArenaInteriorRoofStyle;
+  perimeterWallStyle: ArenaInteriorWallStyle;
+  wallPrimaryHex: string;
+  wallSecondaryHex: string;
+  wallAccentHex: string;
+  vipWallHex: string;
+  vipGlassHex: string;
+  vipTrimHex: string;
+  fasciaHex: string;
+  fasciaAccentMode: 'club_led' | 'warm_timber' | 'dual_neon' | 'brass_stone';
+  rakeMultiplier: number;
+  previewSwatches: [string, string, string];
+}
+
 export type ArenaScaleTierId =
   | 'sportshalle'
   | 'municipal_bowl'
@@ -121,6 +182,152 @@ export const ARENA_DESIGN_LIST: ArenaDesignPreset[] = [
   ARENA_DESIGN_PRESETS.club_heritage,
   ARENA_DESIGN_PRESETS.championship_taraflex,
   ARENA_DESIGN_PRESETS.nordic_birch,
+];
+
+export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset> = {
+  hexenkessel_cauldron: {
+    id: 'hexenkessel_cauldron',
+    name: 'Classic Cauldron',
+    shortLabel: 'Cauldron',
+    subtitle: 'Open industrial corners, concrete vomitories, steel trusses & midfield press desk',
+    architecturalTag: 'Steel Truss · Press Tribune',
+    defaultFeatures: {
+      filledCorners: false,
+      vipSuites: false,
+      pressSeats: true,
+    },
+    bowlBgStops: ['#151C2C', '#1E2840', '#101624'],
+    riserBaseHex: '#25304A',
+    riserUpperHex: '#1B2438',
+    riserEdgeStroke: 'rgba(255, 255, 255, 0.09)',
+    aisleStepHex: '#33415E',
+    emptySeatHex: '#364566',
+    emptySeatBackHex: '#4A5D85',
+    seatStyle: 'molded',
+    spotlightRgba: 'rgba(255, 232, 196, 0.19)',
+    spotlightOuterRgba: 'rgba(16, 22, 36, 0)',
+    roofStyle: 'steel_truss',
+    perimeterWallStyle: 'vomitories',
+    wallPrimaryHex: '#1D263B',
+    wallSecondaryHex: '#111827',
+    wallAccentHex: '#64748B',
+    vipWallHex: 'rgba(20, 26, 42, 0.94)',
+    vipGlassHex: 'rgba(251, 206, 118, 0.34)',
+    vipTrimHex: '#D4AF37',
+    fasciaHex: '#1A2336',
+    fasciaAccentMode: 'club_led',
+    rakeMultiplier: 1.1,
+    previewSwatches: ['#1E2840', '#64748B', '#364566'],
+  },
+  nordic_timber_hall: {
+    id: 'nordic_timber_hall',
+    name: 'Nordic Timber Dome',
+    shortLabel: 'Nordic Timber',
+    subtitle: 'Filled timber-framed corners, glulam oak arches, slatted walls & press gantry',
+    architecturalTag: 'Filled Corners · Oak Arches',
+    defaultFeatures: {
+      filledCorners: true,
+      vipSuites: false,
+      pressSeats: true,
+    },
+    bowlBgStops: ['#2A231D', '#3B3128', '#201A15'],
+    riserBaseHex: '#594D42',
+    riserUpperHex: '#463C33',
+    riserEdgeStroke: 'rgba(245, 222, 188, 0.18)',
+    aisleStepHex: '#7A6A5B',
+    emptySeatHex: '#2F4843',
+    emptySeatBackHex: '#C8A171',
+    seatStyle: 'timber_frame',
+    spotlightRgba: 'rgba(255, 238, 208, 0.24)',
+    spotlightOuterRgba: 'rgba(34, 28, 22, 0)',
+    roofStyle: 'timber_arches',
+    perimeterWallStyle: 'timber_slats',
+    wallPrimaryHex: '#8E6B47',
+    wallSecondaryHex: '#6A4D31',
+    wallAccentHex: '#DFBC8C',
+    vipWallHex: 'rgba(56, 43, 32, 0.95)',
+    vipGlassHex: 'rgba(255, 226, 174, 0.40)',
+    vipTrimHex: '#C99B63',
+    fasciaHex: '#7B5A3A',
+    fasciaAccentMode: 'warm_timber',
+    rakeMultiplier: 0.96,
+    previewSwatches: ['#8E6B47', '#DFBC8C', '#2F4843'],
+  },
+  cyber_obsidian_arena: {
+    id: 'cyber_obsidian_arena',
+    name: 'Modern Glass & LED',
+    shortLabel: 'Glass & LED',
+    subtitle: '360° filled corners, smoked-glass VIP suites, TV press deck & LED light halo',
+    architecturalTag: 'Filled · VIP Suites · Press',
+    defaultFeatures: {
+      filledCorners: true,
+      vipSuites: true,
+      pressSeats: true,
+    },
+    bowlBgStops: ['#0A0E17', '#131A2B', '#070A12'],
+    riserBaseHex: '#181E2E',
+    riserUpperHex: '#111624',
+    riserEdgeStroke: 'rgba(148, 163, 184, 0.16)',
+    aisleStepHex: '#263046',
+    emptySeatHex: '#252C3D',
+    emptySeatBackHex: '#94A3B8',
+    seatStyle: 'sleek_bucket',
+    spotlightRgba: 'rgba(218, 236, 255, 0.22)',
+    spotlightOuterRgba: 'rgba(8, 12, 22, 0)',
+    roofStyle: 'led_halo',
+    perimeterWallStyle: 'glass_led_crown',
+    wallPrimaryHex: '#0F172A',
+    wallSecondaryHex: '#1E293B',
+    wallAccentHex: '#38BDF8',
+    vipWallHex: 'rgba(10, 15, 28, 0.96)',
+    vipGlassHex: 'rgba(186, 230, 253, 0.34)',
+    vipTrimHex: '#CBD5E1',
+    fasciaHex: '#0B1120',
+    fasciaAccentMode: 'dual_neon',
+    rakeMultiplier: 1.04,
+    previewSwatches: ['#0F172A', '#38BDF8', '#94A3B8'],
+  },
+  mediterranean_palau: {
+    id: 'mediterranean_palau',
+    name: 'Mediterranean Coliseum',
+    shortLabel: 'Coliseum',
+    subtitle: 'Curved filled corners, vaulted stone arches, royal VIP loggia & crimson seating',
+    architecturalTag: 'Filled Corners · Royal VIP',
+    defaultFeatures: {
+      filledCorners: true,
+      vipSuites: true,
+      pressSeats: false,
+    },
+    bowlBgStops: ['#28201E', '#3A2E2A', '#1E1715'],
+    riserBaseHex: '#63564C',
+    riserUpperHex: '#4E433B',
+    riserEdgeStroke: 'rgba(255, 236, 210, 0.16)',
+    aisleStepHex: '#847467',
+    emptySeatHex: '#7A2E28',
+    emptySeatBackHex: '#A64137',
+    seatStyle: 'classic_shell',
+    spotlightRgba: 'rgba(255, 222, 168, 0.24)',
+    spotlightOuterRgba: 'rgba(32, 24, 20, 0)',
+    roofStyle: 'coliseum_vault',
+    perimeterWallStyle: 'colonnade_arches',
+    wallPrimaryHex: '#8B7968',
+    wallSecondaryHex: '#5C4E43',
+    wallAccentHex: '#E3C79E',
+    vipWallHex: 'rgba(58, 46, 38, 0.95)',
+    vipGlassHex: 'rgba(255, 218, 148, 0.38)',
+    vipTrimHex: '#D4A553',
+    fasciaHex: '#726255',
+    fasciaAccentMode: 'brass_stone',
+    rakeMultiplier: 0.94,
+    previewSwatches: ['#8B7968', '#E3C79E', '#7A2E28'],
+  },
+};
+
+export const ARENA_INTERIOR_LIST: ArenaInteriorPreset[] = [
+  ARENA_INTERIOR_PRESETS.hexenkessel_cauldron,
+  ARENA_INTERIOR_PRESETS.nordic_timber_hall,
+  ARENA_INTERIOR_PRESETS.cyber_obsidian_arena,
+  ARENA_INTERIOR_PRESETS.mediterranean_palau,
 ];
 
 export interface ArenaTierOptions {
@@ -391,6 +598,8 @@ export function evaluateArenaSeat(input: SeatEvaluationInput): SeatOccupantKind 
 
 export interface ArenaArchitectureModel {
   design: ArenaDesignPreset;
+  interior: ArenaInteriorPreset;
+  features: ArenaInteriorFeatures;
   tier: ArenaTierSpec;
   capacity: number;
   attendance: number;
@@ -408,6 +617,8 @@ export function buildArenaArchitectureModel(params: {
   capacity: number;
   attendance: number;
   designId?: ArenaDesignId | string | null;
+  interiorId?: ArenaInteriorId | string | null;
+  interiorFeatures?: Partial<ArenaInteriorFeatures> | null;
   clubColors: ArenaColorScheme;
   vipEnabled?: boolean;
   seed?: number;
@@ -422,7 +633,29 @@ export function buildArenaArchitectureModel(params: {
       ? (params.designId as ArenaDesignId)
       : 'terracotta_courtside';
   const design = ARENA_DESIGN_PRESETS[designKey];
+
+  const interiorKey: ArenaInteriorId =
+    params.interiorId && params.interiorId in ARENA_INTERIOR_PRESETS
+      ? (params.interiorId as ArenaInteriorId)
+      : 'hexenkessel_cauldron';
+  const interior = ARENA_INTERIOR_PRESETS[interiorKey];
+
   const tier = resolveArenaScaleTier(safeCap, { vipEnabled: params.vipEnabled });
+
+  const features: ArenaInteriorFeatures = {
+    filledCorners:
+      params.interiorFeatures?.filledCorners !== undefined
+        ? Boolean(params.interiorFeatures.filledCorners)
+        : interior.defaultFeatures.filledCorners,
+    vipSuites:
+      params.interiorFeatures?.vipSuites !== undefined
+        ? Boolean(params.interiorFeatures.vipSuites) || Boolean(params.vipEnabled)
+        : Boolean(interior.defaultFeatures.vipSuites || tier.hasVipBoxes),
+    pressSeats:
+      params.interiorFeatures?.pressSeats !== undefined
+        ? Boolean(params.interiorFeatures.pressSeats)
+        : interior.defaultFeatures.pressSeats,
+  };
 
   const resolvedCreaseHex = design.creasePaintOverride || params.clubColors.courtPaintColor;
   const resolvedCenterCircleHex =
@@ -472,8 +705,32 @@ export function buildArenaArchitectureModel(params: {
     }
   }
 
+  // Filled curved bowl corners add real visual seating wedges connecting sidelines & endzones
+  if (features.filledCorners) {
+    const cornerRows = Math.max(3, tier.lowerRows + Math.min(3, tier.upperRows));
+    for (let r = 0; r < cornerRows; r++) {
+      const arcCols = 4 + Math.floor(r * 0.9);
+      for (let c = 0; c < arcCols; c++) {
+        totalVisualSeats++;
+        const kind = evaluateArenaSeat({
+          standIndex: 0,
+          tierIndex: r >= tier.lowerRows ? 1 : 0,
+          rowIndex: r % Math.max(1, tier.lowerRows),
+          totalRowsInTier: Math.max(1, tier.lowerRows),
+          colIndex: c,
+          totalCols: Math.max(4, arcCols),
+          occupancyRatio,
+          seed: (params.seed ?? 41) + 7,
+        });
+        if (kind !== 'empty') occupiedVisualSeats++;
+      }
+    }
+  }
+
   return {
     design,
+    interior,
+    features,
     tier,
     capacity: safeCap,
     attendance: safeAtt,

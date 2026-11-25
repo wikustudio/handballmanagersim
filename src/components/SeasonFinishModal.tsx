@@ -199,13 +199,16 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
 
   const isReserve = isReserveClub(seasonData.clubName || state.club.name);
 
-  // Read newly generated trophy data merging both seasonData.trophiesThisYear and latestHistoryEntry.trophiesThisYear
+  // Read newly generated trophy data merging both seasonData.trophiesThisYear and matching-year history entry
   const latestHistoryEntry = (state.history && state.history.length > 0)
     ? state.history[state.history.length - 1]
     : undefined;
+  const matchingHistoryEntry = latestHistoryEntry && latestHistoryEntry.year === seasonData.year
+    ? latestHistoryEntry
+    : undefined;
   const currentSeasonTrophies: TrophiesObj = {
     ...(seasonData.trophiesThisYear || {}),
-    ...(latestHistoryEntry?.trophiesThisYear || {}),
+    ...(matchingHistoryEntry?.trophiesThisYear || {}),
     ...(seasonData.pos === 1 ? (playedTier === 1 && !seasonData.promoted && !isReserve ? { bl: 1 } : { lower: 1 }) : {}),
   } as TrophiesObj;
 

@@ -281,7 +281,7 @@ export const BoardRoadmapModal: React.FC<BoardRoadmapModalProps> = ({
                             ? `Current Tier ${club.tier} → Target Tier ${goal.targetValue}`
                             : goal.targetType === 'championship_dominance'
                             ? `${goal.currentValue} / ${goal.targetValue} Titles`
-                            : goal.targetType === 'european_glory'
+                            : goal.targetType === 'european_glory' || goal.targetType === 'domestic_cup_glory'
                             ? `${goal.currentValue > 0 ? '1 Trophy Won' : '0 / 1 Trophy'}`
                             : goal.targetType === 'arena_expansion'
                             ? `${(club.stadium || 0).toLocaleString()} / ${goal.targetValue.toLocaleString()} Seats`
@@ -292,7 +292,7 @@ export const BoardRoadmapModal: React.FC<BoardRoadmapModalProps> = ({
                             : goal.targetType === 'medical_growth'
                             ? `Level ${club.medicalLevel || 1} / ${goal.targetValue}`
                             : goal.targetType === 'financial_surplus'
-                            ? `${formatMoney(club.currentBudget || state.budget || 0)} / ${formatMoney(goal.targetValue)}`
+                            ? `${formatMoney(state.budget ?? club.currentBudget ?? 0)} / ${formatMoney(goal.targetValue)}`
                             : goal.targetType === 'solidify_tier'
                             ? `${goal.currentValue} / ${goal.targetValue} Seasons Survived`
                             : `${goal.currentValue} / ${goal.targetValue}`}

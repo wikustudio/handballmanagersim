@@ -15,7 +15,7 @@ import {
 } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
 import { generateLeagueTable, buildLiveLeagueStandings, TableRow } from './leagueTableGenerator';
-import { ArenaDesignId, ArenaColorScheme } from './arenaArchitecture';
+import { ArenaDesignId, ArenaInteriorId, ArenaInteriorFeatures, ArenaColorScheme } from './arenaArchitecture';
 export type { ArenaColorScheme };
 import { getContinentalCupNames } from './regionHelpers';
 import { buildClubHeritageTimeline } from './clubHeritageHistory';
@@ -169,6 +169,8 @@ export interface CourtsideAnalytics {
   clubFallbackLogo?: string;
   arenaColors: ArenaColorScheme;
   arenaDesign: ArenaDesignId;
+  arenaInterior: ArenaInteriorId;
+  arenaInteriorFeatures?: Partial<ArenaInteriorFeatures>;
   arenaName: string;
   stadiumCapacity: number;
   leagueName: string;
@@ -1066,6 +1068,82 @@ function buildPartialStandingsTable(
   }
 }
 
+export function resolveMidSeasonStanding(
+  state: GameState,
+  activeClubs: any[] = ALL_CLUBS
+): { pos: number; numTeams: number; played: number; fromSimulation: boolean } | null {
+  const club = state?.club;
+  if (!club) return null;
+  const country = normalizeCountry(club.country || 'GER');
+  const tier = club.tier || 1;
+  const year = state.year || 2026;
+  const registryPool = activeClubs && activeClubs.length > 0 ? activeClubs : ALL_CLUBS;
+  const pool = registryPool.filter(
+    (c) => normalizeCountry(c.country || 'GER') === country && (c.tier || 1) === tier
+  );
+  const numTeams = Math.max(4, pool.length || getLeagueSize(tier, country, club.id, tier, country));
+  const totalGames = Math.max(10, (numTeams - 1) * 2);
+
+  const pendingMeta = (state?.pendingSeasonState as any)?._meta;
+  const fhOutcomes: ('W' | 'D' | 'L')[] | undefined = pendingMeta?.firstHalfOutcomes;
+  const midStats = (state as any)?.midSeasonStats;
+
+  let wins = 0;
+  let draws = 0;
+  let losses = 0;
+  let played = 0;
+  let gf = 0;
+  let ga = 0;
+
+  if (Array.isArray(fhOutcomes) && fhOutcomes.length > 0) {
+    wins = fhOutcomes.filter((o) => o === 'W').length;
+    draws = fhOutcomes.filter((o) => o === 'D').length;
+    losses = fhOutcomes.filter((o) => o === 'L').length;
+    played = fhOutcomes.length;
+    const rawGf = pendingMeta?.initialRawGf ?? (state?.pendingSeasonState as any)?.gf;
+    const rawGa = pendingMeta?.initialRawGa ?? (state?.pendingSeasonState as any)?.ga;
+    gf = rawGf
+      ? Math.round(rawGf * (played / Math.max(1, totalGames)))
+      : Math.round(played * (28.5 + ((club.baseOvr || 75) - 75) * 0.22));
+    ga = rawGa
+      ? Math.round(rawGa * (played / Math.max(1, totalGames)))
+      : Math.round(played * 28.0);
+  } else if (midStats && typeof midStats.played === 'number' && midStats.played > 0) {
+    played = midStats.played;
+    const pts = midStats.pts ?? Math.round(played * 1.1);
+    wins = Math.min(played, Math.max(0, Math.floor(pts / 2)));
+    draws = Math.min(played - wins, Math.max(0, pts - wins * 2));
+    losses = Math.max(0, played - wins - draws);
+    gf = Math.round(played * (28.5 + ((club.baseOvr || 75) - 75) * 0.22));
+    ga = Math.round(played * 28.0);
+  } else {
+    return null;
+  }
+
+  try {
+    const table = buildLiveLeagueStandings(
+      state,
+      registryPool,
+      tier,
+      played,
+      { wins, draws, losses, gf, ga },
+      year
+    );
+    const userRow = table.find((r) => r.isUser);
+    if (userRow && userRow.pos >= 1) {
+      return {
+        pos: userRow.pos,
+        numTeams: table.length || numTeams,
+        played,
+        fromSimulation: true,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function buildCourtsideAnalytics(
   state: GameState,
   activeClubs: any[] = ALL_CLUBS,
@@ -1539,6 +1617,10 @@ export function buildCourtsideAnalytics(
   const utilizationPct = Math.min(100, Math.max(0, Math.round((estAtt / Math.max(1, stadiumCap)) * 100)));
   const arenaDesign: ArenaDesignId =
     (club as any)?.arenaDesign || 'terracotta_courtside';
+  const arenaInterior: ArenaInteriorId =
+    (club as any)?.arenaInterior || 'hexenkessel_cauldron';
+  const arenaInteriorFeatures: Partial<ArenaInteriorFeatures> | undefined =
+    (club as any)?.arenaInteriorFeatures;
 
   const phaseBadge = supercupMatch && isFirstHalf && isCurrentActiveSeason
     ? 'Supercup Final'
@@ -1743,6 +1825,8 @@ export function buildCourtsideAnalytics(
     clubFallbackLogo: club?.fallbackLogo,
     arenaColors,
     arenaDesign,
+    arenaInterior,
+    arenaInteriorFeatures,
     arenaName: deriveArenaName(clubName, country, club),
     stadiumCapacity: stadiumCap,
     leagueName,

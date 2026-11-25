@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { calculateProbabilisticSeason, generateYouthProspect, getLeagueSize } from '../engine/engine';
 import { simulateGlobalLeagues } from '../engine/leagueSimulation';
-import { calculateClubFinancials, getLeagueScaledVal, getStartingBudget, getCreditLimit, formatMoney, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
+import { calculateClubFinancials, getLeagueScaledVal, getStartingBudget, getCreditLimit, formatMoney, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getCurrencyForCountry, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
 import { generateLeagueTable, reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerator';
 import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
@@ -307,9 +307,15 @@ interface GameStore extends GameState {
 export const useGameStore = create<GameStore>()(persist((set, get) => ({
     ...initialState,
     updateState: (updates) => set((state) => {
-        let updatedClub = updates.club ? { ...updates.club } : undefined;
+        const hasBudgetUpdate = updates.budget !== undefined;
+        let updatedClub = updates.club
+            ? { ...updates.club }
+            : (hasBudgetUpdate && state.club ? { ...state.club } : undefined);
         if (updatedClub && updatedClub.baseOvr !== undefined) {
             updatedClub.baseOvr = Math.min(100, Math.max(30, updatedClub.baseOvr));
+        }
+        if (updatedClub && hasBudgetUpdate && updates.club?.currentBudget === undefined) {
+            updatedClub.currentBudget = updates.budget;
         }
         const nextHistory = updates.notifications
             ? mergeNotificationsIntoHistory(
@@ -1006,7 +1012,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             startOfSeasonOvr: typeof o.startOfSeasonOvr === 'number' ? o.startOfSeasonOvr : preservedLastOvr,
             signingOvrGainThisSeason: nextSigningGain,
             signingFlopLossThisSeason: nextSigningFlop,
-            club: updatedClub,
+            club: { ...updatedClub, currentBudget: o.budget - n },
             worldClubs: updatedWorldClubs,
             ovrHistory,
             regTransfersThisSeason: a === 'reg' ? (o.regTransfersThisSeason || 0) + 1 : o.regTransfersThisSeason,
@@ -1098,7 +1104,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             veteranRingerOvrGain: gain,
             veteranRingerWageCost: wage,
             veteranRingerName: ringerName,
-            club: updatedClub,
+            club: { ...updatedClub, currentBudget: state.budget - fee },
             worldClubs: updatedWorldClubs,
             ovrHistory,
             notifications: [
@@ -1165,14 +1171,17 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             
             return { opp, playerGoals, oppGoals, won: playerGoals > oppGoals, draw: playerGoals === oppGoals };
         });
-        const fansGained = Math.floor(Math.random() * 800) + 500;
+        const rawFansGained = Math.floor(Math.random() * 800) + 500;
+        let actualFansGained = 0;
         set(n => {
             const catchment = getClubCatchmentCeiling(n.club, n);
             const currentClubFans = n.club.fanBase || 1000;
-            const updatedFans = Math.min(Math.max(catchment.maxCeiling, currentClubFans), currentClubFans + fansGained);
+            const updatedFans = Math.min(Math.max(catchment.maxCeiling, currentClubFans), currentClubFans + rawFansGained);
+            actualFansGained = Math.max(0, updatedFans - currentClubFans);
             const updatedClub = {
                 ...n.club,
-                fanBase: updatedFans
+                fanBase: updatedFans,
+                currentBudget: n.budget - cost
             };
             const updatedWorldClubs = {
                 ...(n.worldClubs || {}),
@@ -1183,7 +1192,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             };
             trackEvent('regional_tour_completed', {
                 cost,
-                fans_gained: updatedFans - (n.club.fanBase || 1000),
+                fans_gained: actualFansGained,
                 club_name: n.club.name,
                 club_tier: n.club.tier,
                 season_year: n.year
@@ -1196,7 +1205,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 worldClubs: updatedWorldClubs
             };
         });
-        return { success: true, matches, fansGained };
+        return { success: true, matches, fansGained: actualFansGained };
     },
     expandArena: (n, r, i, a = false) => set((o) => {
         if ((o.stadiumExpandedThisSeason || 0) >= 1) {
@@ -1253,8 +1262,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 fanBase: newFanBase
             }
         };
+        const actualSeatsAdded = Math.max(0, u - (o.club.stadium || 0));
         trackEvent('arena_expanded', {
-            seats_added: i,
+            seats_added: actualSeatsAdded,
             new_capacity: u,
             cost: n,
             is_new_build: a,
@@ -1262,11 +1272,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             club_tier: o.club.tier,
             season_year: o.year
         });
+        const arenaMsg = a
+            ? `New arena constructed (${u.toLocaleString()} seats, +${actualSeatsAdded.toLocaleString()} capacity). -${formatMoney(n)} deducted from Treasury.`
+            : `Arena expansion completed (+${actualSeatsAdded.toLocaleString()} seats, now ${u.toLocaleString()}). -${formatMoney(n)} deducted from Treasury.`;
         return {
             budget: o.budget - n,
             stadiumExpandedThisSeason: (o.stadiumExpandedThisSeason || 0) + 1,
             infraActionsThisSeason: (o.infraActionsThisSeason || 0) + 1,
-            notifications: [...(o.notifications||[]), { id: Math.random().toString(36).substring(7), type: 'success', message: `Arena expansion completed (+${i.toLocaleString()} seats). -${formatMoney(n)} deducted from Treasury.`, read: false }],
+            notifications: [...(o.notifications||[]), { id: Math.random().toString(36).substring(7), type: 'success', message: arenaMsg, read: false }],
             facilitySpend: (o.facilitySpend || 0) + n,
             club: { ...updatedClub, currentBudget: o.budget - n },
             worldClubs: updatedWorldClubs
@@ -1338,7 +1351,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             remainingBalance: combinedTotalRepayment,
             termYears,
             yearsRemaining: termYears,
-            interestRate: 0.045,
+            interestRate: termYears === 25 ? 0.045 : 0.038,
             annualPayment: combinedAnnualPayment,
             totalRepayment: combinedTotalRepayment,
             takenInYear: o.year,
@@ -1365,8 +1378,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     type: 'celebration',
                     category: 'arena',
                     title: `🏟️ ${opt?.label || 'Grand Arena'} Structured Financing Approved!`,
-                    message: `Deal Closed: ${seats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
-                    subtitle: `Deal Closed: ${seats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
+                    message: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
+                    subtitle: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
                     read: false
                 },
                 ...(o.notifications || [])
@@ -1383,9 +1396,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }
         };
         const strategyNames: Record<string, string> = {
-            ultras: 'Acoustic Hexenkessel (Fan Clubs & Standing Terraces: +2 Home OVR)',
-            community: 'Grassroots & Family Movement (+25% Fan Growth & Youth Pull)',
-            corporate: 'VIP & Corporate Hospitality (+30% Matchday Revenue)',
+            ultras: 'Acoustic Hexenkessel (+2 Home OVR · +10% Crowd · -12% Ticket Yield)',
+            community: 'Grassroots & Family Movement (+25% Fan Growth · +8% Crowd · -6% Ticket Yield)',
+            corporate: 'VIP & Corporate Hospitality (+20% Ticket Yield · +8% Sponsors · -1 Home OVR)',
             balanced: 'Balanced Sporting Standard'
         };
         return {
@@ -1406,7 +1419,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (r.budget + creditLimit < n) return r;
         let i = (r.club.morale !== undefined ? r.club.morale : 50) + 30;
         if (i > 100) i = 100;
-        const updatedClub = { ...r.club, morale: i };
+        const updatedClub = { ...r.club, morale: i, currentBudget: r.budget - n };
         const updatedWorldClubs = {
             ...(r.worldClubs || {}),
             [r.club.id]: {
@@ -1471,8 +1484,10 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         };
 
         r.push(prospect);
+        const nextRecruitBudget = state.budget - cost;
         set({
-            budget: state.budget - cost,
+            budget: nextRecruitBudget,
+            club: { ...state.club, currentBudget: nextRecruitBudget },
             youthPipeline: r,
             youthSpend: (state.youthSpend || 0) + cost,
             youthScoutsThisSeason: isTrialist ? (state.youthScoutsThisSeason || 0) : (state.youthScoutsThisSeason || 0) + 1,
@@ -1492,8 +1507,10 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (!target || target.isProtected) return n;
         const level = n.club.academyLevel || 1;
         const defenseChance = Math.min(99, 45 + 10 * level);
+        const nextProtectBudget = n.budget - cost;
         return {
-            budget: n.budget - cost,
+            budget: nextProtectBudget,
+            club: { ...n.club, currentBudget: nextProtectBudget },
             youthSpend: (n.youthSpend || 0) + cost,
             youthPipeline: (n.youthPipeline || []).map(p => (p.id === id || p.name === id) ? { 
                 ...p, 
@@ -1603,10 +1620,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             season_year: n.year
         });
 
+        const nextSponsorBudget = n.budget + income;
         return {
             notifications: [...(n.notifications||[]), { id: Math.random().toString(36).substring(7), type: success ? 'success' : 'error', message, read: false }],
             sponsorsPitchedThisSeason: (n.sponsorsPitchedThisSeason || 0) + 1,
-            budget: n.budget + income,
+            budget: nextSponsorBudget,
+            club: { ...n.club, currentBudget: nextSponsorBudget },
             sponsorIncome: (n.sponsorIncome || 0) + income,
             activePerformanceDeal: type === 2 && success ? true : n.activePerformanceDeal,
             seasonSponsorDeals: lockedDeals,
@@ -1655,7 +1674,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 customArenaName: cleanArena
             }
         };
-        const msg = `🏟️ Stadium Naming Rights Signed: Home venue officially renamed "${cleanArena}" in a ${years}-year partnership with ${params.brandName} (+${formatMoney(annualPayout)}/yr · ${formatMoney(annualPayout * years)} total).`;
+        const clubCountry = state.club.country || 'GER';
+        const msg = `🏟️ Stadium Naming Rights Signed: Home venue officially renamed "${cleanArena}" in a ${years}-year partnership with ${params.brandName} (+${formatMoney(annualPayout, clubCountry)}/yr · ${formatMoney(annualPayout * years, clubCountry)} total).`;
         trackEvent('naming_rights_signed', {
             brand_name: params.brandName,
             arena_name: cleanArena,
@@ -1690,11 +1710,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const buyoutCost = activeDeal && activeDeal.yearsRemaining > 0
             ? Math.round(activeDeal.annualPayout * 0.35 * activeDeal.yearsRemaining)
             : 0;
-        const creditLimit = getCreditLimit(state.club.tier || 1, state.club.country || 'GER');
+        const clubCountry = state.club.country || 'GER';
+        const creditLimit = getCreditLimit(state.club.tier || 1, clubCountry);
         if (buyoutCost > 0 && state.budget + creditLimit < buyoutCost) {
             return {
                 success: false,
-                message: `Insufficient funds to buy out remaining naming rights contract (${formatMoney(buyoutCost)} required).`
+                message: `Insufficient funds to buy out remaining naming rights contract (${formatMoney(buyoutCost, clubCountry)} required).`
             };
         }
         const updatedClub: Club = {
@@ -1710,7 +1731,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }
         };
         const msg = buyoutCost > 0
-            ? `🏛️ Heritage Arena Name Restored: Bought out remaining naming rights with ${activeDeal?.brandName} (-${formatMoney(buyoutCost)}). Traditional home venue identity restored.`
+            ? `🏛️ Heritage Arena Name Restored: Bought out remaining naming rights with ${activeDeal?.brandName} (-${formatMoney(buyoutCost, clubCountry)}). Traditional home venue identity restored.`
             : '🏛️ Heritage Arena Name Restored: Traditional home venue identity is active.';
         set({
             namingRightsDeal: null,
@@ -1763,13 +1784,16 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         let toastMessage = '';
         let toastType: 'success' | 'error' = 'success';
 
+        const ipoCountry = state.club.country || 'GER';
+        const ipoCurrencySym = getCurrencyForCountry(ipoCountry).symbol;
+
         // The Gamble: Did the user get greedy?
         if (offeringPrice <= maxSafePrice + 0.001) {
             // Fully subscribed. The market accepts the valuation.
             raisedCapital = Math.floor(offeringPrice * 1000000);
             resultingStockPrice = offeringPrice; // Surges slightly or stabilizes
             toastTitle = '📈 SUCCESSFUL IPO';
-            toastMessage = `Initial Public Offering fully subscribed! Club raised ${formatMoney(raisedCapital)} at €${offeringPrice.toFixed(2)}/share.`;
+            toastMessage = `Initial Public Offering fully subscribed! Club raised ${formatMoney(raisedCapital, ipoCountry)} at ${ipoCurrencySym}${offeringPrice.toFixed(2)}/share.`;
             toastType = 'success';
         } else {
             // Market backlash! The offering was overvalued.
@@ -1778,7 +1802,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             resultingStockPrice = Math.max(0.40, Math.round(fairStockPrice * discountPenalty * 100) / 100);
             raisedCapital = Math.floor(resultingStockPrice * 1000000 * 0.70); // only 70% subscribed at discount
             toastTitle = '📉 IPO VALUATION FLOP';
-            toastMessage = `The market rejected your inflated IPO valuation (€${offeringPrice.toFixed(2)}/share)! Institutional underwriters dumped shares, stock plummeted to €${resultingStockPrice.toFixed(2)}/share, raising only ${formatMoney(raisedCapital)}.`;
+            toastMessage = `The market rejected your inflated IPO valuation (${ipoCurrencySym}${offeringPrice.toFixed(2)}/share)! Institutional underwriters dumped shares, stock plummeted to ${ipoCurrencySym}${resultingStockPrice.toFixed(2)}/share, raising only ${formatMoney(raisedCapital, ipoCountry)}.`;
             toastType = 'error';
         }
 
@@ -1987,15 +2011,16 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 const isWon = outcomeKey === 'smash_hit' ? true : outcomeKey === 'success' ? (Math.random() < 0.65) : false;
                 const isDraw = !isWon && spread === 0;
                 
-                const playerGoals = isWon ? baseGoals + Math.max(1, spread) : isDraw ? baseGoals : baseGoals - Math.max(1, spread);
-                const oppGoals = baseGoals;
+                const rawPlayerGoals = isWon ? baseGoals + Math.max(1, spread) : isDraw ? baseGoals : baseGoals - Math.max(1, spread);
+                const clampedPlayerGoals = Math.min(46, Math.max(15, rawPlayerGoals));
+                const clampedOppGoals = Math.min(46, Math.max(15, baseGoals));
                 
                 return {
                     opp,
-                    playerGoals: Math.min(46, Math.max(15, playerGoals)),
-                    oppGoals: Math.min(46, Math.max(15, oppGoals)),
-                    won: playerGoals > oppGoals,
-                    draw: playerGoals === oppGoals
+                    playerGoals: clampedPlayerGoals,
+                    oppGoals: clampedOppGoals,
+                    won: clampedPlayerGoals > clampedOppGoals,
+                    draw: clampedPlayerGoals === clampedOppGoals
                 };
             });
         }
@@ -2028,8 +2053,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             season_year: state.year
         });
 
+        const nextCampaignBudget = state.budget - cost;
         set({
-            budget: state.budget - cost,
+            budget: nextCampaignBudget,
             marketingSpend: ((state as any).marketingSpend || 0) + cost,
             skillPoints: Math.max(0, (state.skillPoints || 0) - dpCost),
             brandCampaignsThisSeason: 1,
@@ -2039,7 +2065,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 ...state.club,
                 globalFans: newGlobalFans,
                 fanBase: newFanBase,
-                morale: newMorale
+                morale: newMorale,
+                currentBudget: nextCampaignBudget
             },
             worldClubs: {
                 ...(state.worldClubs || {}),
@@ -2062,7 +2089,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             label,
             campaignType,
             segmentIndex,
-            fanGain,
+            fanGain: actualFanDelta,
             moraleDelta,
             repDelta,
             trustDelta,
@@ -3421,7 +3448,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     } else {
                         H = { id: Math.random().toString(), type: 'error', message: 'You have been sacked! The board lost all confidence in your project.', read: false };
                         clubImpact = 20;
-                        shields = 2;
+                        shields = 0;
                         tenure = 0;
                         _wasSacked = true;
                     }
@@ -3957,7 +3984,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 id: Math.random().toString(),
                 type: stockPctChange >= 0 ? 'success' : 'warning',
                 title: stockPctChange >= 0 ? '📈 STOCK SURGE: ANNUAL SHAREHOLDER REPORT' : '📉 STOCK DIP: ANNUAL SHAREHOLDER REPORT',
-                message: `Capital Markets & Stock Exchange Update: Share price recalibrated to €${updatedStockPrice.toFixed(2)} (${diffFromIpo >= 0 ? '+' : ''}${diffFromIpo.toFixed(1)}% vs IPO). Annual shareholder dividend: -${formatMoney(financials.shareholderDividend || 0)}.`,
+                message: `Capital Markets & Stock Exchange Update: Share price recalibrated to ${getCurrencyForCountry(club.country).symbol}${updatedStockPrice.toFixed(2)} (${diffFromIpo >= 0 ? '+' : ''}${diffFromIpo.toFixed(1)}% vs IPO). Annual shareholder dividend: -${formatMoney(financials.shareholderDividend || 0, club.country)}.`,
                 read: false
             });
         }
@@ -4094,6 +4121,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 ...(H ? [H] : []),
                 ...extraNotifications
             ],
+            notificationHistory: mergeNotificationsIntoHistory(
+                state.notificationHistory,
+                [...(state.notifications || []), ...(H ? [H] : []), ...extraNotifications],
+                state.year
+            ),
             lastOvr: state.club.baseOvr,
             startOfSeasonOvr: club.baseOvr,
             signingOvrGainThisSeason: 0,
@@ -4674,7 +4706,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 } : {}),
                 activeLoan: null,
                 isSacked: newIsSacked,
-                club: newClub,
+                club: { ...newClub, currentBudget: 0 },
                 worldClubs: newWorldClubs,
                 boardTargetPos: newExpectations.boardTargetPos,
                 boardExpectation: newExpectations.boardExpectation,
@@ -4847,8 +4879,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             successMessage = `Medical Center upgraded to Level ${newMedLvl}! ${milestoneUnlockMsg} -${formatMoney(cost)} deducted.`;
         }
         
+        const nextFacilityBudget = i.budget - cost;
         return { 
-            club: o, 
+            club: { ...o, currentBudget: nextFacilityBudget }, 
             worldClubs: {
                 ...(i.worldClubs || {}),
                 [o.id]: {
@@ -4862,7 +4895,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     medicalLevel: o.medicalLevel
                 }
             },
-            budget: i.budget - cost,
+            budget: nextFacilityBudget,
             youthPipeline: updatedPipeline,
             infraActionsThisSeason: (i.infraActionsThisSeason || 0) + 1,
             academyUpgradedThisSeason: academyUpgraded,
@@ -4892,6 +4925,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             return { success: false, message: 'Invalid loan principal requested.' };
         }
 
+        const loanCountry = state.club.country || 'GER';
         const newLoan = createClubLoan(principal, termYears, state.year);
         const newBudget = state.budget + principal;
 
@@ -4906,14 +4940,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(),
                     type: 'success',
                     title: 'INSTITUTIONAL LOAN CONTRACTED',
-                    message: `Commercial bank loan secured: +${formatMoney(principal)} deposited into treasury. Repayment: ${formatMoney(newLoan.annualPayment)}/season over ${termYears} years.`,
+                    message: `Commercial bank loan secured: +${formatMoney(principal, loanCountry)} deposited into treasury. Repayment: ${formatMoney(newLoan.annualPayment, loanCountry)}/season over ${termYears} years.`,
                     read: false
                 },
                 ...(state.notifications || [])
             ]
         });
 
-        return { success: true, message: `Loan approved! +${formatMoney(principal)} added to treasury.` };
+        return { success: true, message: `Loan approved! +${formatMoney(principal, loanCountry)} added to treasury.` };
     },
     repayClubLoanEarly: (customAmount?: number, mode: 'reduce_installment' | 'shorten_term' = 'reduce_installment') => {
         const state = get();
@@ -4925,6 +4959,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             return { success: false, message: 'Invalid payment amount specified.' };
         }
         
+        const loanCountry = state.club.country || 'GER';
         const remainingBal = state.activeLoan.remainingBalance;
         const fullPayoffDiscounted = Math.round(remainingBal * 0.92);
         
@@ -4933,7 +4968,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             : fullPayoffDiscounted;
 
         if (state.budget < payoffAmount) {
-            return { success: false, message: `Insufficient treasury. Payment requires ${formatMoney(payoffAmount)}.` };
+            return { success: false, message: `Insufficient treasury. Payment requires ${formatMoney(payoffAmount, loanCountry)}.` };
         }
 
         if (payoffAmount <= 0) {
@@ -4945,32 +4980,38 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (isFullPayoff) {
             const actualCashCharged = Math.min(payoffAmount, fullPayoffDiscounted);
             const interestSaved = remainingBal - actualCashCharged;
+            const nextBudget = state.budget - actualCashCharged;
             set({
-                budget: state.budget - actualCashCharged,
+                budget: nextBudget,
+                club: { ...state.club, currentBudget: nextBudget },
                 activeLoan: null,
                 seasonsInDebt: 0,
+                bankruptcyPending: nextBudget >= 0 ? false : state.bankruptcyPending,
                 notifications: [
                     {
                         id: Math.random().toString(),
                         type: 'celebration',
                         title: 'LOAN RETIRED EARLY & RESTRUCTURING EXITED',
-                        message: `🏆 Outstanding bank loan fully repaid (-${formatMoney(actualCashCharged)}) with an 8% early settlement discount (+${formatMoney(interestSaved)} saved in unaccrued interest)! Zero debt remaining. All board transfer vetos, wage ceilings, and financial restructuring covenants are officially terminated!`,
+                        message: `🏆 Outstanding bank loan fully repaid (-${formatMoney(actualCashCharged, loanCountry)}) with an 8% early settlement discount (+${formatMoney(interestSaved, loanCountry)} saved in unaccrued interest)! Zero debt remaining. All board transfer vetos, wage ceilings, and financial restructuring covenants are officially terminated!`,
                         read: false
                     },
                     ...(state.notifications || [])
                 ]
             });
-            return { success: true, message: `Bank loan fully retired (-${formatMoney(actualCashCharged)})! Saved ${formatMoney(interestSaved)} in unearned interest rebate. Restructuring covenants lifted.` };
+            return { success: true, message: `Bank loan fully retired (-${formatMoney(actualCashCharged, loanCountry)})! Saved ${formatMoney(interestSaved, loanCountry)} in unearned interest rebate. Restructuring covenants lifted.` };
         } else {
             const rebateBonus = Math.round(payoffAmount * 0.08);
             const effectiveDebtCleared = payoffAmount + rebateBonus;
             const newRemainingBalance = Math.max(0, remainingBal - effectiveDebtCleared);
+            const nextBudget = state.budget - payoffAmount;
             
             if (newRemainingBalance === 0) {
                 set({
-                    budget: state.budget - payoffAmount,
+                    budget: nextBudget,
+                    club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: null,
                     seasonsInDebt: 0,
+                    bankruptcyPending: nextBudget >= 0 ? false : state.bankruptcyPending,
                     notifications: [
                         {
                             id: Math.random().toString(),
@@ -4989,12 +5030,16 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 const currentAnnual = Math.max(1000, state.activeLoan.annualPayment);
                 const oldYears = state.activeLoan.yearsRemaining;
                 const newYears = Math.max(1, Math.ceil(newRemainingBalance / currentAnnual));
-                const yearsSaved = Math.max(1, oldYears - newYears);
+                const yearsSaved = Math.max(0, oldYears - newYears);
                 const newAnnualPayment = Math.max(1000, Math.round(newRemainingBalance / newYears));
                 const newMonthlyPayment = Math.round(newAnnualPayment / 12);
+                const termSummary = yearsSaved > 0
+                    ? `Loan duration shortened from ${oldYears} to ${newYears} years (${yearsSaved} ${yearsSaved === 1 ? 'year' : 'years'} shaved off)!`
+                    : `Loan term remains ${newYears} ${newYears === 1 ? 'year' : 'years'} with reduced annual payments (-${formatMoney(newAnnualPayment, loanCountry)}/season).`;
 
                 set({
-                    budget: state.budget - payoffAmount,
+                    budget: nextBudget,
+                    club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: {
                         ...state.activeLoan,
                         remainingBalance: newRemainingBalance,
@@ -5006,37 +5051,40 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                         {
                             id: Math.random().toString(),
                             type: 'info',
-                            title: 'LOAN DURATION SHORTENED',
-                            message: `Early loan payment applied (-${formatMoney(payoffAmount)} + ${formatMoney(rebateBonus)} rebate discount). Remaining debt reduced to ${formatMoney(newRemainingBalance)}. Loan duration shortened from ${oldYears} to ${newYears} years (${yearsSaved} years shaved off)!`,
+                            title: yearsSaved > 0 ? 'LOAN DURATION SHORTENED' : 'EARLY LOAN REPAYMENT',
+                            message: `Early loan payment applied (-${formatMoney(payoffAmount, loanCountry)} + ${formatMoney(rebateBonus, loanCountry)} rebate discount). Remaining debt reduced to ${formatMoney(newRemainingBalance, loanCountry)}. ${termSummary}`,
                             read: false
                         },
                         ...(state.notifications || [])
                     ]
                 });
-                return { success: true, message: `Applied ${formatMoney(payoffAmount)} (+${formatMoney(rebateBonus)} early interest rebate)! Term shortened by ${yearsSaved} years (new duration: ${newYears} years).` };
+                return { success: true, message: `Applied ${formatMoney(payoffAmount, loanCountry)} (+${formatMoney(rebateBonus, loanCountry)} early interest rebate)! ${termSummary}` };
             } else {
                 const remainingYears = Math.max(1, state.activeLoan.yearsRemaining);
                 const newAnnualPayment = Math.max(1000, Math.round(newRemainingBalance / remainingYears));
+                const newMonthlyPayment = Math.round(newAnnualPayment / 12);
 
                 set({
-                    budget: state.budget - payoffAmount,
+                    budget: nextBudget,
+                    club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: {
                         ...state.activeLoan,
                         remainingBalance: newRemainingBalance,
-                        annualPayment: newAnnualPayment
+                        annualPayment: newAnnualPayment,
+                        monthlyPayment: newMonthlyPayment
                     },
                     notifications: [
                         {
                             id: Math.random().toString(),
                             type: 'info',
                             title: 'EARLY LOAN REPAYMENT',
-                            message: `Early loan payment applied (-${formatMoney(payoffAmount)} + ${formatMoney(rebateBonus)} rebate discount). Remaining balance reduced to ${formatMoney(newRemainingBalance)}, lowering annual installment to -${formatMoney(newAnnualPayment)}/season.`,
+                            message: `Early loan payment applied (-${formatMoney(payoffAmount, loanCountry)} + ${formatMoney(rebateBonus, loanCountry)} rebate discount). Remaining balance reduced to ${formatMoney(newRemainingBalance, loanCountry)}, lowering annual installment to -${formatMoney(newAnnualPayment, loanCountry)}/season.`,
                             read: false
                         },
                         ...(state.notifications || [])
                     ]
                 });
-                return { success: true, message: `Partial payment of ${formatMoney(payoffAmount)} applied (+${formatMoney(rebateBonus)} rebate)! New installment: -${formatMoney(newAnnualPayment)}/year.` };
+                return { success: true, message: `Partial payment of ${formatMoney(payoffAmount, loanCountry)} applied (+${formatMoney(rebateBonus, loanCountry)} rebate)! New installment: -${formatMoney(newAnnualPayment, loanCountry)}/year.` };
             }
         }
     },
@@ -5462,7 +5510,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(36).substring(7),
                     type: 'celebration',
                     title: 'ACADEMY TRANSFER COMPLETED',
-                    message: `🤝 Sold academy talent ${prospect.name} (${prospect.position || 'Talent'}, ${prospect.age} yrs, +${prospect.boost} OVR) to ${buyer} for +${formatMoney(fee)}!${!isMature ? ` (Sales this season: ${newSalesCount}/${maxSales})` : ' (Graduate sale: quota-exempt)'}`,
+                    message: `🤝 Sold academy talent ${prospect.name} (${prospect.position || 'Talent'}, ${prospect.age} yrs, +${prospect.boost} OVR) to ${buyer} for +${formatMoney(fee, cleanCountry)}!${!isMature ? ` (Sales this season: ${newSalesCount}/${maxSales})` : ' (Graduate sale: quota-exempt)'}`,
                     read: false
                 },
                 ...(state.notifications || [])
@@ -5472,7 +5520,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         return {
             success: true,
             fee,
-            message: `Sold ${prospect.name} to ${buyer} for +${formatMoney(fee)}!`
+            message: `Sold ${prospect.name} to ${buyer} for +${formatMoney(fee, cleanCountry)}!`
         };
     },
     executeGenerationalRebuild: () => {
@@ -5543,8 +5591,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             id: Math.random().toString(36).substring(7),
             season: state.year,
             change: -ovrDrop,
-            reason: `Generational Transition (-${ovrDrop} OVR, +${formatMoney(windfall)} fees)`,
-            reasonDe: `Generationswechsel (-${ovrDrop} GES, +${formatMoney(windfall)} Ablösen)`
+            reason: `Generational Transition (-${ovrDrop} OVR, +${formatMoney(windfall, cty)} fees)`,
+            reasonDe: `Generationswechsel (-${ovrDrop} GES, +${formatMoney(windfall, cty)} Ablösen)`
         };
 
         set({
@@ -5615,6 +5663,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         return {
             headCoachArchetype: archetype,
             budget: newBudget,
+            club: { ...state.club, currentBudget: newBudget },
             notifications: [
                 {
                     id: Math.random().toString(),
@@ -5671,6 +5720,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             directorArchetype: archetype,
             lastDirectorChangeYear: state.year,
             budget: newBudget,
+            club: { ...state.club, currentBudget: newBudget },
             notifications: [
                 {
                     id: Math.random().toString(),
@@ -5684,9 +5734,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         };
     }),
     setClubVision: (vision) => set((state) => {
-        const cost = 2; // Costs 2 Director Points
+        const cost = 2; // Costs 2 Manager Points
         if ((state.skillPoints || 0) < cost) {
-            return { notifications: [...(state.notifications || []), { id: Math.random().toString(), type: 'error', message: `Requires ${cost} DP to restructure club vision.`, read: false }] };
+            return { notifications: [...(state.notifications || []), { id: Math.random().toString(), type: 'error', message: `Requires ${cost} MP to restructure club vision.`, read: false }] };
         }
         return {
             clubVision: vision,

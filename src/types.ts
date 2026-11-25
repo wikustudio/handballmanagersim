@@ -44,6 +44,12 @@ export interface Club {
   ipoPrice?: number;
   stockPrice?: number;
   arenaDesign?: 'terracotta_courtside' | 'club_heritage' | 'championship_taraflex' | 'nordic_birch';
+  arenaInterior?: 'hexenkessel_cauldron' | 'nordic_timber_hall' | 'cyber_obsidian_arena' | 'mediterranean_palau';
+  arenaInteriorFeatures?: {
+    filledCorners?: boolean;
+    vipSuites?: boolean;
+    pressSeats?: boolean;
+  };
   customArenaName?: string;
 }
 
@@ -625,6 +631,7 @@ export type RoadmapTargetType =
   | 'medical_growth'
   | 'financial_surplus' 
   | 'european_glory' 
+  | 'domestic_cup_glory'
   | 'solidify_tier';
 
 export interface BoardRoadmapGoal {

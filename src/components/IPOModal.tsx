@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Line } from 'react-chartjs-2';
 import {
@@ -41,6 +41,12 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
 
   const [selectedTier, setSelectedTier] = useState<'conservative' | 'fair' | 'aggressive' | 'greedy'>('fair');
   const [customGreedyPrice, setCustomGreedyPrice] = useState<number>(() => Math.round(fairStockPrice * 1.35 * 100) / 100);
+
+  useEffect(() => {
+    if (isOpen) {
+      setCustomGreedyPrice(Math.round(fairStockPrice * 1.35 * 100) / 100);
+    }
+  }, [isOpen, fairStockPrice]);
 
   const isPublic = Boolean(state.club.isPublic);
   const stockPrice = state.club.stockPrice || fairStockPrice;
@@ -142,8 +148,8 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
     onClose();
   };
 
-  // Dividend multiplier trap calculations
-  const dividendMultiplier = stockPrice > 0 ? ipoPrice / stockPrice : 1;
+  // Dividend multiplier trap calculations (10% baseline floor when trading at/above IPO)
+  const dividendMultiplier = stockPrice > 0 ? Math.max(1, ipoPrice / stockPrice) : 1;
   const effectiveDividendRate = Math.min(60, Math.round(10 * dividendMultiplier * 10) / 10);
 
   const maxVal = Math.max(...(sparklineData?.datasets[0].data || [0]));
@@ -459,15 +465,15 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Treasury Cash</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(cashValuation, state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(cashValuation * cMult), state.club.country)}</span>
                   </div>
                   <div className="bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Supporter Value</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(fanValuation, state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(fanValuation * cMult), state.club.country)}</span>
                   </div>
                   <div className="col-span-2 sm:col-span-1 bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Squad Appraisal</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(squadValuation, state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(squadValuation * cMult), state.club.country)}</span>
                   </div>
                 </div>
 
