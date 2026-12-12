@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ArenaDesignId } from '../utils/arenaArchitecture';
 import { CourtsideAnalytics, resolveArenaColorScheme } from '../utils/courtsideStats';
 import {
@@ -7,14 +9,23 @@ import {
   GymCameraMode,
   TrainingGymModel,
 } from '../utils/trainingGymArchitecture';
+import {
+  addInkOutline,
+  createCelToonGradient,
+  createInkBox,
+  detectSoftwareWebGL,
+  disposeThreeHierarchy,
+  makeCelMaterial,
+  normalizeHex,
+  setupDioramaLights,
+  startPacedDioramaLoop,
+} from '../utils/celDioramaHelpers';
 import { ClubLogo } from './ClubLogo';
 import {
   ActiveSponsorBrand,
-  computeFittedBoardFontPx,
-  formatSponsorBoardText,
-  normalizeReadableBoardAngle,
   resolveActiveSponsorBrands,
 } from '../utils/sponsorBranding';
+import { ArenaSponsorPanel, resolveArenaSponsorSignage } from '../utils/arenaLifeSimulation';
 
 interface TrainingGymWarmupCardProps {
   analytics: CourtsideAnalytics;
@@ -27,14 +38,338 @@ interface TrainingGymWarmupCardProps {
   youthSlotLimit: number;
   designId?: ArenaDesignId;
   sponsors?: ActiveSponsorBrand[];
+  kitMakerLabel?: string;
   onOpenTactics: () => void;
   onOpenOvr: () => void;
   onOpenTeamModal?: (clubObj?: any) => void;
 }
 
-interface Vec2 {
-  x: number;
-  y: number;
+const COURT_L = 20; // 40m scaled 0.5
+const COURT_W = 10; // 20m scaled 0.5
+const APRON_L = 24.4;
+const APRON_W = 14.2;
+
+const SKIN_TONES = ['#F2C9A8', '#E2AE84', '#C68C5A', '#9A633C', '#E8BA96'];
+
+function createGymCourtTexture(params: {
+  courtBaseHex: string;
+  courtWoodHex: string;
+  creaseHex: string;
+  clubShortName: string;
+  primaryHex: string;
+}): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Warm timber / sport-floor apron
+  ctx.fillStyle = params.courtBaseHex;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Inner 40m x 20m playing court bounds
+  const marginX = 96;
+  const marginY = 74;
+  const cw = 1024 - marginX * 2; // 832
+  const ch = 512 - marginY * 2; // 364
+
+  ctx.fillStyle = params.courtWoodHex;
+  ctx.fillRect(marginX, marginY, cw, ch);
+
+  // Subtle horizontal gymnasium parquet planks
+  const stripH = 14;
+  for (let y = marginY; y < marginY + ch; y += stripH) {
+    ctx.fillStyle = (Math.floor(y / stripH) % 2 === 0) ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.035)';
+    ctx.fillRect(marginX, y, cw, stripH);
+  }
+
+  // Handball 6m Goal-Area D-Creases (left & right)
+  const r6 = cw * (6 / 40);
+  const r9 = cw * (9 / 40);
+  const goalSpan = ch * (3 / 20);
+  const midY = marginY + ch / 2;
+
+  const drawCrease = (side: -1 | 1) => {
+    const gx = side === -1 ? marginX : marginX + cw;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(marginX, marginY, cw, ch);
+    ctx.clip();
+
+    // Filled 6m D-crease
+    ctx.fillStyle = params.creaseHex;
+    ctx.beginPath();
+    if (side === -1) {
+      ctx.moveTo(gx, midY - goalSpan / 2 - r6);
+      ctx.arc(gx, midY - goalSpan / 2, r6, -Math.PI / 2, 0);
+      ctx.lineTo(gx + r6, midY + goalSpan / 2);
+      ctx.arc(gx, midY + goalSpan / 2, r6, 0, Math.PI / 2);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(gx, midY - goalSpan / 2 - r6);
+      ctx.arc(gx, midY - goalSpan / 2, r6, -Math.PI / 2, Math.PI, true);
+      ctx.lineTo(gx - r6, midY + goalSpan / 2);
+      ctx.arc(gx, midY + goalSpan / 2, r6, Math.PI, Math.PI / 2, true);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Dashed 9m free-throw arc
+    ctx.setLineDash([12, 10]);
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    if (side === -1) {
+      ctx.arc(gx, midY - goalSpan / 2, r9, -Math.PI / 2, 0);
+      ctx.lineTo(gx + r9, midY + goalSpan / 2);
+      ctx.arc(gx, midY + goalSpan / 2, r9, 0, Math.PI / 2);
+    } else {
+      ctx.arc(gx, midY - goalSpan / 2, r9, -Math.PI / 2, Math.PI, true);
+      ctx.lineTo(gx - r9, midY + goalSpan / 2);
+      ctx.arc(gx, midY + goalSpan / 2, r9, Math.PI, Math.PI / 2, true);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 7m penalty mark & 4m GK restraining line
+    const x7 = gx - side * cw * (7 / 40);
+    const x4 = gx - side * cw * (4 / 40);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x7, midY - 12);
+    ctx.lineTo(x7, midY + 12);
+    ctx.moveTo(x4, midY - 7);
+    ctx.lineTo(x4, midY + 7);
+    ctx.stroke();
+
+    ctx.restore();
+  };
+
+  drawCrease(-1);
+  drawCrease(1);
+
+  // Outer perimeter & center line
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(marginX, marginY, cw, ch);
+
+  ctx.beginPath();
+  ctx.moveTo(512, marginY);
+  ctx.lineTo(512, marginY + ch);
+  ctx.stroke();
+
+  // Center throw-off circle + Club Initials Medallion
+  ctx.beginPath();
+  ctx.arc(512, midY, 44, 0, Math.PI * 2);
+  ctx.fillStyle = params.primaryHex;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+
+  const code = (params.clubShortName || 'HB')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 3)
+    .toUpperCase();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 28px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 512, midY + 1);
+
+  // Training court apron wordmark
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.font = '900 22px Inter, system-ui, sans-serif';
+  ctx.fillText(`${(params.clubShortName || 'CLUB').toUpperCase()} PERFORMANCE CENTER`, 512, 474);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSponsorBannerTexture(panel: ArenaSponsorPanel): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 320;
+  c.height = 84;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = panel.bgHex;
+  ctx.fillRect(0, 0, 320, 84);
+
+  ctx.strokeStyle = panel.accentHex;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 314, 78);
+
+  ctx.fillStyle = panel.accentHex;
+  ctx.fillRect(3, 3, 10, 78);
+
+  const fontPx = panel.label.length > 15 ? 21 : panel.label.length > 11 ? 25 : 28;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `900 ${fontPx}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(panel.label.slice(0, 18), 164, 34);
+
+  ctx.fillStyle = panel.accentHex;
+  ctx.font = '800 11px Inter, system-ui, sans-serif';
+  ctx.fillText(panel.subtitle.slice(0, 22), 164, 62);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildHandballGoal(
+  gradientMap: THREE.DataTexture,
+  inkMat: THREE.LineBasicMaterial
+): THREE.Group {
+  const goal = new THREE.Group();
+  const goalH = 1.25;
+  const goalW = 1.9;
+  const goalD = 0.72;
+
+  // Red & white striped handball goalposts + crossbar
+  const segCount = 5;
+  for (let i = 0; i < segCount; i++) {
+    const col = i % 2 === 0 ? '#E11D48' : '#FFFFFF';
+    const segH = goalH / segCount;
+    [-goalW / 2, goalW / 2].forEach((gz) => {
+      const postSeg = createInkBox(0.11, segH, 0.11, col, gradientMap, inkMat);
+      postSeg.position.set(0, segH / 2 + i * segH, gz);
+      goal.add(postSeg);
+    });
+  }
+  const barSegs = 7;
+  for (let i = 0; i < barSegs; i++) {
+    const col = i % 2 === 0 ? '#E11D48' : '#FFFFFF';
+    const segW = (goalW + 0.11) / barSegs;
+    const barSeg = createInkBox(0.11, 0.11, segW, col, gradientMap, inkMat);
+    barSeg.position.set(0, goalH + 0.055, -(goalW + 0.11) / 2 + segW / 2 + i * segW);
+    goal.add(barSeg);
+  }
+
+  // Translucent net enclosure
+  const netMat = makeCelMaterial('#F8FAFC', gradientMap, {
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const backNet = new THREE.Mesh(new THREE.PlaneGeometry(goalW, goalH), netMat);
+  backNet.rotation.y = Math.PI / 2;
+  backNet.position.set(-goalD, goalH / 2, 0);
+  goal.add(backNet);
+
+  const topNet = new THREE.Mesh(new THREE.PlaneGeometry(goalD, goalW), netMat);
+  topNet.rotation.x = Math.PI / 2;
+  topNet.position.set(-goalD / 2, goalH, 0);
+  goal.add(topNet);
+
+  [-goalW / 2, goalW / 2].forEach((gz) => {
+    const sideNet = new THREE.Mesh(new THREE.PlaneGeometry(goalD, goalH), netMat);
+    sideNet.position.set(-goalD / 2, goalH / 2, gz);
+    goal.add(sideNet);
+  });
+
+  // Ground support stanchion
+  const baseFrame = createInkBox(goalD, 0.06, goalW, '#CBD5E1', gradientMap, inkMat);
+  baseFrame.position.set(-goalD / 2, 0.04, 0);
+  goal.add(baseFrame);
+
+  return goal;
+}
+
+interface RunnerRig {
+  group: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  isGK: boolean;
+}
+
+function buildHandballRunnerRig(params: {
+  idx: number;
+  isGK: boolean;
+  jerseyHex: string;
+  shortsHex: string;
+  gradientMap: THREE.DataTexture;
+  inkMat: THREE.LineBasicMaterial;
+}): RunnerRig {
+  const { idx, isGK, jerseyHex, shortsHex, gradientMap, inkMat } = params;
+  const g = new THREE.Group();
+  const skin = SKIN_TONES[idx % SKIN_TONES.length];
+  const kitTop = isGK ? '#10B981' : jerseyHex;
+  const kitBottom = isGK ? '#111827' : shortsHex;
+
+  const leftLeg = createInkBox(0.13, 0.36, 0.13, skin, gradientMap, inkMat, { noOutline: true });
+  leftLeg.position.set(0, 0.2, -0.09);
+  g.add(leftLeg);
+
+  const rightLeg = createInkBox(0.13, 0.36, 0.13, skin, gradientMap, inkMat, { noOutline: true });
+  rightLeg.position.set(0, 0.2, 0.09);
+  g.add(rightLeg);
+
+  const shorts = createInkBox(0.24, 0.2, 0.3, kitBottom, gradientMap, inkMat);
+  shorts.position.set(0, 0.44, 0);
+  g.add(shorts);
+
+  const torso = createInkBox(0.26, 0.38, 0.34, kitTop, gradientMap, inkMat);
+  torso.position.set(0, 0.72, 0);
+  g.add(torso);
+
+  const leftArm = createInkBox(0.11, 0.32, 0.11, kitTop, gradientMap, inkMat, { noOutline: true });
+  leftArm.position.set(0, 0.7, -0.22);
+  g.add(leftArm);
+
+  const rightArm = createInkBox(0.11, 0.32, 0.11, kitTop, gradientMap, inkMat, { noOutline: true });
+  rightArm.position.set(0, 0.7, 0.22);
+  g.add(rightArm);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.15, 10, 8),
+    makeCelMaterial(skin, gradientMap)
+  );
+  head.position.set(0, 1.07, 0);
+  addInkOutline(head, inkMat, 36);
+  g.add(head);
+
+  return { group: g, leftLeg, rightLeg, leftArm, rightArm, isGK };
+}
+
+function getCameraPreset(mode: GymCameraMode): {
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  frustum: number;
+} {
+  switch (mode) {
+    case 'endzone':
+      return {
+        pos: new THREE.Vector3(24, 9.2, 4.5),
+        target: new THREE.Vector3(-1.2, 1.2, 0),
+        frustum: 14.8,
+      };
+    case 'topdown':
+      return {
+        pos: new THREE.Vector3(0.4, 28, 2.2),
+        target: new THREE.Vector3(0, 0.4, -0.3),
+        frustum: 19.2,
+      };
+    case 'isometric':
+    default:
+      return {
+        pos: new THREE.Vector3(19.5, 15.5, 19.5),
+        target: new THREE.Vector3(0, 1.1, -0.4),
+        frustum: 18.6,
+      };
+  }
 }
 
 export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
@@ -48,11 +383,14 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
   youthSlotLimit,
   designId,
   sponsors,
+  kitMakerLabel,
   onOpenTactics,
   onOpenOvr,
   onOpenTeamModal,
 }) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
   const [camera, setCamera] = useState<GymCameraMode>('isometric');
+
   const activeSponsors = useMemo(
     () => sponsors ?? resolveActiveSponsorBrands(null),
     [sponsors]
@@ -76,9 +414,6 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
     ]
   );
 
-  const effectiveDesignId: ArenaDesignId =
-    designId ?? club?.arenaDesign ?? analytics.arenaDesign ?? 'terracotta_courtside';
-
   const gymModel: TrainingGymModel = useMemo(
     () =>
       buildTrainingGymModel({
@@ -86,976 +421,447 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
         morale,
         baseOvr,
         tactic,
-        designId: effectiveDesignId,
+        designId,
         clubColors: activeColors,
       }),
-    [squadSize, morale, baseOvr, tactic, effectiveDesignId, activeColors]
+    [squadSize, morale, baseOvr, tactic, designId, activeColors]
   );
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const centerLogoImgRef = useRef<HTMLImageElement | null>(null);
-  const redrawRef = useRef<(() => void) | null>(null);
+  const cameraModeRef = useRef<GymCameraMode>(camera);
+  const transitionActiveRef = useRef<boolean>(false);
+  const initPreset = getCameraPreset(camera);
+  const targetPosRef = useRef<THREE.Vector3>(initPreset.pos.clone());
+  const targetLookRef = useRef<THREE.Vector3>(initPreset.target.clone());
+  const targetFrustumRef = useRef<number>(initPreset.frustum);
 
   useEffect(() => {
-    const candidateLogo = club?.logo || analytics.clubLogo;
-    if (!candidateLogo || typeof Image === 'undefined') {
-      centerLogoImgRef.current = null;
-      redrawRef.current?.();
-      return;
-    }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      centerLogoImgRef.current = img;
-      redrawRef.current?.();
-    };
-    img.onerror = () => {
-      centerLogoImgRef.current = null;
-      redrawRef.current?.();
-    };
-    img.src = candidateLogo;
-  }, [club?.logo, analytics.clubLogo]);
+    cameraModeRef.current = camera;
+    const preset = getCameraPreset(camera);
+    targetPosRef.current.copy(preset.pos);
+    targetLookRef.current.copy(preset.target);
+    targetFrustumRef.current = preset.frustum;
+    transitionActiveRef.current = true;
+  }, [camera]);
 
-  const propsRef = useRef({
-    camera,
-    tactic,
-    clubShortName: analytics.clubShortName,
-    clubCode: analytics.clubCode,
-    activeColors,
+  const rebuildSceneRef = useRef<(() => void) | null>(null);
+  const scenePropsRef = useRef({
     gymModel,
+    activeColors,
     activeSponsors,
+    kitMakerLabel,
+    clubShortName: analytics.clubShortName,
   });
 
   useEffect(() => {
-    propsRef.current = {
-      camera,
-      tactic,
-      clubShortName: analytics.clubShortName,
-      clubCode: analytics.clubCode,
-      activeColors,
+    scenePropsRef.current = {
       gymModel,
+      activeColors,
       activeSponsors,
+      kitMakerLabel,
+      clubShortName: analytics.clubShortName,
     };
-    redrawRef.current?.();
-  }, [camera, tactic, analytics.clubShortName, analytics.clubCode, activeColors, gymModel, activeSponsors]);
+    rebuildSceneRef.current?.();
+  }, [gymModel, activeColors, activeSponsors, kitMakerLabel, analytics.clubShortName]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const container = mountRef.current;
+    if (!container) return;
 
-    let rafId = 0;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    let unmounted = false;
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isSoftwareGl = detectSoftwareWebGL();
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.25 : 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x131b2e, 1);
 
-    const scheduleNext = () => {
-      if (unmounted || prefersReducedMotion) return;
-      if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(() => {
-        if (!unmounted) {
-          rafId = requestAnimationFrame(renderFrame);
-        }
-      }, 75);
+    const initW = Math.max(container.clientWidth, 320);
+    const initH = Math.max(container.clientHeight, 260);
+    renderer.setSize(initW, initH, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x131b2e);
+    setupDioramaLights(scene, {
+      warmKey: 0xfff6e5,
+      skyColor: 0xf4f8ff,
+      groundColor: 0x263147,
+      keyIntensity: 1.4,
+      hemiIntensity: 1.2,
+      rimIntensity: 0.52,
+    });
+
+    const gradientMap = createCelToonGradient();
+    const inkMat = new THREE.LineBasicMaterial({ color: 0x111722 });
+
+    const startPreset = getCameraPreset(cameraModeRef.current);
+    let currentFrustum = startPreset.frustum;
+    const aspect = initW / Math.max(1, initH);
+    const orthoCam = new THREE.OrthographicCamera(
+      (-currentFrustum * aspect) / 2,
+      (currentFrustum * aspect) / 2,
+      currentFrustum / 2,
+      -currentFrustum / 2,
+      -45,
+      140
+    );
+    orthoCam.position.copy(startPreset.pos);
+    orthoCam.lookAt(startPreset.target);
+
+    const controls = new OrbitControls(orthoCam, renderer.domElement);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.08;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = false;
+    controls.minZoom = 0.72;
+    controls.maxZoom = 1.95;
+    controls.minPolarAngle = 0.22;
+    controls.maxPolarAngle = Math.PI / 2 - 0.14;
+    controls.target.copy(startPreset.target);
+    controls.update();
+
+    const onControlStart = () => {
+      transitionActiveRef.current = false;
     };
+    controls.addEventListener('start', onControlStart);
 
-    const renderFrame = (timestamp: number) => {
-      if (unmounted) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const rect = canvas.getBoundingClientRect();
-      const W = Math.max(280, Math.round(rect.width));
-      const H = Math.max(280, Math.round(rect.height));
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
 
-      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-      }
+    let runnerRigs: RunnerRig[] = [];
+    let ballMeshes: THREE.Mesh[] = [];
+    let warmupPhase = 0;
 
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sharedMats = new Set<THREE.Material>([inkMat]);
+
+    const buildTrainingGymDiorama = () => {
+      disposeThreeHierarchy(rootGroup, sharedMats);
+      rootGroup.clear();
+      runnerRigs = [];
+      ballMeshes = [];
 
       const {
-        camera: cam,
-        clubShortName,
-        clubCode,
+        gymModel: gm,
         activeColors: colors,
-        gymModel: model,
-        activeSponsors: curSponsors,
-      } = propsRef.current;
-      const { design, resolvedCreaseHex } = model;
-      const isCompact = W < 500;
+        activeSponsors: sponsorList,
+        kitMakerLabel: kitMaker,
+        clubShortName: shortName,
+      } = scenePropsRef.current;
 
-      // 1. Warm Daylight Indoor Training Hall Backdrop (Zero Spectator Stands)
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, '#272D3C');
-      bgGrad.addColorStop(0.55, '#1F2533');
-      bgGrad.addColorStop(1, '#161B26');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      const primaryHex = normalizeHex(colors.homeJerseyColor, '#1E3A8A');
+      const shortsHex = normalizeHex(colors.homeSecondaryColor, '#111827');
 
-      const cx = W * 0.5;
-      const cy = isCompact ? H * 0.56 : H * 0.55;
+      // 1. Cutaway Sporthalle Floor Slab & High-Res Procedural Handball Court
+      const plinth = createInkBox(APRON_L + 0.6, 0.65, APRON_W + 0.6, '#1D2537', gradientMap, inkMat);
+      plinth.position.set(0, -0.38, 0);
+      rootGroup.add(plinth);
 
-      const project = (u: number, v: number, z = 0): Vec2 => {
-        if (cam === 'topdown') {
-          const halfW = Math.min(W * 0.41, H * 0.72);
-          const halfH = halfW * 0.5;
-          return {
-            x: cx + u * halfW,
-            y: cy + v * halfH - z * 16,
-          };
-        }
-        if (cam === 'endzone') {
-          const depth = (u + 1) * 0.5;
-          const persp = 0.52 + depth * 0.62;
-          const baseHalfW = Math.min(W * 0.36, H * 0.56);
-          const topY = cy - H * 0.24;
-          const botY = cy + H * 0.28;
-          return {
-            x: cx + v * baseHalfW * persp,
-            y: topY + depth * (botY - topY) - z * (16 + depth * 18),
-          };
-        }
-        // Default 3D Isometric Training Hall Projection (Matches CourtSimulationCard)
-        const scale = Math.min(W * (isCompact ? 0.35 : 0.32), H * (isCompact ? 0.5 : 0.47));
-        const isoX = (u - v * 0.52) * scale;
-        const isoY = (u * 0.33 + v * 0.5) * scale;
-        return {
-          x: cx + isoX,
-          y: cy + isoY - z * scale * 0.28,
-        };
-      };
+      const courtTex = createGymCourtTexture({
+        courtBaseHex: normalizeHex(gm.design.apronColor || '#2C3D55', '#2C3D55'),
+        courtWoodHex: normalizeHex(gm.design.courtBaseColor || '#D9A76E', '#D9A76E'),
+        creaseHex: normalizeHex(gm.resolvedCreaseHex, '#D95D24'),
+        clubShortName: shortName,
+        primaryHex,
+      });
+      const floorGeo = new THREE.BoxGeometry(APRON_L, 0.14, APRON_W);
+      const sideMat = makeCelMaterial('#C5A47E', gradientMap);
+      const topCourtMat = makeCelMaterial('#FFFFFF', gradientMap, { map: courtTex });
+      const floor = new THREE.Mesh(floorGeo, [
+        sideMat,
+        sideMat,
+        topCourtMat,
+        sideMat,
+        sideMat,
+        sideMat,
+      ]);
+      floor.position.set(0, 0, 0);
+      addInkOutline(floor, inkMat);
+      rootGroup.add(floor);
 
-      const drawQuad = (
-        u0: number,
-        v0: number,
-        z0: number,
-        u1: number,
-        v1: number,
-        z1: number,
-        u2: number,
-        v2: number,
-        z2: number,
-        u3: number,
-        v3: number,
-        z3: number,
-        fill: string | CanvasGradient,
-        stroke?: string,
-        lineWidth = 1
-      ) => {
-        const p0 = project(u0, v0, z0);
-        const p1 = project(u1, v1, z1);
-        const p2 = project(u2, v2, z2);
-        const p3 = project(u3, v3, z3);
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.lineTo(p3.x, p3.y);
-        ctx.closePath();
-        ctx.fillStyle = fill;
-        ctx.fill();
-        if (stroke) {
-          ctx.strokeStyle = stroke;
-          ctx.lineWidth = lineWidth;
-          ctx.stroke();
-        }
-      };
+      // 2. Two-Wall Cutaway European Sporthalle (Back Wall -Z & Left Wall -X, ZERO Stands!)
+      const wallH = 5.2;
 
-      // =======================================================================
-      // 2. SPORTHALLE PERIMETER FLOOR & ACOUSTIC GYM WALLS (NO STANDS!)
-      // =======================================================================
-      // Outer hall hardwood/rubber surround
-      drawQuad(
-        -1.18,
-        -1.18,
-        0,
-        1.18,
-        -1.18,
-        0,
-        1.18,
-        1.18,
-        0,
-        -1.18,
-        1.18,
-        0,
-        '#343D4F',
-        'rgba(255,255,255,0.12)',
-        1.2
-      );
+      // Back Wall (-Z)
+      const backUpper = createInkBox(APRON_L, wallH, 0.34, gm.hallWallHex, gradientMap, inkMat);
+      backUpper.position.set(0, wallH / 2, -APRON_W / 2 + 0.17);
+      rootGroup.add(backUpper);
 
-      if (cam !== 'topdown') {
-        const wallH = 0.56;
-        const wainscotH = 0.22;
+      const backTimber = createInkBox(APRON_L - 0.16, 2.25, 0.38, gm.hallTrimHex, gradientMap, inkMat);
+      backTimber.position.set(0, 1.15, -APRON_W / 2 + 0.2);
+      rootGroup.add(backTimber);
 
-        // Back (North) Acoustic Gym Wall (v = -1.18)
-        drawQuad(
-          -1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.18,
-          wallH,
-          -1.18,
-          -1.18,
-          wallH,
-          '#DDD7CA',
-          'rgba(20,22,29,0.28)',
-          1
-        );
-        // Warm timber acoustic wainscoting along lower gym wall
-        drawQuad(
-          -1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.18,
-          wainscotH,
-          -1.18,
-          -1.18,
-          wainscotH,
-          '#B79065',
-          'rgba(20,22,29,0.22)',
-          0.9
-        );
+      const backClubStripe = createInkBox(APRON_L + 0.14, 0.28, 0.42, primaryHex, gradientMap, inkMat);
+      backClubStripe.position.set(0, wallH + 0.14, -APRON_W / 2 + 0.17);
+      rootGroup.add(backClubStripe);
 
-        // Clerestory gym windows along upper North wall
-        for (let w = 0; w < model.clerestoryWindowCount; w++) {
-          const wu0 = -1.04 + w * 0.355;
-          const wu1 = wu0 + 0.27;
-          drawQuad(
-            wu0,
-            -1.178,
-            0.31,
-            wu1,
-            -1.178,
-            0.31,
-            wu1,
-            -1.178,
-            0.49,
-            wu0,
-            -1.178,
-            0.49,
-            '#DCEAF7',
-            'rgba(30,41,59,0.45)',
-            1
-          );
-        }
+      // Left Wall (-X)
+      const leftUpper = createInkBox(0.34, wallH, APRON_W, gm.hallWallHex, gradientMap, inkMat);
+      leftUpper.position.set(-APRON_L / 2 + 0.17, wallH / 2, 0);
+      rootGroup.add(leftUpper);
 
-        // Swedish wooden wall-bars (Sprossenwände) mounted on the North gym wall
-        for (let b = 0; b < model.wallBarCount; b++) {
-          const bu0 = -0.98 + b * 0.255;
-          const bu1 = bu0 + 0.14;
-          const pBL = project(bu0, -1.165, 0.02);
-          const pTL = project(bu0, -1.165, 0.27);
-          const pBR = project(bu1, -1.165, 0.02);
-          const pTR = project(bu1, -1.165, 0.27);
+      const leftTimber = createInkBox(0.38, 2.25, APRON_W - 0.16, gm.hallTrimHex, gradientMap, inkMat);
+      leftTimber.position.set(-APRON_L / 2 + 0.2, 1.15, 0);
+      rootGroup.add(leftTimber);
 
-          ctx.strokeStyle = '#6E4C2B';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(pBL.x, pBL.y);
-          ctx.lineTo(pTL.x, pTL.y);
-          ctx.moveTo(pBR.x, pBR.y);
-          ctx.lineTo(pTR.x, pTR.y);
-          ctx.stroke();
+      const leftClubStripe = createInkBox(0.42, 0.28, APRON_W + 0.14, primaryHex, gradientMap, inkMat);
+      leftClubStripe.position.set(-APRON_L / 2 + 0.17, wallH + 0.14, 0);
+      rootGroup.add(leftClubStripe);
 
-          ctx.strokeStyle = '#8C633A';
-          ctx.lineWidth = 0.9;
-          for (let rung = 1; rung <= 5; rung++) {
-            const rz = 0.02 + (rung / 6) * 0.25;
-            const rL = project(bu0, -1.165, rz);
-            const rR = project(bu1, -1.165, rz);
-            ctx.beginPath();
-            ctx.moveTo(rL.x, rL.y);
-            ctx.lineTo(rR.x, rR.y);
-            ctx.stroke();
-          }
-        }
+      // Clerestory Daylight Windows along upper Back Wall
+      const winCount = Math.min(7, Math.max(4, gm.clerestoryWindowCount));
+      for (let w = 0; w < winCount; w++) {
+        const wx = -9.2 + (w * 18.4) / Math.max(1, winCount - 1);
+        const winFrame = createInkBox(2.25, 1.32, 0.12, '#222B3D', gradientMap, inkMat);
+        winFrame.position.set(wx, 3.85, -APRON_W / 2 + 0.38);
+        rootGroup.add(winFrame);
 
-        // Left End-Wall (u = -1.18) with padded crash mat behind goal
-        drawQuad(
-          -1.18,
-          1.18,
-          0,
-          -1.18,
-          -1.18,
-          0,
-          -1.18,
-          -1.18,
-          wallH,
-          -1.18,
-          1.18,
-          wallH,
-          '#D3CCC0',
-          'rgba(20,22,29,0.28)',
-          1
-        );
-        drawQuad(
-          -1.18,
-          1.18,
-          0,
-          -1.18,
-          -1.18,
-          0,
-          -1.18,
-          -1.18,
-          wainscotH,
-          -1.18,
-          1.18,
-          wainscotH,
-          '#A98258',
-          'rgba(20,22,29,0.22)',
-          0.9
-        );
-        // Padded safety wall mat behind left goal
-        drawQuad(
-          -1.174,
-          0.38,
-          0.01,
-          -1.174,
-          -0.38,
-          0.01,
-          -1.174,
-          -0.38,
-          0.25,
-          -1.174,
-          0.38,
-          0.25,
-          model.matAccentHex,
-          'rgba(255,255,255,0.35)',
-          1
-        );
-
-        // Signed Sponsor Wall Banner Boards above padded goal mat (Left End-Wall)
-        if (curSponsors.length > 0) {
-          const bannerCount = Math.min(3, curSponsors.length);
-          const spanTotal = 1.66;
-          const slotSpan = spanTotal / bannerCount;
-          for (let bi = 0; bi < bannerCount; bi++) {
-            const vA = -0.83 + bi * slotSpan + 0.04;
-            const vB = -0.83 + (bi + 1) * slotSpan - 0.04;
-            drawQuad(
-              -1.17,
-              vA,
-              0.29,
-              -1.17,
-              vB,
-              0.29,
-              -1.17,
-              vB,
-              0.46,
-              -1.17,
-              vA,
-              0.46,
-              '#161D2F',
-              colors.homeJerseyColor,
-              1.1
-            );
-            const pA = project(-1.168, vA, 0.375);
-            const pB = project(-1.168, vB, 0.375);
-            const midX = (pA.x + pB.x) * 0.5;
-            const midY = (pA.y + pB.y) * 0.5;
-            const ang = normalizeReadableBoardAngle(Math.atan2(pB.y - pA.y, pB.x - pA.x));
-            const boardPx = Math.hypot(pB.x - pA.x, pB.y - pA.y);
-            const boardText = formatSponsorBoardText(curSponsors[bi].name, 28);
-            const maxFont = Math.round(Math.max(7, Math.min(11, boardPx * 0.14)));
-            ctx.save();
-            ctx.translate(midX, midY);
-            ctx.rotate(ang);
-            ctx.font = `800 ${maxFont}px "Plus Jakarta Sans", sans-serif`;
-            const measuredAtMax = ctx.measureText(boardText).width;
-            const fittedFont = computeFittedBoardFontPx({
-              text: boardText,
-              panelSpanPx: boardPx,
-              maxFontPx: maxFont,
-              minFontPx: 5.5,
-              measuredWidthAtMaxPx: measuredAtMax,
-            });
-            ctx.font = `800 ${fittedFont}px "Plus Jakarta Sans", sans-serif`;
-            ctx.fillStyle = '#F8FAFC';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(boardText, 0, 0, Math.max(24, boardPx * 0.90));
-            ctx.restore();
-          }
-        }
-
-        if (cam === 'endzone') {
-          // Right side gym wall visible in endzone perspective
-          drawQuad(
-            -1.18,
-            1.18,
-            0,
-            1.18,
-            1.18,
-            0,
-            1.18,
-            1.18,
-            wallH,
-            -1.18,
-            1.18,
-            wallH,
-            '#D6CFC2',
-            'rgba(20,22,29,0.25)',
-            1
-          );
-        }
-      } else {
-        // Top-down architectural gym wall border & wall-bar ticks
-        drawQuad(
-          -1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.18,
-          0,
-          1.18,
-          -1.13,
-          0,
-          -1.18,
-          -1.13,
-          0,
-          '#B79065'
-        );
-        drawQuad(
-          -1.18,
-          1.13,
-          0,
-          1.18,
-          1.13,
-          0,
-          1.18,
-          1.18,
-          0,
-          -1.18,
-          1.18,
-          0,
-          '#B79065'
-        );
-
-        if (curSponsors.length > 0) {
-          const topSlots = Math.min(3, curSponsors.length);
-          for (let ti = 0; ti < topSlots; ti++) {
-            const uA = -0.9 + (1.8 * ti) / topSlots + 0.04;
-            const uB = -0.9 + (1.8 * (ti + 1)) / topSlots - 0.04;
-            drawQuad(
-              uA,
-              -1.12,
-              0,
-              uB,
-              -1.12,
-              0,
-              uB,
-              -1.06,
-              0,
-              uA,
-              -1.06,
-              0,
-              '#161D2F',
-              colors.homeJerseyColor,
-              1
-            );
-            const tLeft = project(uA, -1.09, 0);
-            const tRight = project(uB, -1.09, 0);
-            const tMid = project((uA + uB) * 0.5, -1.09, 0);
-            const spanPx = Math.max(44, Math.hypot(tRight.x - tLeft.x, tRight.y - tLeft.y));
-            const topText = formatSponsorBoardText(curSponsors[ti].name, 28);
-            ctx.save();
-            ctx.font = '800 8px "Plus Jakarta Sans", sans-serif';
-            const measuredTop = ctx.measureText(topText).width;
-            const fittedTop = computeFittedBoardFontPx({
-              text: topText,
-              panelSpanPx: spanPx,
-              maxFontPx: 8.5,
-              minFontPx: 5.5,
-              measuredWidthAtMaxPx: measuredTop,
-            });
-            ctx.font = `800 ${fittedTop}px "Plus Jakarta Sans", sans-serif`;
-            ctx.fillStyle = '#F8FAFC';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(topText, tMid.x, tMid.y, spanPx * 0.90);
-            ctx.restore();
-          }
-        }
+        const pane = createInkBox(2.05, 1.1, 0.08, '#D7EEFF', gradientMap, inkMat, {
+          emissive: '#BAE6FD',
+          emissiveIntensity: 0.45,
+          noOutline: true,
+        });
+        pane.position.set(wx, 3.85, -APRON_W / 2 + 0.42);
+        rootGroup.add(pane);
       }
 
-      // =======================================================================
-      // 3. 40x20m HANDBALL TRAINING COURT SURFACE & MARKINGS
-      // =======================================================================
-      // Inner safety apron
-      drawQuad(
-        -1.06,
-        -1.06,
-        0,
-        1.06,
-        -1.06,
-        0,
-        1.06,
-        1.06,
-        0,
-        -1.06,
-        1.06,
-        0,
-        design.apronColor,
-        'rgba(255,255,255,0.14)',
-        1
-      );
-
-      // Maple/Oak Hardwood Parquet Playing Surface
-      const cTL = project(-1, -1, 0);
-      const cTR = project(1, -1, 0);
-      const cBR = project(1, 1, 0);
-      const cBL = project(-1, 1, 0);
-
-      const woodGrad = ctx.createLinearGradient(cTL.x, cTL.y, cBR.x, cBR.y);
-      woodGrad.addColorStop(0, design.floorStops[0]);
-      woodGrad.addColorStop(0.5, design.floorStops[1]);
-      woodGrad.addColorStop(1, design.floorStops[2]);
-
-      ctx.beginPath();
-      ctx.moveTo(cTL.x, cTL.y);
-      ctx.lineTo(cTR.x, cTR.y);
-      ctx.lineTo(cBR.x, cBR.y);
-      ctx.lineTo(cBL.x, cBL.y);
-      ctx.closePath();
-      ctx.fillStyle = woodGrad;
-      ctx.fill();
-
-      // Subtle hardwood plank lines
-      ctx.strokeStyle = design.plankLineRgba;
-      ctx.lineWidth = 1;
-      for (let i = -9; i <= 9; i++) {
-        const vLine = i / 10;
-        const pA = project(-1, vLine, 0);
-        const pB = project(1, vLine, 0);
-        ctx.beginPath();
-        ctx.moveTo(pA.x, pA.y);
-        ctx.lineTo(pB.x, pB.y);
-        ctx.stroke();
+      // Exposed Steel Gym Roof Truss Ribs (cutaway beams)
+      for (let rx = -9.6; rx <= 9.6; rx += 4.8) {
+        const stub = createInkBox(0.24, 0.28, 3.2, '#3A455A', gradientMap, inkMat);
+        stub.position.set(rx, wallH - 0.12, -APRON_W / 2 + 1.6);
+        rootGroup.add(stub);
       }
 
-      // 6m Goal Creases & Dashed 9m Free-Throw Arcs
-      const drawCreaseAndFreeThrow = (side: -1 | 1) => {
-        const goalU = side;
-        const dir = -side;
-
-        ctx.beginPath();
-        const startEdge = project(goalU, -0.75, 0);
-        ctx.moveTo(startEdge.x, startEdge.y);
-
-        const steps = 28;
-        for (let s = 0; s <= steps; s++) {
-          const t = s / steps;
-          const v = -0.75 + t * 1.5;
-          let depth = 0.3;
-          if (Math.abs(v) > 0.15) {
-            const norm = (Math.abs(v) - 0.15) / 0.6;
-            depth = 0.3 * Math.sqrt(Math.max(0, 1 - norm * norm));
-          }
-          const pt = project(goalU + dir * depth, v, 0);
-          ctx.lineTo(pt.x, pt.y);
+      // 3. Swedish Wooden Wall-Bars (Sprossenwände) along Back Wall
+      const barUnits = Math.min(6, Math.max(4, Math.floor(gm.wallBarCount * 0.75)));
+      for (let b = 0; b < barUnits; b++) {
+        const bx = -8.6 + b * 3.4;
+        const unit = new THREE.Group();
+        unit.position.set(bx, 0.08, -APRON_W / 2 + 0.46);
+        [-0.48, 0.48].forEach((ux) => {
+          const stile = createInkBox(0.09, 2.35, 0.12, '#9E6E42', gradientMap, inkMat);
+          stile.position.set(ux, 1.18, 0);
+          unit.add(stile);
+        });
+        for (let r = 0; r < 7; r++) {
+          const rung = createInkBox(0.92, 0.06, 0.06, '#B88454', gradientMap, inkMat, { noOutline: true });
+          rung.position.set(0, 0.3 + r * 0.3, 0.02);
+          unit.add(rung);
         }
-        const endEdge = project(goalU, 0.75, 0);
-        ctx.lineTo(endEdge.x, endEdge.y);
-        ctx.closePath();
-
-        ctx.fillStyle = resolvedCreaseHex;
-        ctx.fill();
-        ctx.strokeStyle = design.courtLineColor;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // 7m penalty mark & 4m goalkeeper line
-        const penA = project(goalU + dir * 0.35, -0.05, 0);
-        const penB = project(goalU + dir * 0.35, 0.05, 0);
-        ctx.beginPath();
-        ctx.moveTo(penA.x, penA.y);
-        ctx.lineTo(penB.x, penB.y);
-        ctx.strokeStyle = design.courtLineColor;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Dashed 9m free-throw arc
-        ctx.save();
-        ctx.setLineDash([5, 5]);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        for (let s = 0; s <= 32; s++) {
-          const t = s / 32;
-          const v = -0.96 + t * 1.92;
-          let depth = 0.45;
-          if (Math.abs(v) > 0.15) {
-            const norm = (Math.abs(v) - 0.15) / 0.81;
-            depth = 0.45 * Math.sqrt(Math.max(0, 1 - norm * norm));
-          }
-          const pt = project(goalU + dir * depth, v, 0);
-          if (s === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
-        }
-        ctx.stroke();
-        ctx.restore();
-      };
-
-      drawCreaseAndFreeThrow(-1);
-      drawCreaseAndFreeThrow(1);
-
-      // Outer 40x20m Boundary & Halfway Line
-      ctx.beginPath();
-      ctx.moveTo(cTL.x, cTL.y);
-      ctx.lineTo(cTR.x, cTR.y);
-      ctx.lineTo(cBR.x, cBR.y);
-      ctx.lineTo(cBL.x, cBL.y);
-      ctx.closePath();
-      ctx.strokeStyle = design.courtLineColor;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      const midTop = project(0, -1, 0);
-      const midBot = project(0, 1, 0);
-      ctx.beginPath();
-      ctx.moveTo(midTop.x, midTop.y);
-      ctx.lineTo(midBot.x, midBot.y);
-      ctx.strokeStyle = design.courtLineColor;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      // Center Circle + Club Crest / Wordmark
-      ctx.beginPath();
-      for (let s = 0; s <= 36; s++) {
-        const ang = (s / 36) * Math.PI * 2;
-        const pt = project(Math.cos(ang) * 0.14, Math.sin(ang) * 0.27, 0);
-        if (s === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
+        rootGroup.add(unit);
       }
-      ctx.closePath();
-      ctx.fillStyle = colors.centerCircleFill;
-      ctx.fill();
-      ctx.strokeStyle = design.courtLineColor;
-      ctx.lineWidth = 1.7;
-      ctx.stroke();
 
-      const centerPt = project(0, 0, 0);
-      const logoImg = centerLogoImgRef.current;
-      ctx.save();
-      ctx.translate(centerPt.x, centerPt.y);
-      if (cam === 'isometric') ctx.rotate(-0.14);
-      if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
-        const crestSize = Math.max(20, Math.min(34, W * 0.046));
-        ctx.globalAlpha = 0.86;
-        ctx.drawImage(logoImg, -crestSize / 2, -crestSize / 2, crestSize, crestSize);
-      } else {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '800 10px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        ctx.fillText(
-          (clubShortName || clubCode || 'CLUB').slice(0, 12).toUpperCase(),
-          0,
-          0
-        );
-      }
-      ctx.restore();
+      // Club-Accent Padded Crash Mat & Wheeled Handball Rack on Left Wall
+      const matPad = createInkBox(0.45, 1.6, 2.6, gm.matAccentHex, gradientMap, inkMat);
+      matPad.position.set(-APRON_L / 2 + 0.65, 0.88, -3.5);
+      rootGroup.add(matPad);
 
-      // Dead-centered club name wordmark along near floor baseline (u = 0)
-      const wordmarkAnchor = project(0, 0.66, 0);
-      const wordmarkLeft = project(-0.24, 0.66, 0);
-      const wordmarkRight = project(0.24, 0.66, 0);
-      const wordmarkAngle = Math.atan2(wordmarkRight.y - wordmarkLeft.y, wordmarkRight.x - wordmarkLeft.x);
-      ctx.save();
-      ctx.translate(wordmarkAnchor.x, wordmarkAnchor.y);
-      ctx.rotate(wordmarkAngle);
-      if (cam === 'isometric') {
-        ctx.transform(1, 0, -0.35, 0.82, 0, 0);
-      }
-      ctx.font = `800 ${Math.round(Math.max(10, Math.min(20, W * 0.028)))}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      ctx.fillStyle = 'rgba(24, 28, 42, 0.72)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText((clubShortName || clubCode || 'CLUB').toUpperCase(), 0, 0, Math.max(80, W * 0.3));
-      ctx.restore();
-
-      // =======================================================================
-      // 4. GYM TOUCHLINE EQUIPMENT: TEAM BENCH, BALL RACK & AGILITY CONES
-      // =======================================================================
-      // Wooden team bench along near touchline (v = 1.09)
-      drawQuad(
-        -0.55,
-        1.07,
-        0.04,
-        -0.08,
-        1.07,
-        0.04,
-        -0.08,
-        1.12,
-        0.04,
-        -0.55,
-        1.12,
-        0.04,
-        '#C89D6C',
-        'rgba(20,22,29,0.45)',
-        1
-      );
-
-      // Handball rack with 4 training balls along touchline (u = 0.22..0.42, v = 1.09)
-      drawQuad(
-        0.18,
-        1.07,
-        0.05,
-        0.44,
-        1.07,
-        0.05,
-        0.44,
-        1.12,
-        0.05,
-        0.18,
-        1.12,
-        0.05,
-        '#1E293B',
-        'rgba(255,255,255,0.28)',
-        1
-      );
+      const rack = createInkBox(0.7, 0.82, 1.35, '#253046', gradientMap, inkMat);
+      rack.position.set(-APRON_L / 2 + 1.0, 0.48, 3.6);
+      rootGroup.add(rack);
       for (let bi = 0; bi < 4; bi++) {
-        const bp = project(0.22 + bi * 0.06, 1.095, 0.07);
-        ctx.beginPath();
-        ctx.arc(bp.x, bp.y, 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = '#DF642A';
-        ctx.fill();
+        const rb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 8, 8),
+          makeCelMaterial('#F59E0B', gradientMap)
+        );
+        rb.position.set(-APRON_L / 2 + 1.0, 0.98, 3.15 + bi * 0.3);
+        rootGroup.add(rb);
       }
 
-      // Low-profile orange/yellow agility cones marking warmup shuttle channels
-      const figScale = Math.max(0.68, Math.min(1.16, W / 620));
-      model.conePositions.forEach(([cu, cv]) => {
-        const cp = project(cu, cv, 0);
-        ctx.beginPath();
-        ctx.ellipse(cp.x, cp.y, 3.6 * figScale, 1.9 * figScale, 0, 0, Math.PI * 2);
-        ctx.fillStyle = '#F97316';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(cp.x, cp.y - 1.2 * figScale, 1.6 * figScale, 0, Math.PI * 2);
-        ctx.fillStyle = '#FDE047';
-        ctx.fill();
+      // Wooden Team Bench along back sideline
+      const bench = createInkBox(5.2, 0.38, 0.56, '#A67346', gradientMap, inkMat);
+      bench.position.set(0, 0.26, -COURT_W / 2 - 1.15);
+      rootGroup.add(bench);
+
+      // 4. Signed Sponsor & Kit Maker Perimeter Boards (Back Sideline + Upper Wall Banners)
+      const gymSignagePanels = resolveArenaSponsorSignage({
+        sponsors: sponsorList,
+        kitMakerLabel: kitMaker,
+        hostClubName: shortName,
+        accentHex: primaryHex,
+        isHomeGame: true,
       });
 
-      // =======================================================================
-      // 5. 3D HANDBALL GOALS + ANIMATED SQUAD WARMUP SHUTTLE RUNNERS
-      // =======================================================================
-      const drawHandballGoal = (side: -1 | 1) => {
-        const u = side;
-        const backU = side * 1.08;
-        const vL = -0.16;
-        const vR = 0.16;
-        const hZ = 0.24;
+      const backBoardCount = Math.min(4, Math.max(3, gymSignagePanels.length));
+      const backSpacing = 4.35;
+      const backStartX = -((backBoardCount - 1) * backSpacing) / 2;
+      for (let sIdx = 0; sIdx < backBoardCount; sIdx++) {
+        const panel = gymSignagePanels[sIdx % gymSignagePanels.length];
+        const spTex = createSponsorBannerTexture(panel);
+        const sx = backStartX + sIdx * backSpacing;
+        const board = createInkBox(3.9, 0.86, 0.14, '#141B2B', gradientMap, inkMat);
+        board.position.set(sx, 0.5, -COURT_W / 2 - 0.54);
+        rootGroup.add(board);
 
-        const postL0 = project(u, vL, 0);
-        const postL1 = project(u, vL, hZ);
-        const postR0 = project(u, vR, 0);
-        const postR1 = project(u, vR, hZ);
-        const netL0 = project(backU, vL, 0);
-        const netL1 = project(backU, vL, hZ * 0.92);
-        const netR0 = project(backU, vR, 0);
-        const netR1 = project(backU, vR, hZ * 0.92);
+        const face = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.76, 0.74),
+          new THREE.MeshBasicMaterial({ map: spTex })
+        );
+        face.position.set(sx, 0.5, -COURT_W / 2 - 0.45);
+        rootGroup.add(face);
+      }
 
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.24)';
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
-        ctx.lineWidth = 0.9;
+      // Left Hall Wall Sponsor & Kit Maker Hanging Banners (high visibility in Isometric & Endzone cameras!)
+      const leftBannerOffsets = [-1.2, 3.6];
+      leftBannerOffsets.forEach((bz, bIdx) => {
+        const panel = gymSignagePanels[bIdx % gymSignagePanels.length];
+        const wallTex = createSponsorBannerTexture(panel);
+        const frame = createInkBox(0.14, 1.0, 4.2, '#141B2B', gradientMap, inkMat);
+        frame.position.set(-APRON_L / 2 + 0.42, 2.95, bz);
+        rootGroup.add(frame);
 
-        const faces: [Vec2, Vec2, Vec2, Vec2][] = [
-          [postL1, postR1, netR1, netL1],
-          [netL0, netR0, netR1, netL1],
-          [postL0, netL0, netL1, postL1],
-          [postR0, netR0, netR1, postR1],
-        ];
-        faces.forEach(([a, b, c, d]) => {
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.lineTo(c.x, c.y);
-          ctx.lineTo(d.x, d.y);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+        const wallFace = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.04, 0.86),
+          new THREE.MeshBasicMaterial({ map: wallTex })
+        );
+        wallFace.rotation.y = Math.PI / 2;
+        wallFace.position.set(-APRON_L / 2 + 0.51, 2.95, bz);
+        rootGroup.add(wallFace);
+      });
+
+      // 5. Regulation 3D Striped Handball Goals (Left & Right)
+      const leftGoal = buildHandballGoal(gradientMap, inkMat);
+      leftGoal.position.set(-COURT_L / 2, 0.08, 0);
+      rootGroup.add(leftGoal);
+
+      const rightGoal = buildHandballGoal(gradientMap, inkMat);
+      rightGoal.position.set(COURT_L / 2, 0.08, 0);
+      rightGoal.rotation.y = Math.PI;
+      rootGroup.add(rightGoal);
+
+      // 6. Orange Agility Warmup Cones
+      gm.conePositions.forEach(([cu, cv]) => {
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.3, 6),
+          makeCelMaterial('#F97316', gradientMap)
+        );
+        cone.position.set(cu * (COURT_L / 2), 0.22, cv * (COURT_W / 2));
+        addInkOutline(cone, inkMat, 30);
+        rootGroup.add(cone);
+      });
+
+      // 7. 3D Articulated Squad Runners & Goalkeepers
+      const totalPlayers = gm.runnerCount + 2;
+      for (let i = 0; i < totalPlayers; i++) {
+        const isGK = i >= gm.runnerCount;
+        const rig = buildHandballRunnerRig({
+          idx: i,
+          isGK,
+          jerseyHex: primaryHex,
+          shortsHex,
+          gradientMap,
+          inkMat,
         });
+        rootGroup.add(rig.group);
+        runnerRigs.push(rig);
+      }
 
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(postL0.x, postL0.y);
-        ctx.lineTo(postL1.x, postL1.y);
-        ctx.lineTo(postR1.x, postR1.y);
-        ctx.lineTo(postR0.x, postR0.y);
-        ctx.stroke();
-
-        ctx.save();
-        ctx.setLineDash([3.5, 3.5]);
-        ctx.strokeStyle = '#DF4B2A';
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.moveTo(postL0.x, postL0.y);
-        ctx.lineTo(postL1.x, postL1.y);
-        ctx.lineTo(postR1.x, postR1.y);
-        ctx.lineTo(postR0.x, postR0.y);
-        ctx.stroke();
-        ctx.restore();
-      };
-
-      drawHandballGoal(-1);
-
-      const cycleDuration = 11.5 / model.tempoFactor;
-      const phase = prefersReducedMotion
-        ? 0.28
-        : ((timestamp * 0.001) % cycleDuration) / cycleDuration;
-      const warmup = computeWarmupFrame(phase, model.runnerCount);
-
-      type Entity =
-        | { kind: 'runner'; screenY: number; u: number; v: number; z: number; isGK: boolean; lane: string; id: number }
-        | { kind: 'ball'; screenY: number; u: number; v: number; z: number };
-
-      const entities: Entity[] = [];
-      warmup.runners.forEach((r) => {
-        const p = project(r.u, r.v, 0);
-        entities.push({
-          kind: 'runner',
-          screenY: p.y,
-          u: r.u,
-          v: r.v,
-          z: r.strideZ,
-          isGK: r.isGK,
-          lane: r.lane,
-          id: r.id,
-        });
-      });
-      warmup.balls.forEach((b) => {
-        const p = project(b.u, b.v, 0);
-        entities.push({
-          kind: 'ball',
-          screenY: p.y + 1.5,
-          u: b.u,
-          v: b.v,
-          z: b.z,
-        });
-      });
-
-      entities.sort((a, b) => a.screenY - b.screenY);
-
-      entities.forEach((ent) => {
-        if (ent.kind === 'ball') {
-          const ground = project(ent.u, ent.v, 0);
-          const air = project(ent.u, ent.v, ent.z);
-
-          ctx.beginPath();
-          ctx.ellipse(ground.x, ground.y, 4 * figScale, 2.1 * figScale, 0, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(20, 22, 30, 0.30)';
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(air.x, air.y, 4.2 * figScale, 0, Math.PI * 2);
-          ctx.fillStyle = '#DF642A';
-          ctx.fill();
-          ctx.strokeStyle = '#18191F';
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-          return;
-        }
-
-        const shadowPt = project(ent.u, ent.v, 0);
-        const base = project(ent.u, ent.v, ent.z);
-        const bodyH = (cam === 'topdown' ? 10 : 15) * figScale;
-        const bodyW = (cam === 'topdown' ? 8.5 : 7.2) * figScale;
-
-        ctx.beginPath();
-        ctx.ellipse(shadowPt.x, shadowPt.y + 1, bodyW * 0.84, bodyW * 0.44, 0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
-        ctx.fill();
-
-        // Alternate home training kit & secondary training bib between north/south lanes
-        const jerseyFill = ent.isGK
-          ? ent.lane === 'gk_left'
-            ? '#EAB308'
-            : '#38BDF8'
-          : ent.lane === 'north'
-          ? colors.homeJerseyColor
-          : colors.homeShortsColor === colors.homeJerseyColor
-          ? '#F8FAFC'
-          : colors.homeJerseyColor;
-
-        const bibStripe = !ent.isGK && ent.lane === 'south';
-
-        if (cam === 'topdown') {
-          ctx.beginPath();
-          ctx.arc(base.x, base.y, 7 * figScale, 0, Math.PI * 2);
-          ctx.fillStyle = jerseyFill;
-          ctx.fill();
-          ctx.strokeStyle = bibStripe ? '#FACC15' : '#18191F';
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          return;
-        }
-
-        // Shorts / legs
-        ctx.fillStyle = colors.homeShortsColor;
-        ctx.beginPath();
-        ctx.roundRect(base.x - bodyW * 0.38, base.y - bodyH * 0.45, bodyW * 0.76, bodyH * 0.45, 2);
-        ctx.fill();
-
-        // Training jersey torso
-        ctx.fillStyle = jerseyFill;
-        ctx.strokeStyle = 'rgba(20, 22, 29, 0.65)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.roundRect(base.x - bodyW * 0.5, base.y - bodyH, bodyW, bodyH * 0.68, 3.5 * figScale);
-        ctx.fill();
-        ctx.stroke();
-
-        // Scrimmage training bib accent on south shuttle column
-        if (bibStripe) {
-          ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
-          ctx.fillRect(base.x - bodyW * 0.34, base.y - bodyH * 0.82, bodyW * 0.68, bodyH * 0.24);
-        }
-
-        // Head sphere
-        ctx.beginPath();
-        ctx.arc(base.x, base.y - bodyH - 3.3 * figScale, 3.1 * figScale, 0, Math.PI * 2);
-        ctx.fillStyle = ent.id % 3 === 0 ? '#6F4834' : ent.id % 2 === 0 ? '#D9A784' : '#C68B66';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(20, 22, 29, 0.55)';
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
-      });
-
-      drawHandballGoal(1);
-
-      ctx.restore();
-      scheduleNext();
+      // 8. 3D Handballs arcing between warmup pairs
+      for (let b = 0; b < 2; b++) {
+        const ball = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 10, 10),
+          makeCelMaterial('#FBBF24', gradientMap, { emissive: '#D97706', emissiveIntensity: 0.25 })
+        );
+        addInkOutline(ball, inkMat, 36);
+        rootGroup.add(ball);
+        ballMeshes.push(ball);
+      }
     };
 
-    const triggerRedraw = () => {
-      if (unmounted) return;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(renderFrame);
-    };
-    redrawRef.current = triggerRedraw;
-    window.addEventListener('resize', triggerRedraw);
+    rebuildSceneRef.current = buildTrainingGymDiorama;
+    buildTrainingGymDiorama();
 
-    rafId = requestAnimationFrame(renderFrame);
+    const updateSize = () => {
+      const w = Math.max(container.clientWidth, 240);
+      const h = Math.max(container.clientHeight, 220);
+      renderer.setSize(w, h, false);
+      const asp = w / Math.max(1, h);
+      orthoCam.left = (-currentFrustum * asp) / 2;
+      orthoCam.right = (currentFrustum * asp) / 2;
+      orthoCam.top = currentFrustum / 2;
+      orthoCam.bottom = -currentFrustum / 2;
+      orthoCam.updateProjectionMatrix();
+    };
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    ro?.observe(container);
+    window.addEventListener('resize', updateSize);
+
+    const stopLoop = startPacedDioramaLoop(renderer, isSoftwareGl, (dt, elapsed) => {
+      if (transitionActiveRef.current) {
+        const lerpAlpha = 1 - Math.exp(-6.5 * dt);
+        orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
+        controls.target.lerp(targetLookRef.current, lerpAlpha);
+        currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
+        const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
+        orthoCam.left = (-currentFrustum * asp) / 2;
+        orthoCam.right = (currentFrustum * asp) / 2;
+        orthoCam.top = currentFrustum / 2;
+        orthoCam.bottom = -currentFrustum / 2;
+        orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
+        orthoCam.updateProjectionMatrix();
+
+        if (
+          orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
+          controls.target.distanceTo(targetLookRef.current) < 0.04
+        ) {
+          transitionActiveRef.current = false;
+        }
+      }
+
+      // Advance deterministic shuttle warmup drill
+      const gm = scenePropsRef.current.gymModel;
+      warmupPhase = (warmupPhase + dt * 0.075 * gm.tempoFactor) % 1;
+      const frame = computeWarmupFrame(warmupPhase, gm.runnerCount);
+
+      frame.runners.forEach((r, idx) => {
+        const rig = runnerRigs[idx];
+        if (!rig) return;
+        const wx = r.u * (COURT_L / 2);
+        const wz = r.v * (COURT_W / 2);
+        rig.group.position.set(wx, 0.08 + r.strideZ * 1.9, wz);
+        rig.group.rotation.y = r.headingDir > 0 ? 0 : Math.PI;
+
+        const swing = Math.sin(elapsed * 10 * gm.tempoFactor + idx * 0.9) * (r.isGK ? 0.22 : 0.55);
+        rig.leftLeg.rotation.z = swing;
+        rig.rightLeg.rotation.z = -swing;
+        rig.leftArm.rotation.z = -swing * 0.85;
+        rig.rightArm.rotation.z = swing * 0.85;
+      });
+
+      frame.balls.forEach((b, idx) => {
+        const mesh = ballMeshes[idx];
+        if (!mesh) return;
+        mesh.position.set(b.u * (COURT_L / 2), 0.35 + b.z * 2.1, b.v * (COURT_W / 2));
+        mesh.rotation.x += dt * 4.5;
+        mesh.rotation.z += dt * 3.2;
+      });
+
+      controls.update();
+      renderer.render(scene, orthoCam);
+    });
+
     return () => {
-      unmounted = true;
-      redrawRef.current = null;
-      window.removeEventListener('resize', triggerRedraw);
-      cancelAnimationFrame(rafId);
-      if (timerId) clearTimeout(timerId);
+      stopLoop();
+      rebuildSceneRef.current = null;
+      controls.removeEventListener('start', onControlStart);
+      controls.dispose();
+      ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+      disposeThreeHierarchy(rootGroup, sharedMats);
+      gradientMap.dispose();
+      inkMat.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
@@ -1066,12 +872,13 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
       data-runners={String(gymModel.runnerCount + 2)}
       data-sponsor-count={String(activeSponsors.length)}
       data-sponsors={activeSponsors.map((s) => s.name).join('|')}
-      className="relative w-full rounded-[24px] sm:rounded-[26px] bg-[#1F2533] border border-black/[0.06] shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden select-none min-h-[340px] sm:min-h-[380px] xl:min-h-[410px]"
+      data-kit-maker={kitMakerLabel || ''}
+      className="relative w-full rounded-[24px] bg-[#131B2E] border border-black/[0.06] shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden select-none min-h-[340px] sm:min-h-[380px] xl:min-h-[410px]"
     >
-      <canvas
-        ref={canvasRef}
+      <div
+        ref={mountRef}
         data-camera={camera}
-        className="absolute inset-0 w-full h-full block"
+        className="absolute inset-0 w-full h-full block cursor-grab active:cursor-grabbing"
       />
 
       {/* MOBILE (< 640px) COMPACT TRAINING HALL BAR */}
@@ -1157,98 +964,53 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
       </div>
 
       {/* BOTTOM FLOATING CAMERA SWITCHER & SQUAD TELEMETRY */}
-      <div className="absolute inset-x-0 bottom-0 z-30 p-2.5 sm:p-3.5 flex items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-0 z-30 p-2.5 sm:p-3.5 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
         <div
           role="group"
           aria-label="Gym Camera Angle"
-          className="pointer-events-auto bg-white/95 rounded-[18px] sm:rounded-[20px] p-1 sm:p-1.5 sm:pl-3 shadow-[0_10px_26px_rgba(15,23,42,0.14)] border border-black/[0.05] flex items-center gap-1 sm:gap-2 shrink-0"
+          className="pointer-events-auto bg-white/95 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
         >
-          <span className="hidden sm:inline text-[11px] font-semibold text-[#14161D] pr-0.5">
+          <span className="hidden sm:inline text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
             Camera
           </span>
-
-          <button
-            type="button"
-            onClick={() => setCamera('isometric')}
-            aria-label="Isometric gym camera"
-            aria-pressed={camera === 'isometric'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'isometric'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <polygon
-                points="20,4 36,13 20,22 4,13"
-                fill="#D2955A"
-                stroke="#FFFFFF"
-                strokeWidth="1.2"
-              />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCamera('topdown')}
-            aria-label="Top-down gym camera"
-            aria-pressed={camera === 'topdown'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'topdown'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <rect
-                x="6"
-                y="5"
-                width="28"
-                height="16"
-                rx="1.5"
-                fill="#D2955A"
-                stroke="#FFFFFF"
-                strokeWidth="1.2"
-              />
-              <line x1="20" y1="5" x2="20" y2="21" stroke="#FFFFFF" strokeWidth="1" />
-              <circle cx="20" cy="13" r="3" fill="none" stroke="#FFFFFF" strokeWidth="1" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCamera('endzone')}
-            aria-label="Endzone gym camera"
-            aria-pressed={camera === 'endzone'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'endzone'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <polygon
-                points="12,6 28,6 35,21 5,21"
-                fill="#D2955A"
-                stroke="#FFFFFF"
-                strokeWidth="1.2"
-              />
-              <line x1="20" y1="6" x2="20" y2="21" stroke="#FFFFFF" strokeWidth="1" />
-            </svg>
-          </button>
+          {(
+            [
+              { id: 'isometric', label: 'Iso', aria: 'Isometric gym camera' },
+              { id: 'endzone', label: 'Endzone', aria: 'Endzone gym camera' },
+              { id: 'topdown', label: 'Top', aria: 'Top-down gym camera' },
+            ] as const
+          ).map((cam) => {
+            const isActive = camera === cam.id;
+            return (
+              <button
+                key={cam.id}
+                type="button"
+                onClick={() => setCamera(cam.id)}
+                aria-label={cam.aria}
+                aria-pressed={isActive}
+                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                  isActive
+                    ? 'bg-[#18191F] text-white shadow-xs'
+                    : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                }`}
+              >
+                {cam.label}
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
           onClick={onOpenOvr}
           aria-label={`Inspect Squad OVR (${baseOvr} OVR, ${activeYouthCount}/${youthSlotLimit} Youth Slots)`}
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-[16px] sm:rounded-[18px] px-3 sm:px-4 py-1.5 sm:py-2 shadow-[0_10px_26px_rgba(15,23,42,0.14)] border border-black/[0.05] flex items-center gap-3 sm:gap-4 min-w-0 text-left transition cursor-pointer touch-manipulation"
+          className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3.5 sm:px-4 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
         >
           <div className="flex flex-col min-w-0">
-            <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
               Squad Rating
             </span>
-            <span className="text-[11px] sm:text-[13px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap">
+            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
               {baseOvr} OVR
             </span>
           </div>
@@ -1256,10 +1018,10 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
           <div className="h-5 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
 
           <div className="flex flex-col shrink-0">
-            <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
               U19 Pipeline
             </span>
-            <span className="text-[11px] sm:text-[13px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap">
+            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
               {activeYouthCount}/{youthSlotLimit}
             </span>
           </div>

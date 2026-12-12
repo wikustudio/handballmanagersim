@@ -1,10 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { formatMoney, formatNum, getCorporateEntityInfo, getCurrencyForCountry } from '../data/gameConstants';
 import {
   buildOfficeArchitectureModel,
   OfficeArchitectureModel,
   OfficeCameraMode,
 } from '../utils/officeArchitecture';
+import {
+  addInkOutline,
+  createCelToonGradient,
+  createInkBox,
+  detectSoftwareWebGL,
+  disposeThreeHierarchy,
+  makeCelMaterial,
+  normalizeHex,
+  setupDioramaLights,
+  startPacedDioramaLoop,
+} from '../utils/celDioramaHelpers';
 import { ClubLogo } from './ClubLogo';
 
 interface ClubOfficeExteriorCardProps {
@@ -32,57 +45,299 @@ interface ClubOfficeExteriorCardProps {
   onOpenClubProfile: () => void;
 }
 
-interface Pt2 {
-  x: number;
-  y: number;
+function createFacadeSignTexture(clubShortName: string, primaryHex: string, trimHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = primaryHex;
+  ctx.fillRect(0, 0, 512, 96);
+
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 82, 512, 14);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 40px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const label = `${(clubShortName || 'CLUB').toUpperCase()} HQ`.slice(0, 20);
+  ctx.fillText(label, 256, 44);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = (hex || '#C83232').replace('#', '');
-  const full =
-    clean.length === 3
-      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
-      : clean.padEnd(6, '0').slice(0, 6);
-  const num = parseInt(full, 16);
-  if (Number.isNaN(num)) return { r: 200, g: 50, b: 50 };
-  return {
-    r: (num >> 16) & 255,
-    g: (num >> 8) & 255,
-    b: num & 255,
-  };
-}
+function createGlassWindowTexture(rows: number, cols: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#D9DEE7';
+  ctx.fillRect(0, 0, 512, 512);
 
-function rgba(hex: string, alpha: number): string {
-  const { r, g, b } = hexToRgb(hex);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
+  const padX = 16;
+  const padY = 18;
+  const cellW = (512 - padX * (cols + 1)) / Math.max(1, cols);
+  const cellH = (512 - padY * (rows + 1)) / Math.max(1, rows);
 
-function shadeHex(hex: string, factor: number): string {
-  const { r, g, b } = hexToRgb(hex);
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  if (factor >= 0) {
-    return `rgb(${clamp(r + (255 - r) * factor)}, ${clamp(g + (255 - g) * factor)}, ${clamp(
-      b + (255 - b) * factor
-    )})`;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const x = padX + col * (cellW + padX);
+      const y = padY + r * (cellH + padY);
+      const warmLit = (r * 7 + col * 11) % 5 === 0;
+      const grad = ctx.createLinearGradient(x, y, x, y + cellH);
+      if (warmLit) {
+        grad.addColorStop(0, '#FDE68A');
+        grad.addColorStop(1, '#F59E0B');
+      } else {
+        grad.addColorStop(0, '#80B6E8');
+        grad.addColorStop(1, '#3B6EA5');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, cellW, cellH);
+
+      // Stylized diagonal cel reflection streak
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + cellH - 4);
+      ctx.lineTo(x + cellW * 0.42, y + 4);
+      ctx.lineTo(x + cellW * 0.62, y + 4);
+      ctx.lineTo(x + cellW * 0.24, y + cellH - 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#192232';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x, y, cellW, cellH);
+    }
   }
-  const f = 1 + factor;
-  return `rgb(${clamp(r * f)}, ${clamp(g * f)}, ${clamp(b * f)})`;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-function fillPoly(ctx: CanvasRenderingContext2D, pts: Pt2[], fill: string, stroke?: string, lineWidth = 1) {
-  if (pts.length < 3) return;
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) {
-    ctx.lineTo(pts[i].x, pts[i].y);
+function createTickerTexture(symbol: string, priceStr: string, deltaPct: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#09111E';
+  ctx.fillRect(0, 0, 512, 64);
+
+  ctx.fillStyle = deltaPct >= 0 ? '#4ADE80' : '#FB7185';
+  ctx.font = 'bold 26px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const sign = deltaPct >= 0 ? '▲ +' : '▼ ';
+  ctx.fillText(`${symbol}  ${priceStr}  ${sign}${deltaPct.toFixed(1)}%   •   LISTED PLC`, 256, 33);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBusSideTexture(clubShortName: string, bodyHex: string, stripeHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bodyHex;
+  ctx.fillRect(0, 0, 512, 160);
+
+  // Tinted coach windows band
+  ctx.fillStyle = '#182438';
+  ctx.fillRect(22, 18, 468, 56);
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(22, 18, 468, 56);
+  // Window dividers
+  for (let x = 90; x < 480; x += 66) {
+    ctx.fillStyle = bodyHex;
+    ctx.fillRect(x, 18, 6, 56);
   }
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
+
+  // Dynamic livery stripe
+  ctx.fillStyle = stripeHex;
+  ctx.fillRect(0, 86, 512, 16);
+
+  // Club team bus wordmark
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 28px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${(clubShortName || 'TEAM').toUpperCase()} EXPRESS`, 256, 130);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildStylizedTree(
+  scale: number,
+  gradientMap: THREE.DataTexture,
+  inkMat: THREE.LineBasicMaterial
+): THREE.Group {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11 * scale, 0.16 * scale, 0.85 * scale, 7),
+    makeCelMaterial('#7A4F2B', gradientMap)
+  );
+  trunk.position.y = 0.42 * scale;
+  addInkOutline(trunk, inkMat);
+  g.add(trunk);
+
+  const crown1 = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.62 * scale, 0),
+    makeCelMaterial('#2E9A59', gradientMap)
+  );
+  crown1.position.set(0, 1.18 * scale, 0);
+  addInkOutline(crown1, inkMat, 26);
+  g.add(crown1);
+
+  const crown2 = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.45 * scale, 0),
+    makeCelMaterial('#3BB66B', gradientMap)
+  );
+  crown2.position.set(0.24 * scale, 1.56 * scale, 0.12 * scale);
+  addInkOutline(crown2, inkMat, 26);
+  g.add(crown2);
+
+  return g;
+}
+
+function buildTeamCoachBus(params: {
+  clubShortName: string;
+  bodyHex: string;
+  stripeHex: string;
+  gradientMap: THREE.DataTexture;
+  inkMat: THREE.LineBasicMaterial;
+}): THREE.Group {
+  const { clubShortName, bodyHex, stripeHex, gradientMap, inkMat } = params;
+  const bus = new THREE.Group();
+
+  const sideTex = createBusSideTexture(clubShortName, bodyHex, stripeHex);
+  const bodySideMat = makeCelMaterial('#FFFFFF', gradientMap, { map: sideTex });
+  const bodySolidMat = makeCelMaterial(bodyHex, gradientMap);
+  const roofMat = makeCelMaterial('#EEF2F7', gradientMap);
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.12, 1.18), [
+    bodySolidMat,
+    bodySolidMat,
+    roofMat,
+    bodySolidMat,
+    bodySideMat,
+    bodySideMat,
+  ]);
+  chassis.position.y = 0.78;
+  addInkOutline(chassis, inkMat);
+  bus.add(chassis);
+
+  // Front panoramic windshield
+  const windshield = createInkBox(0.08, 0.56, 1.0, '#1B2A42', gradientMap, inkMat);
+  windshield.position.set(1.91, 0.9, 0);
+  bus.add(windshield);
+
+  // Glowing headlights
+  [-0.38, 0.38].forEach((hz) => {
+    const light = createInkBox(0.06, 0.14, 0.18, '#FEF08A', gradientMap, inkMat, {
+      emissive: '#FACC15',
+      emissiveIntensity: 0.75,
+      noOutline: true,
+    });
+    light.position.set(1.92, 0.42, hz);
+    bus.add(light);
+  });
+
+  // Roof AC pod
+  const acPod = createInkBox(1.5, 0.16, 0.72, '#D8E0EA', gradientMap, inkMat);
+  acPod.position.set(-0.2, 1.42, 0);
+  bus.add(acPod);
+
+  // 4 Tires with bright alloy hubs
+  const wheelCoords: [number, number][] = [
+    [-1.18, 0.58],
+    [-1.18, -0.58],
+    [1.18, 0.58],
+    [1.18, -0.58],
+  ];
+  wheelCoords.forEach(([wx, wz]) => {
+    const tire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.18, 12),
+      makeCelMaterial('#1B202C', gradientMap)
+    );
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(wx, 0.26, wz);
+    addInkOutline(tire, inkMat, 30);
+    bus.add(tire);
+  });
+
+  return bus;
+}
+
+function buildExecutiveCar(
+  colorHex: string,
+  gradientMap: THREE.DataTexture,
+  inkMat: THREE.LineBasicMaterial
+): THREE.Group {
+  const car = new THREE.Group();
+  const lower = createInkBox(1.56, 0.36, 0.78, colorHex, gradientMap, inkMat);
+  lower.position.y = 0.32;
+  car.add(lower);
+
+  const cabin = createInkBox(0.86, 0.3, 0.68, '#1E2C44', gradientMap, inkMat);
+  cabin.position.set(-0.08, 0.64, 0);
+  car.add(cabin);
+
+  const wheelPos: [number, number][] = [
+    [-0.48, 0.38],
+    [-0.48, -0.38],
+    [0.48, 0.38],
+    [0.48, -0.38],
+  ];
+  wheelPos.forEach(([wx, wz]) => {
+    const wheel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.12, 10),
+      makeCelMaterial('#141821', gradientMap)
+    );
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(wx, 0.16, wz);
+    car.add(wheel);
+  });
+  return car;
+}
+
+function getCameraPreset(mode: OfficeCameraMode, stories: number): {
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  frustum: number;
+} {
+  const hOffset = Math.min(2.2, (stories - 2) * 0.45);
+  switch (mode) {
+    case 'facade':
+      return {
+        pos: new THREE.Vector3(2.8, 7.6 + hOffset, 24),
+        target: new THREE.Vector3(0, 2.2 + hOffset * 0.55, -0.6),
+        frustum: 16.5 + hOffset * 0.8,
+      };
+    case 'aerial':
+      return {
+        pos: new THREE.Vector3(6, 26, 12),
+        target: new THREE.Vector3(0, 1.0, 0.2),
+        frustum: 23.5,
+      };
+    case 'isometric':
+    default:
+      return {
+        pos: new THREE.Vector3(19.5, 15.8 + hOffset * 0.6, 19.5),
+        target: new THREE.Vector3(0, 1.9 + hOffset * 0.45, 0.2),
+        frustum: 19.8 + hOffset * 0.8,
+      };
   }
 }
 
@@ -103,25 +358,21 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
   fanBase,
   signedSponsorCount,
   hasActiveLoan,
-  academyLevel,
-  medicalLevel,
+  academyLevel = 1,
+  medicalLevel = 1,
   onOpenLedger,
   onOpenSponsors,
   onOpenIPO,
   onOpenClubProfile,
 }) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
   const [camera, setCamera] = useState<OfficeCameraMode>('isometric');
-
-  const resolvedAcademyLevel = academyLevel ?? club?.academyLevel ?? 1;
-  const resolvedMedicalLevel = medicalLevel ?? club?.medicalLevel ?? 1;
-  const corpInfo = useMemo(() => getCorporateEntityInfo(country), [country]);
-  const currencySymbol = useMemo(() => getCurrencyForCountry(country).symbol, [country]);
 
   const officeModel: OfficeArchitectureModel = useMemo(
     () =>
       buildOfficeArchitectureModel({
         tier: club?.tier ?? 1,
-        baseOvr: club?.baseOvr ?? 75,
+        baseOvr: club?.baseOvr ?? 74,
         reputation,
         budget,
         fanBase,
@@ -131,10 +382,10 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
         ipoPrice: club?.ipoPrice,
         signedSponsorCount,
         hasActiveLoan,
-        clubColor: club?.color || clubColor,
-        clubColor2: club?.color2 || clubColor2,
-        academyLevel: resolvedAcademyLevel,
-        medicalLevel: resolvedMedicalLevel,
+        clubColor,
+        clubColor2,
+        academyLevel,
+        medicalLevel,
       }),
     [
       club?.tier,
@@ -142,10 +393,6 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
       club?.isPublic,
       club?.stockPrice,
       club?.ipoPrice,
-      club?.color,
-      club?.color2,
-      resolvedAcademyLevel,
-      resolvedMedicalLevel,
       reputation,
       budget,
       fanBase,
@@ -154,982 +401,566 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
       hasActiveLoan,
       clubColor,
       clubColor2,
+      academyLevel,
+      medicalLevel,
     ]
   );
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const logoImgRef = useRef<HTMLImageElement | null>(null);
-  const redrawRef = useRef<(() => void) | null>(null);
+  const corpInfo = useMemo(() => getCorporateEntityInfo(country), [country]);
+  const currencySym = useMemo(() => getCurrencyForCountry(country).symbol, [country]);
+
+  const cameraModeRef = useRef<OfficeCameraMode>(camera);
+  const transitionActiveRef = useRef<boolean>(false);
+  const initPreset = getCameraPreset(camera, officeModel.stories);
+  const targetPosRef = useRef<THREE.Vector3>(initPreset.pos.clone());
+  const targetLookRef = useRef<THREE.Vector3>(initPreset.target.clone());
+  const targetFrustumRef = useRef<number>(initPreset.frustum);
 
   useEffect(() => {
-    const src = club?.logo || clubLogo || club?.fallbackLogo || clubFallbackLogo;
-    if (!src || typeof Image === 'undefined') {
-      logoImgRef.current = null;
-      redrawRef.current?.();
-      return;
-    }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      logoImgRef.current = img;
-      redrawRef.current?.();
-    };
-    img.onerror = () => {
-      logoImgRef.current = null;
-      redrawRef.current?.();
-    };
-    img.src = src;
-  }, [club?.logo, clubLogo, club?.fallbackLogo, clubFallbackLogo]);
+    cameraModeRef.current = camera;
+    const preset = getCameraPreset(camera, officeModel.stories);
+    targetPosRef.current.copy(preset.pos);
+    targetLookRef.current.copy(preset.target);
+    targetFrustumRef.current = preset.frustum;
+    transitionActiveRef.current = true;
+  }, [camera, officeModel.stories]);
 
-  const propsRef = useRef({
-    camera,
+  const visualSig = useMemo(
+    () =>
+      [
+        officeModel.hqLevel,
+        officeModel.stories,
+        officeModel.wingCount,
+        officeModel.flagpoleCount,
+        officeModel.sponsorTotemCount,
+        officeModel.treeCount,
+        officeModel.pedestrianCount,
+        officeModel.vehicleCount,
+        officeModel.hasTeamBus ? 1 : 0,
+        officeModel.hasStockTickerFascia ? 1 : 0,
+        officeModel.hasPlazaWaterFeature ? 1 : 0,
+        officeModel.hasRooftopTerrace ? 1 : 0,
+        officeModel.effectiveStockPrice.toFixed(2),
+        officeModel.stockDeltaPct.toFixed(1),
+        officeModel.primaryHex,
+        officeModel.clubTrimHex,
+        officeModel.busBodyHex,
+        officeModel.busStripeHex,
+        clubShortName,
+        currencySym,
+      ].join('|'),
+    [officeModel, clubShortName, currencySym]
+  );
+
+  const rebuildSceneRef = useRef<(() => void) | null>(null);
+  const scenePropsRef = useRef({
     officeModel,
-    clubShortName: (clubShortName || clubFullName || 'CLUB').toUpperCase(),
+    clubShortName,
+    currencySym,
   });
 
   useEffect(() => {
-    propsRef.current = {
-      camera,
+    scenePropsRef.current = {
       officeModel,
-      clubShortName: (clubShortName || clubFullName || 'CLUB').toUpperCase(),
+      clubShortName,
+      currencySym,
     };
-    redrawRef.current?.();
-  }, [camera, officeModel, clubShortName, clubFullName]);
+    rebuildSceneRef.current?.();
+  }, [visualSig]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const container = mountRef.current;
+    if (!container) return;
 
-    let cssW = 720;
-    let cssH = 420;
-    let dpr = 1;
-    let unmounted = false;
-    let rafId = 0;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const isSoftwareGl = detectSoftwareWebGL();
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.25 : 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x131b2e, 1);
+
+    const initW = Math.max(container.clientWidth, 320);
+    const initH = Math.max(container.clientHeight, 260);
+    renderer.setSize(initW, initH, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x131b2e);
+    setupDioramaLights(scene, {
+      warmKey: 0xfff8eb,
+      skyColor: 0xeef6ff,
+      groundColor: 0x263147,
+      keyIntensity: 1.42,
+      hemiIntensity: 1.18,
+      rimIntensity: 0.58,
+    });
+
+    const gradientMap = createCelToonGradient();
+    const inkMat = new THREE.LineBasicMaterial({ color: 0x111722 });
+    const sharedMats = new Set<THREE.Material>([inkMat]);
+
+    const startPreset = getCameraPreset(cameraModeRef.current, scenePropsRef.current.officeModel.stories);
+    let currentFrustum = startPreset.frustum;
+    const aspect = initW / Math.max(1, initH);
+    const orthoCam = new THREE.OrthographicCamera(
+      (-currentFrustum * aspect) / 2,
+      (currentFrustum * aspect) / 2,
+      currentFrustum / 2,
+      -currentFrustum / 2,
+      -25,
+      90
+    );
+    orthoCam.position.copy(startPreset.pos);
+    orthoCam.lookAt(startPreset.target);
+
+    const controls = new OrbitControls(orthoCam, renderer.domElement);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.08;
+    controls.enableRotate = true;
+    controls.enableZoom = true;
+    controls.enablePan = false;
+    controls.minZoom = 0.7;
+    controls.maxZoom = 1.95;
+    controls.minPolarAngle = 0.22;
+    controls.maxPolarAngle = Math.PI / 2 - 0.14;
+    controls.target.copy(startPreset.target);
+    controls.update();
+
+    const onControlStart = () => {
+      transitionActiveRef.current = false;
+    };
+    controls.addEventListener('start', onControlStart);
+
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    let flagMeshes: THREE.Mesh[] = [];
+    let pedestrians: { group: THREE.Group; baseX: number; baseZ: number; amp: number; speed: number; phase: number; axis: 'x' | 'z' }[] = [];
+    let waterMesh: THREE.Mesh | null = null;
+
+    const buildOfficeCampus = () => {
+      disposeThreeHierarchy(rootGroup, sharedMats);
+      rootGroup.clear();
+      flagMeshes = [];
+      pedestrians = [];
+      waterMesh = null;
+
+      const { officeModel: m, clubShortName: shortName, currencySym: curr } = scenePropsRef.current;
+      const primaryHex = normalizeHex(m.primaryHex, '#C83232');
+      const trimHex = normalizeHex(m.clubTrimHex, '#FFFFFF');
+
+      const campusW = 18.4;
+      const campusD = 15.2;
+
+      // 1. Cutaway Architectural Campus Plinth (strictly separated Y layers to eliminate z-fighting)
+      const plinth = createInkBox(campusW + 0.6, 0.72, campusD + 0.6, '#1B2335', gradientMap, inkMat);
+      plinth.position.set(0, -0.46, 0); // top = -0.10
+      rootGroup.add(plinth);
+
+      // Warm travertine stone plaza base (bottom = -0.08, top = +0.08)
+      const plaza = createInkBox(campusW, 0.16, campusD, '#E4DED3', gradientMap, inkMat);
+      plaza.position.set(0, 0, 0);
+      rootGroup.add(plaza);
+
+      // Landscaped Emerald Lawn Quadrants (bottom = +0.10, cleanly above plaza top)
+      const lawnLeft = createInkBox(4.3, 0.08, 6.4, '#47A661', gradientMap, inkMat);
+      lawnLeft.position.set(-6.6, 0.14, -3.5);
+      rootGroup.add(lawnLeft);
+
+      const lawnRight = createInkBox(4.3, 0.08, 6.4, '#47A661', gradientMap, inkMat);
+      lawnRight.position.set(6.6, 0.14, -3.5);
+      rootGroup.add(lawnRight);
+
+      // Front Asphalt Avenue & Driveway Drop-off (bottom = +0.10, top = +0.16)
+      const road = createInkBox(campusW - 0.1, 0.06, 3.6, '#363E4F', gradientMap, inkMat);
+      road.position.set(0, 0.13, 5.25);
+      rootGroup.add(road);
+
+      // Crisp white dashed lane markers (bottom = +0.175, cleanly above road top +0.16)
+      for (let rx = -7.2; rx <= 7.2; rx += 2.4) {
+        const dash = createInkBox(1.1, 0.02, 0.14, '#F8FAFC', gradientMap, inkMat, { noOutline: true });
+        dash.position.set(rx, 0.185, 5.25);
+        rootGroup.add(dash);
+      }
+
+      // 2. Main Club Headquarters Tower (scales 2 to 6 stories with Academy & Medical HQ Level!)
+      const floorH = 1.15;
+      const towerH = m.stories * floorH;
+      const towerW = m.wingCount >= 3 ? 7.6 : m.wingCount === 2 ? 6.8 : 6.0;
+      const towerD = 4.6;
+      const towerZ = -2.6;
+
+      const winTex = createGlassWindowTexture(Math.max(2, m.stories - 1), m.wingCount >= 2 ? 6 : 5);
+      const facadeMat = makeCelMaterial('#FFFFFF', gradientMap, { map: winTex, outlineDepthBias: true });
+      const stoneMat = makeCelMaterial('#F0ECE3', gradientMap, { outlineDepthBias: true });
+      const roofSlateMat = makeCelMaterial('#333C4F', gradientMap, { outlineDepthBias: true });
+
+      const upperTowerH = Math.max(1.2, towerH - 1.28);
+      const upperTower = new THREE.Mesh(new THREE.BoxGeometry(towerW, upperTowerH, towerD), [
+        facadeMat,
+        facadeMat,
+        roofSlateMat,
+        stoneMat,
+        facadeMat,
+        facadeMat,
+      ]);
+      // Spans y = 1.28 to towerH
+      upperTower.position.set(0, 1.28 + upperTowerH / 2, towerZ);
+      addInkOutline(upperTower, inkMat);
+      rootGroup.add(upperTower);
+
+      // Ground-Floor Warm Illuminated Reception Atrium (spans y = 0.10 to 1.24, cleanly below upperTower)
+      const lobbyBody = createInkBox(towerW - 0.16, 1.14, towerD - 0.16, '#22314A', gradientMap, inkMat);
+      lobbyBody.position.set(0, 0.67, towerZ);
+      rootGroup.add(lobbyBody);
+
+      // Reception window glow placed cleanly proud of lobby front face
+      const lobbyGlow = createInkBox(towerW - 1.1, 0.9, 0.08, '#FDE68A', gradientMap, inkMat, {
+        emissive: '#F59E0B',
+        emissiveIntensity: 0.42,
+      });
+      lobbyGlow.position.set(0, 0.63, towerZ + (towerD - 0.16) / 2 + 0.06);
+      rootGroup.add(lobbyGlow);
+
+      // Cantilevered Entrance Canopy + Columns (non-intersecting with lobby front & plaza)
+      const canopy = createInkBox(3.8, 0.16, 1.55, primaryHex, gradientMap, inkMat);
+      canopy.position.set(0, 1.38, towerZ + towerD / 2 + 0.86);
+      rootGroup.add(canopy);
+
+      [-1.6, 1.6].forEach((cx) => {
+        const pillar = createInkBox(0.18, 1.18, 0.18, '#E2E8F0', gradientMap, inkMat);
+        pillar.position.set(cx, 0.69, towerZ + towerD / 2 + 1.45);
+        rootGroup.add(pillar);
+      });
+
+      // Vertical Club-Primary Architectural Corner Pilasters (strictly outside towerW & stopping cleanly below crown)
+      const pilasterH = Math.max(1.2, towerH - 0.14);
+      [-towerW / 2 - 0.18, towerW / 2 + 0.18].forEach((px) => {
+        const pilaster = createInkBox(0.32, pilasterH, towerD + 0.2, primaryHex, gradientMap, inkMat);
+        pilaster.position.set(px, 0.1 + pilasterH / 2, towerZ);
+        rootGroup.add(pilaster);
+      });
+
+      // Roof Crown Fascia + Club HQ Signboard (starts cleanly at towerH + 0.04)
+      const crown = createInkBox(towerW + 0.72, 0.72, towerD + 0.32, primaryHex, gradientMap, inkMat);
+      crown.position.set(0, towerH + 0.4, towerZ);
+      rootGroup.add(crown);
+
+      const signTex = createFacadeSignTexture(shortName, primaryHex, trimHex);
+      const signMat = new THREE.MeshBasicMaterial({
+        map: signTex,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const signFace = new THREE.Mesh(new THREE.PlaneGeometry(towerW - 0.2, 0.6), signMat);
+      signFace.position.set(0, towerH + 0.4, towerZ + (towerD + 0.32) / 2 + 0.06);
+      rootGroup.add(signFace);
+
+      // Optional Stock Ticker LED Fascia (when Listed / Public)
+      if (m.hasStockTickerFascia) {
+        const tickerSymbol = shortName.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'CLUB';
+        const tickerTex = createTickerTexture(
+          tickerSymbol,
+          `${curr}${m.effectiveStockPrice.toFixed(2)}`,
+          m.stockDeltaPct
+        );
+        const tickerMat = new THREE.MeshBasicMaterial({
+          map: tickerTex,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+        const tickerMesh = new THREE.Mesh(new THREE.PlaneGeometry(towerW - 0.5, 0.34), tickerMat);
+        tickerMesh.position.set(0, 1.58, towerZ + towerD / 2 + 0.12);
+        rootGroup.add(tickerMesh);
+      }
+
+      // Optional Rooftop Executive Terrace & Skylight (cleanly above crown top towerH + 0.76)
+      if (m.hasRooftopTerrace) {
+        const skylight = createInkBox(3.4, 0.44, 2.0, '#7FB7E8', gradientMap, inkMat);
+        skylight.position.set(-0.9, towerH + 1.0, towerZ);
+        rootGroup.add(skylight);
+
+        const roofTree = buildStylizedTree(0.55, gradientMap, inkMat);
+        roofTree.position.set(2.2, towerH + 0.78, towerZ + 0.4);
+        rootGroup.add(roofTree);
+      }
+
+      // 3. Flanking Architectural Side Wings (wingCount >= 2 / 3 — placed flush outside pilasters with zero interpenetration)
+      if (m.wingCount >= 2) {
+        const wingH = Math.max(2.1, towerH * 0.62);
+        const wingW = 3.1;
+        const wingD = 3.7;
+        const wingWinTex = createGlassWindowTexture(Math.max(2, Math.floor(m.stories * 0.6)), 3);
+        const wingFaceMat = makeCelMaterial('#FFFFFF', gradientMap, { map: wingWinTex, outlineDepthBias: true });
+
+        const sides = m.wingCount >= 3 ? [-1, 1] : [-1];
+        sides.forEach((dir) => {
+          const wx = dir * (towerW / 2 + 0.38 + wingW / 2);
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, wingH, wingD), [
+            wingFaceMat,
+            wingFaceMat,
+            roofSlateMat,
+            stoneMat,
+            wingFaceMat,
+            wingFaceMat,
+          ]);
+          wing.position.set(wx, 0.1 + wingH / 2, towerZ + 0.25);
+          addInkOutline(wing, inkMat);
+          rootGroup.add(wing);
+
+          const wingBand = createInkBox(wingW + 0.18, 0.26, wingD + 0.18, trimHex, gradientMap, inkMat);
+          wingBand.position.set(wx, 0.1 + wingH + 0.15, towerZ + 0.25);
+          rootGroup.add(wingBand);
+        });
+      }
+
+      // 4. Reflecting Plaza Water Feature (clean non-overlapping basin + 4 separate perimeter curbs)
+      if (m.hasPlazaWaterFeature) {
+        const poolX = -4.3;
+        const poolZ = 1.85;
+        const poolW = 4.8;
+        const poolD = 1.9;
+        const curbT = 0.22;
+        const curbH = 0.22;
+        // North & South curbs
+        [-1, 1].forEach((szDir) => {
+          const curbNS = createInkBox(poolW, curbH, curbT, '#C7C2B7', gradientMap, inkMat);
+          curbNS.position.set(poolX, 0.1 + curbH / 2, poolZ + szDir * (poolD / 2 - curbT / 2));
+          rootGroup.add(curbNS);
+        });
+        // East & West curbs (fitting strictly between N/S curbs)
+        [-1, 1].forEach((sxDir) => {
+          const curbEW = createInkBox(curbT, curbH, poolD - curbT * 2 - 0.02, '#C7C2B7', gradientMap, inkMat);
+          curbEW.position.set(poolX + sxDir * (poolW / 2 - curbT / 2), 0.1 + curbH / 2, poolZ);
+          rootGroup.add(curbEW);
+        });
+
+        waterMesh = createInkBox(poolW - curbT * 2 - 0.04, 0.1, poolD - curbT * 2 - 0.04, '#38BDF8', gradientMap, inkMat, {
+          emissive: '#0284C7',
+          emissiveIntensity: 0.25,
+          noOutline: true,
+        });
+        waterMesh.position.set(poolX, 0.19, poolZ);
+        rootGroup.add(waterMesh);
+      }
+
+      // 5. Animated Club Flagpoles
+      const flagCount = Math.min(5, Math.max(1, m.flagpoleCount));
+      for (let f = 0; f < flagCount; f++) {
+        const fx = 2.6 + f * 1.15;
+        const fz = 1.9;
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.055, 3.0, 6),
+          makeCelMaterial('#E2E8F0', gradientMap)
+        );
+        pole.position.set(fx, 1.6, fz);
+        rootGroup.add(pole);
+
+        const flag = createInkBox(
+          0.76,
+          0.44,
+          0.04,
+          f % 2 === 0 ? primaryHex : trimHex,
+          gradientMap,
+          inkMat
+        );
+        flag.position.set(fx + 0.44, 2.82, fz);
+        rootGroup.add(flag);
+        flagMeshes.push(flag);
+      }
+
+      // 6. Sponsor Monolith Totems (badge cleanly mounted proud on front face)
+      for (let s = 0; s < m.sponsorTotemCount; s++) {
+        const sx = -7.6 + s * 1.5;
+        const sz = 2.4;
+        const totem = createInkBox(0.46, 1.65, 0.22, '#1A2233', gradientMap, inkMat);
+        totem.position.set(sx, 0.93, sz);
+        rootGroup.add(totem);
+
+        const badge = createInkBox(
+          0.34,
+          0.65,
+          0.05,
+          s % 2 === 0 ? primaryHex : '#F59E0B',
+          gradientMap,
+          inkMat,
+          { emissive: s % 2 === 0 ? primaryHex : '#F59E0B', emissiveIntensity: 0.35, noOutline: true }
+        );
+        badge.position.set(sx, 1.12, sz + 0.145);
+        rootGroup.add(badge);
+      }
+
+      // 7. Stylized Campus Trees
+      const treeSlots: [number, number][] = [
+        [-7.6, -5.6],
+        [-5.8, -5.9],
+        [7.6, -5.6],
+        [5.9, -5.9],
+        [-7.8, -1.2],
+        [7.8, -1.2],
+        [-7.9, 1.0],
+        [7.9, 1.0],
+        [-5.4, -0.8],
+        [5.4, -0.8],
+      ];
+      for (let t = 0; t < Math.min(m.treeCount, treeSlots.length); t++) {
+        const [tx, tz] = treeSlots[t];
+        const tree = buildStylizedTree(0.92 + (t % 3) * 0.14, gradientMap, inkMat);
+        tree.position.set(tx, 0.12, tz);
+        rootGroup.add(tree);
+      }
+
+      // 8. Official Club Team Coach Bus parked in Forecourt
+      if (m.hasTeamBus) {
+        const bus = buildTeamCoachBus({
+          clubShortName: shortName,
+          bodyHex: m.busBodyHex,
+          stripeHex: m.busStripeHex,
+          gradientMap,
+          inkMat,
+        });
+        bus.position.set(2.2, 0.12, 4.75);
+        rootGroup.add(bus);
+      }
+
+      // 9. Executive Vehicles
+      const carPalette = ['#E2E8F0', '#253147', '#C83232', '#3B82F6', '#475569'];
+      const carSpots: [number, number, number][] = [
+        [-4.5, 5.45, 0],
+        [-1.6, 5.65, 0],
+        [6.6, 5.55, Math.PI],
+        [-7.2, 5.55, 0],
+        [6.4, 3.65, -Math.PI / 2],
+      ];
+      for (let v = 0; v < Math.min(m.vehicleCount, carSpots.length); v++) {
+        const [vx, vz, vyaw] = carSpots[v];
+        const car = buildExecutiveCar(carPalette[v % carPalette.length], gradientMap, inkMat);
+        car.position.set(vx, 0.12, vz);
+        car.rotation.y = vyaw;
+        rootGroup.add(car);
+      }
+
+      // 10. Animated Walking Staff & Visitors on Plaza
+      const pedColors = [primaryHex, '#25334D', '#3B82F6', '#D97706', '#10B981', '#475569'];
+      for (let p = 0; p < Math.min(10, m.pedestrianCount); p++) {
+        const pg = new THREE.Group();
+        const body = createInkBox(0.24, 0.44, 0.18, pedColors[p % pedColors.length], gradientMap, inkMat);
+        body.position.y = 0.34;
+        pg.add(body);
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.12, 8, 8),
+          makeCelMaterial('#F0C29B', gradientMap)
+        );
+        head.position.y = 0.68;
+        pg.add(head);
+
+        const axis: 'x' | 'z' = p % 2 === 0 ? 'x' : 'z';
+        const baseX = -3.8 + (p % 5) * 1.9;
+        const baseZ = 1.6 + Math.floor(p / 5) * 1.5;
+        pg.position.set(baseX, 0.1, baseZ);
+        rootGroup.add(pg);
+        pedestrians.push({
+          group: pg,
+          baseX,
+          baseZ,
+          amp: 0.9 + (p % 3) * 0.45,
+          speed: 0.55 + (p % 4) * 0.14,
+          phase: p * 1.3,
+          axis,
+        });
+      }
+    };
+
+    rebuildSceneRef.current = buildOfficeCampus;
+    buildOfficeCampus();
 
     const updateSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width < 10 || rect.height < 10) return;
-      cssW = rect.width;
-      cssH = rect.height;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
+      const w = Math.max(container.clientWidth, 240);
+      const h = Math.max(container.clientHeight, 220);
+      renderer.setSize(w, h, false);
+      const asp = w / Math.max(1, h);
+      orthoCam.left = (-currentFrustum * asp) / 2;
+      orthoCam.right = (currentFrustum * asp) / 2;
+      orthoCam.top = currentFrustum / 2;
+      orthoCam.bottom = -currentFrustum / 2;
+      orthoCam.updateProjectionMatrix();
     };
 
-    updateSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    ro?.observe(container);
+    window.addEventListener('resize', updateSize);
 
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const stopLoop = startPacedDioramaLoop(renderer, isSoftwareGl, (dt, elapsed) => {
+      if (transitionActiveRef.current) {
+        const lerpAlpha = 1 - Math.exp(-6.5 * dt);
+        orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
+        controls.target.lerp(targetLookRef.current, lerpAlpha);
+        currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
+        const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
+        orthoCam.left = (-currentFrustum * asp) / 2;
+        orthoCam.right = (currentFrustum * asp) / 2;
+        orthoCam.top = currentFrustum / 2;
+        orthoCam.bottom = -currentFrustum / 2;
+        orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
+        orthoCam.updateProjectionMatrix();
 
-    let lastTs = performance.now();
-    let elapsed = 0;
-
-    const scheduleNext = () => {
-      if (unmounted || reducedMotion) return;
-      if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(() => {
-        if (!unmounted) {
-          rafId = requestAnimationFrame(renderFrame);
+        if (
+          orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
+          controls.target.distanceTo(targetLookRef.current) < 0.04
+        ) {
+          transitionActiveRef.current = false;
         }
-      }, 75);
-    };
-
-    const renderFrame = (now: number) => {
-      if (unmounted) return;
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width >= 10 && rect.height >= 10 && (Math.abs(rect.width - cssW) > 1 || Math.abs(rect.height - cssH) > 1)) {
-        updateSize();
-      }
-      const rawDt = (now - lastTs) / 1000;
-      lastTs = now;
-      const dt = Math.min(Math.max(rawDt, 0), 0.1);
-      if (!reducedMotion) {
-        elapsed += dt;
       }
 
-      const { camera: cam, officeModel: model, clubShortName: shortLabel } = propsRef.current;
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // 1. Sky & Architectural Horizon Backdrop (matches Courtside dark-navy framing with sunlit daylight horizon)
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-      if (cam === 'facade') {
-        skyGrad.addColorStop(0, '#1B253B');
-        skyGrad.addColorStop(0.54, '#2B3B59');
-        skyGrad.addColorStop(0.56, '#D9D6CE');
-        skyGrad.addColorStop(1, '#C5C1B7');
-      } else {
-        skyGrad.addColorStop(0, '#182032');
-        skyGrad.addColorStop(0.45, '#24314A');
-        skyGrad.addColorStop(1, '#1A2336');
-      }
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, cssW, cssH);
-
-      // Subtle sun glow on upper-left sky
-      const sunGlow = ctx.createRadialGradient(
-        cssW * 0.25,
-        cssH * 0.16,
-        10,
-        cssW * 0.25,
-        cssH * 0.16,
-        cssW * 0.55
-      );
-      sunGlow.addColorStop(0, 'rgba(255, 226, 182, 0.18)');
-      sunGlow.addColorStop(0.55, 'rgba(148, 179, 228, 0.07)');
-      sunGlow.addColorStop(1, 'rgba(24, 32, 50, 0)');
-      ctx.fillStyle = sunGlow;
-      ctx.fillRect(0, 0, cssW, cssH);
-
-      // Scale dynamically with story count so 5F-6F headquarters + rooftop pavilion never clip at top
-      const tallness = 1 + Math.max(0, model.stories - 3) * 0.085;
-      const scaleBase = Math.min(cssW / 30.5, cssH / (17.8 * tallness));
-      const cx = cssW * 0.5;
-      const cy =
-        cam === 'facade'
-          ? cssH * 0.73
-          : cam === 'aerial'
-          ? cssH * 0.62
-          : cssH * 0.67;
-
-      const project = (wx: number, wy: number, wz: number): Pt2 => {
-        if (cam === 'facade') {
-          const depth = 1 / (1 + (8 - wy) * 0.028);
-          const s = scaleBase * 1.02 * depth;
-          return {
-            x: cx + (wx + (wy - 2) * 0.12) * s,
-            y: cy + (wy - 2) * s * 0.22 - wz * s * 0.9,
-          };
-        }
-        if (cam === 'aerial') {
-          const s = scaleBase * 0.92;
-          const rx = wx * 0.88 - wy * 0.52;
-          const ry = wx * 0.34 + wy * 0.64;
-          return {
-            x: cx + rx * s,
-            y: cy + ry * s - wz * s * 0.64,
-          };
-        }
-        const s = scaleBase * 0.96;
-        const rx = wx * 0.86 - wy * 0.56;
-        const ry = wx * 0.28 + wy * 0.46;
-        return {
-          x: cx + rx * s,
-          y: cy + ry * s - wz * s * 0.84,
-        };
-      };
-
-      const drawBox = (
-        x0: number,
-        x1: number,
-        y0: number,
-        y1: number,
-        z0: number,
-        z1: number,
-        colors: {
-          top: string;
-          front: string;
-          side: string;
-          stroke?: string;
-        }
-      ) => {
-        const p000 = project(x0, y0, z0);
-        const p100 = project(x1, y0, z0);
-        const p110 = project(x1, y1, z0);
-        const p010 = project(x0, y1, z0);
-
-        const p001 = project(x0, y0, z1);
-        const p101 = project(x1, y0, z1);
-        const p111 = project(x1, y1, z1);
-        const p011 = project(x0, y1, z1);
-
-        if (cam === 'facade') {
-          fillPoly(ctx, [p100, p110, p111, p101], colors.side, colors.stroke, 0.7);
-          fillPoly(ctx, [p010, p110, p111, p011], colors.front, colors.stroke, 0.8);
-          fillPoly(ctx, [p001, p101, p111, p011], colors.top, colors.stroke, 0.7);
-          return;
-        }
-
-        fillPoly(ctx, [p100, p110, p111, p101], colors.side, colors.stroke, 0.75);
-        fillPoly(ctx, [p010, p110, p111, p011], colors.front, colors.stroke, 0.75);
-        fillPoly(ctx, [p001, p101, p111, p011], colors.top, colors.stroke, 0.75);
-      };
-
-      // 2. Campus Estate Plinth & Landscaped Grounds
-      drawBox(-13.8, 13.8, -8.8, 10.6, -0.45, 0, {
-        top: '#DCD8CE',
-        front: '#B8B3A7',
-        side: '#9F9A8E',
-        stroke: 'rgba(20,24,36,0.18)',
+      // Gently wave club flags
+      flagMeshes.forEach((flag, idx) => {
+        flag.rotation.y = Math.sin(elapsed * 3.1 + idx * 0.9) * 0.24;
       });
 
-      // Left & Right manicured lawn beds
-      fillPoly(
-        ctx,
-        [
-          project(-13.1, -8.0, 0.02),
-          project(-6.6, -8.0, 0.02),
-          project(-6.6, 5.8, 0.02),
-          project(-13.1, 5.8, 0.02),
-        ],
-        '#5E8B61',
-        'rgba(35,60,38,0.25)',
-        1
-      );
-      fillPoly(
-        ctx,
-        [
-          project(6.6, -8.0, 0.02),
-          project(13.1, -8.0, 0.02),
-          project(13.1, 5.8, 0.02),
-          project(6.6, 5.8, 0.02),
-        ],
-        '#568259',
-        'rgba(35,60,38,0.25)',
-        1
-      );
-
-      // Central Travertine Stone Forecourt Plaza
-      fillPoly(
-        ctx,
-        [
-          project(-6.5, -7.8, 0.03),
-          project(6.5, -7.8, 0.03),
-          project(6.5, 6.2, 0.03),
-          project(-6.5, 6.2, 0.03),
-        ],
-        '#EAE6DC',
-        'rgba(120,114,102,0.28)',
-        1
-      );
-
-      // Subtle stone paving grid lines on plaza
-      ctx.strokeStyle = 'rgba(130, 124, 110, 0.18)';
-      ctx.lineWidth = 0.8;
-      for (let gx = -5; gx <= 5; gx += 2.5) {
-        const a = project(gx, -1.5, 0.04);
-        const b = project(gx, 6.1, 0.04);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-      for (let gy = 0; gy <= 6; gy += 1.5) {
-        const a = project(-6.3, gy, 0.04);
-        const b = project(6.3, gy, 0.04);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-
-      // Front Executive Driveway / Drop-off Lane (y: 6.2 .. 10.1)
-      fillPoly(
-        ctx,
-        [
-          project(-13.4, 6.2, 0.02),
-          project(13.4, 6.2, 0.02),
-          project(13.4, 10.1, 0.02),
-          project(-13.4, 10.1, 0.02),
-        ],
-        '#343B4B',
-        'rgba(255,255,255,0.12)',
-        1
-      );
-
-      // Dashed road centerline on executive drive
-      ctx.save();
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 1.1;
-      const rdL = project(-12.6, 8.15, 0.04);
-      const rdR = project(12.6, 8.15, 0.04);
-      ctx.beginPath();
-      ctx.moveTo(rdL.x, rdL.y);
-      ctx.lineTo(rdR.x, rdR.y);
-      ctx.stroke();
-      ctx.restore();
-
-      // Reflecting Pool / Water Feature in Plaza (for 4+ story or PLC HQs)
-      if (model.hasPlazaWaterFeature) {
-        drawBox(-5.6, -2.5, 1.8, 4.9, 0.02, 0.22, {
-          top: '#4F89B8',
-          front: '#C8C3B8',
-          side: '#B0ABA0',
-        });
-        const ripple = 0.5 + 0.5 * Math.sin(elapsed * 2.2);
-        fillPoly(
-          ctx,
-          [
-            project(-5.35, 2.05, 0.23),
-            project(-2.75, 2.05, 0.23),
-            project(-2.75, 4.65, 0.23),
-            project(-5.35, 4.65, 0.23),
-          ],
-          `rgba(135, 204, 245, ${0.32 + ripple * 0.16})`
-        );
-      }
-
-      const drawTree = (tx: number, ty: number, scale = 1) => {
-        const base = project(tx, ty, 0.04);
-        ctx.fillStyle = 'rgba(18, 24, 34, 0.22)';
-        ctx.beginPath();
-        ctx.ellipse(base.x + 2, base.y + 2, 7 * scale, 4 * scale, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        drawBox(tx - 0.14 * scale, tx + 0.14 * scale, ty - 0.14 * scale, ty + 0.14 * scale, 0.04, 0.85 * scale, {
-          top: '#6B4C35',
-          front: '#5C402C',
-          side: '#473121',
-        });
-
-        const c1 = project(tx, ty, 1.35 * scale);
-        const c2 = project(tx - 0.12 * scale, ty - 0.1 * scale, 1.85 * scale);
-        const r1 = Math.max(5, scaleBase * 0.55 * scale);
-        const r2 = Math.max(4, scaleBase * 0.4 * scale);
-
-        ctx.fillStyle = '#3B6E47';
-        ctx.beginPath();
-        ctx.arc(c1.x, c1.y, r1, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#528B5E';
-        ctx.beginPath();
-        ctx.arc(c2.x - r1 * 0.14, c2.y - r2 * 0.1, r2, 0, Math.PI * 2);
-        ctx.fill();
-      };
-
-      drawTree(-11.2, -5.8, 1.05);
-      drawTree(-11.2, -1.8, 0.95);
-      drawTree(11.2, -5.8, 1.05);
-      drawTree(11.2, -1.8, 0.95);
-
-      // 3. Headquarters Architectural Massing
-      const floorH = 1.18;
-      const mainH = model.stories * floorH + 0.7;
-      const wingStories = Math.max(2, model.stories - 1);
-      const wingH = wingStories * floorH + 0.45;
-
-      const drawFrontCurtainWall = (
-        x0: number,
-        x1: number,
-        yFace: number,
-        zBottom: number,
-        numStories: number,
-        cols: number,
-        accentFinHex: string
-      ) => {
-        const padX = 0.35;
-        const innerW = x1 - x0 - padX * 2;
-        if (innerW <= 0.4) return;
-
-        for (let s = 0; s < numStories; s++) {
-          const fz0 = zBottom + s * floorH + 0.18;
-          const fz1 = fz0 + floorH - 0.3;
-
-          for (let c = 0; c < cols; c++) {
-            const wx0 = x0 + padX + (innerW * c) / cols + 0.06;
-            const wx1 = x0 + padX + (innerW * (c + 1)) / cols - 0.06;
-            const litSeed = (s * 7 + c * 13) % 5;
-            const warmGlow =
-              litSeed === 0 || litSeed === 2
-                ? 'rgba(255, 232, 185, 0.74)'
-                : litSeed === 1
-                ? 'rgba(182, 214, 242, 0.62)'
-                : 'rgba(122, 162, 204, 0.48)';
-
-            fillPoly(
-              ctx,
-              [
-                project(wx0, yFace + 0.02, fz0),
-                project(wx1, yFace + 0.02, fz0),
-                project(wx1, yFace + 0.02, fz1),
-                project(wx0, yFace + 0.02, fz1),
-              ],
-              warmGlow,
-              'rgba(32, 44, 64, 0.45)',
-              0.7
-            );
-          }
-
-          const slabZ0 = zBottom + (s + 1) * floorH - 0.08;
-          const slabZ1 = slabZ0 + 0.12;
-          fillPoly(
-            ctx,
-            [
-              project(x0 + 0.12, yFace + 0.03, slabZ0),
-              project(x1 - 0.12, yFace + 0.03, slabZ0),
-              project(x1 - 0.12, yFace + 0.03, slabZ1),
-              project(x0 + 0.12, yFace + 0.03, slabZ1),
-            ],
-            '#2B3548'
-          );
+      // Animate walking staff across the plaza
+      pedestrians.forEach((ped) => {
+        const wave = Math.sin(elapsed * ped.speed + ped.phase);
+        if (ped.axis === 'x') {
+          ped.group.position.x = ped.baseX + wave * ped.amp;
+        } else {
+          ped.group.position.z = ped.baseZ + wave * ped.amp;
         }
-
-        ctx.strokeStyle = accentFinHex;
-        ctx.lineWidth = 1.25;
-        for (let c = 1; c < cols; c++) {
-          const fx = x0 + padX + (innerW * c) / cols;
-          const bPt = project(fx, yFace + 0.05, zBottom + 0.15);
-          const tPt = project(fx, yFace + 0.05, zBottom + numStories * floorH);
-          ctx.beginPath();
-          ctx.moveTo(bPt.x, bPt.y);
-          ctx.lineTo(tPt.x, tPt.y);
-          ctx.stroke();
-        }
-      };
-
-      const drawSideCurtainWall = (
-        xFace: number,
-        y0: number,
-        y1: number,
-        zBottom: number,
-        numStories: number,
-        cols: number
-      ) => {
-        if (cam === 'facade') return;
-        const padY = 0.35;
-        const innerD = y1 - y0 - padY * 2;
-        if (innerD <= 0.4) return;
-        for (let s = 0; s < numStories; s++) {
-          const fz0 = zBottom + s * floorH + 0.18;
-          const fz1 = fz0 + floorH - 0.3;
-          for (let c = 0; c < cols; c++) {
-            const wy0 = y0 + padY + (innerD * c) / cols + 0.06;
-            const wy1 = y0 + padY + (innerD * (c + 1)) / cols - 0.06;
-            const isWarm = (s + c) % 3 === 0;
-            fillPoly(
-              ctx,
-              [
-                project(xFace + 0.02, wy0, fz0),
-                project(xFace + 0.02, wy1, fz0),
-                project(xFace + 0.02, wy1, fz1),
-                project(xFace + 0.02, wy0, fz1),
-              ],
-              isWarm ? 'rgba(232, 208, 162, 0.52)' : 'rgba(96, 134, 178, 0.46)',
-              'rgba(24, 34, 52, 0.4)',
-              0.65
-            );
-          }
-        }
-      };
-
-      if (model.wingCount >= 2) {
-        drawBox(-9.8, -4.4, -6.8, -1.6, 0.03, wingH, {
-          top: shadeHex(model.primaryHex, 0.78),
-          front: shadeHex(model.primaryHex, 0.84),
-          side: shadeHex(model.primaryHex, 0.66),
-          stroke: rgba(model.primaryHex, 0.35),
-        });
-        // Bold club primary & secondary architectural cornice bands on left wing
-        drawBox(-9.85, -4.4, -6.85, -1.55, wingH - 0.16, wingH + 0.08, {
-          top: model.clubTrimHex,
-          front: model.clubTrimHex,
-          side: shadeHex(model.clubTrimHex, -0.15),
-          stroke: 'rgba(20,26,38,0.22)',
-        });
-        drawBox(-9.88, -4.4, -6.88, -1.52, wingH + 0.08, wingH + 0.30, {
-          top: shadeHex(model.primaryHex, 0.12),
-          front: model.primaryHex,
-          side: shadeHex(model.primaryHex, -0.22),
-          stroke: 'rgba(20,26,38,0.24)',
-        });
-        drawFrontCurtainWall(
-          -9.8,
-          -4.4,
-          -1.6,
-          0.03,
-          wingStories,
-          4,
-          rgba(model.primaryHex, 0.78)
-        );
-      }
-
-      // Main Headquarters Tower clad in club-tinted architectural stone + club primary corner pilasters
-      drawBox(-4.6, 4.6, -6.6, -0.4, 0.03, mainH, {
-        top: shadeHex(model.primaryHex, 0.84),
-        front: shadeHex(model.primaryHex, 0.88),
-        side: shadeHex(model.primaryHex, 0.70),
-        stroke: rgba(model.primaryHex, 0.38),
+        ped.group.position.y = 0.1 + Math.abs(Math.sin(elapsed * 5.2 + ped.phase)) * 0.04;
       });
 
-      // Vertical Club-Colored Architectural Corner Pilasters framing the main facade
-      for (const pilX of [-4.42, 4.14]) {
-        fillPoly(
-          ctx,
-          [
-            project(pilX, -0.37, 0.04),
-            project(pilX + 0.28, -0.37, 0.04),
-            project(pilX + 0.28, -0.37, mainH),
-            project(pilX, -0.37, mainH),
-          ],
-          model.primaryHex
-        );
+      if (waterMesh) {
+        const mat = waterMesh.material as THREE.MeshToonMaterial;
+        mat.emissiveIntensity = 0.22 + Math.sin(elapsed * 2.1) * 0.07;
       }
 
-      const crownH = 0.68;
-      // Primary club-colored executive crown fascia (high contrast for white/gold signage)
-      drawBox(-4.72, 4.72, -6.72, -0.28, mainH, mainH + crownH, {
-        top: shadeHex(model.primaryHex, 0.12),
-        front: model.primaryHex,
-        side: shadeHex(model.primaryHex, -0.24),
-        stroke: 'rgba(15,20,30,0.32)',
-      });
-      // Secondary club-color trim cornice crowning the roofline
-      drawBox(-4.78, 4.78, -6.78, -0.22, mainH + crownH, mainH + crownH + 0.22, {
-        top: shadeHex(model.clubTrimHex, 0.12),
-        front: model.clubTrimHex,
-        side: shadeHex(model.clubTrimHex, -0.18),
-        stroke: 'rgba(15,20,30,0.25)',
-      });
-
-      if (model.hasRooftopTerrace) {
-        drawBox(-2.6, 2.6, -5.4, -2.0, mainH + crownH + 0.22, mainH + crownH + 1.28, {
-          top: shadeHex(model.primaryHex, 0.82),
-          front: model.primaryHex,
-          side: shadeHex(model.primaryHex, -0.22),
-          stroke: 'rgba(24,32,48,0.28)',
-        });
-      }
-
-      drawFrontCurtainWall(
-        -4.6,
-        4.6,
-        -0.4,
-        floorH + 0.03,
-        Math.max(1, model.stories - 1),
-        6,
-        model.primaryHex
-      );
-      drawSideCurtainWall(4.6, -6.6, -0.4, 0.03, model.stories, 4);
-
-      // Ground-floor double-height warm illuminated reception lobby
-      fillPoly(
-        ctx,
-        [
-          project(-2.5, -0.37, 0.06),
-          project(2.5, -0.37, 0.06),
-          project(2.5, -0.37, floorH + 0.05),
-          project(-2.5, -0.37, floorH + 0.05),
-        ],
-        'rgba(255, 224, 158, 0.88)',
-        model.primaryHex,
-        1.3
-      );
-
-      for (const dx of [-1.2, 0, 1.2]) {
-        const b = project(dx, -0.35, 0.06);
-        const t = project(dx, -0.35, floorH + 0.05);
-        ctx.strokeStyle = 'rgba(30, 40, 58, 0.65)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(b.x, b.y);
-        ctx.lineTo(t.x, t.y);
-        ctx.stroke();
-      }
-
-      fillPoly(
-        ctx,
-        [
-          project(-2.6, -0.35, 0.05),
-          project(2.6, -0.35, 0.05),
-          project(3.1, 1.45, 0.05),
-          project(-3.1, 1.45, 0.05),
-        ],
-        'rgba(255, 214, 138, 0.22)'
-      );
-
-      // Two-tone Club-Colored Cantilevered Entrance Canopy
-      drawBox(-2.95, 2.95, -0.4, 1.38, floorH + 0.02, floorH + 0.24, {
-        top: shadeHex(model.primaryHex, 0.1),
-        front: model.primaryHex,
-        side: shadeHex(model.primaryHex, -0.22),
-        stroke: 'rgba(20,24,36,0.28)',
-      });
-      drawBox(-2.98, 2.98, -0.4, 1.4, floorH + 0.24, floorH + 0.33, {
-        top: model.clubTrimHex,
-        front: model.clubTrimHex,
-        side: shadeHex(model.clubTrimHex, -0.16),
-      });
-      for (const px of [-2.55, 2.55]) {
-        drawBox(px - 0.11, px + 0.11, 1.05, 1.25, 0.04, floorH + 0.02, {
-          top: model.primaryHex,
-          front: shadeHex(model.primaryHex, -0.18),
-          side: shadeHex(model.primaryHex, -0.32),
-        });
-      }
-
-      if (model.hasStockTickerFascia) {
-        const tickerZBot = floorH + 0.36;
-        const tickerZTop = floorH + 0.7;
-        const tickerZMid = (tickerZBot + tickerZTop) * 0.5;
-        fillPoly(
-          ctx,
-          [
-            project(-4.45, -0.36, tickerZBot),
-            project(4.45, -0.36, tickerZBot),
-            project(4.45, -0.36, tickerZTop),
-            project(-4.45, -0.36, tickerZTop),
-          ],
-          '#111726',
-          'rgba(52, 211, 153, 0.55)',
-          0.9
-        );
-        const tickerMid = project(0, -0.34, tickerZMid);
-        const tickerLeft = project(-4.1, -0.34, tickerZMid);
-        const tickerRight = project(4.1, -0.34, tickerZMid);
-        const tickerAngle = Math.atan2(tickerRight.y - tickerLeft.y, tickerRight.x - tickerLeft.x);
-        const maxTickerWidth = Math.hypot(tickerRight.x - tickerLeft.x, tickerRight.y - tickerLeft.y) * 0.9;
-        const tickerLabel = `${corpInfo.legalForm} LISTED · ${currencySymbol}${model.effectiveStockPrice.toFixed(2)}`;
-
-        ctx.save();
-        ctx.translate(tickerMid.x, tickerMid.y);
-        ctx.rotate(tickerAngle);
-        let tickerFontPx = Math.max(7, Math.min(10, Math.round(scaleBase * 0.25)));
-        ctx.font = `700 ${tickerFontPx}px ui-monospace, SFMono-Regular, monospace`;
-        const measuredW = ctx.measureText(tickerLabel).width;
-        if (measuredW > maxTickerWidth && measuredW > 0) {
-          tickerFontPx = Math.max(6, Math.floor(tickerFontPx * (maxTickerWidth / measuredW)));
-          ctx.font = `700 ${tickerFontPx}px ui-monospace, SFMono-Regular, monospace`;
-        }
-        ctx.fillStyle = '#34D399';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tickerLabel, 0, 0);
-        ctx.restore();
-      }
-
-      // Facade Signage: Club Crest + "{SHORTNAME} HQ"
-      const signCenter = project(0, -0.24, mainH + crownH * 0.5);
-      const signLeft = project(-3.4, -0.24, mainH + crownH * 0.5);
-      const signRight = project(3.4, -0.24, mainH + crownH * 0.5);
-      const signAngle = Math.atan2(signRight.y - signLeft.y, signRight.x - signLeft.x);
-
-      ctx.save();
-      ctx.translate(signCenter.x, signCenter.y);
-      ctx.rotate(signAngle);
-      const fontPx = Math.max(9, Math.min(15, Math.round(scaleBase * 0.48)));
-      ctx.font = `800 ${fontPx}px "Plus Jakarta Sans", system-ui, sans-serif`;
-      const labelText = `${shortLabel.slice(0, 12)} HQ`;
-      const textW = ctx.measureText(labelText).width;
-      const crestSize = Math.max(12, Math.round(fontPx * 1.25));
-      const totalW = crestSize + 6 + textW;
-
-      if (logoImgRef.current) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(-totalW / 2 + crestSize / 2, 0, crestSize * 0.56, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.drawImage(
-          logoImgRef.current,
-          -totalW / 2,
-          -crestSize / 2,
-          crestSize,
-          crestSize
-        );
-      } else {
-        ctx.fillStyle = model.clubTrimHex;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(-totalW / 2 + crestSize / 2, 0, crestSize * 0.46, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-      ctx.shadowBlur = 4;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(labelText, -totalW / 2 + crestSize + 6, 0.5);
-      ctx.restore();
-
-      if (model.wingCount >= 3) {
-        drawBox(4.6, 9.8, -6.8, -1.6, 0.03, wingH, {
-          top: shadeHex(model.primaryHex, 0.78),
-          front: shadeHex(model.primaryHex, 0.84),
-          side: shadeHex(model.primaryHex, 0.66),
-          stroke: rgba(model.primaryHex, 0.35),
-        });
-        drawBox(4.6, 9.85, -6.85, -1.55, wingH - 0.16, wingH + 0.08, {
-          top: model.clubTrimHex,
-          front: model.clubTrimHex,
-          side: shadeHex(model.clubTrimHex, -0.15),
-          stroke: 'rgba(20,26,38,0.22)',
-        });
-        drawBox(4.6, 9.88, -6.88, -1.52, wingH + 0.08, wingH + 0.30, {
-          top: shadeHex(model.primaryHex, 0.12),
-          front: model.primaryHex,
-          side: shadeHex(model.primaryHex, -0.22),
-          stroke: 'rgba(20,26,38,0.24)',
-        });
-        drawFrontCurtainWall(
-          4.6,
-          9.8,
-          -1.6,
-          0.03,
-          wingStories,
-          4,
-          rgba(model.primaryHex, 0.78)
-        );
-        drawSideCurtainWall(9.8, -6.8, -1.6, 0.03, wingStories, 3);
-      }
-
-      drawTree(-9.6, 2.8, 1.0);
-      drawTree(9.6, 2.8, 1.0);
-      if (model.treeCount >= 8) {
-        drawTree(-7.4, 4.6, 0.9);
-        drawTree(7.4, 4.6, 0.9);
-      }
-
-      // 4. Club-Branded Sponsor Plaza Totem Monoliths
-      for (let i = 0; i < model.sponsorTotemCount; i++) {
-        const tx = 3.4 + (i % 2) * 2.1;
-        const ty = 1.6 + Math.floor(i / 2) * 2.2;
-        drawBox(tx - 0.28, tx + 0.28, ty - 0.12, ty + 0.12, 0.04, 1.45, {
-          top: model.clubTrimHex,
-          front: shadeHex(model.primaryHex, -0.25),
-          side: shadeHex(model.primaryHex, -0.4),
-          stroke: 'rgba(255,255,255,0.24)',
-        });
-        fillPoly(
-          ctx,
-          [
-            project(tx - 0.2, ty + 0.13, 0.32),
-            project(tx + 0.2, ty + 0.13, 0.32),
-            project(tx + 0.2, ty + 0.13, 1.3),
-            project(tx - 0.2, ty + 0.13, 1.3),
-          ],
-          i % 2 === 0 ? model.primaryHex : model.clubTrimHex
-        );
-      }
-
-      // 5. Waving Club Flags on Forecourt Flagpoles (Two-Tone Club Colors)
-      for (let f = 0; f < model.flagpoleCount; f++) {
-        const fx = -5.4 + f * 1.15;
-        const fy = 5.45;
-        const poleBase = project(fx, fy, 0.04);
-        const poleTop = project(fx, fy, 3.15);
-
-        ctx.strokeStyle = '#DCE2EC';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(poleBase.x, poleBase.y);
-        ctx.lineTo(poleTop.x, poleTop.y);
-        ctx.stroke();
-
-        const wave = Math.sin(elapsed * 3.1 + f * 0.9) * 3.2;
-        const flagColor = f % 2 === 0 ? model.primaryHex : model.clubTrimHex;
-        const flagW = Math.max(9, scaleBase * 0.56);
-        const flagH = Math.max(6, scaleBase * 0.34);
-
-        ctx.fillStyle = flagColor;
-        ctx.beginPath();
-        ctx.moveTo(poleTop.x, poleTop.y + 1);
-        ctx.quadraticCurveTo(
-          poleTop.x + flagW * 0.5,
-          poleTop.y - 2 + wave * 0.5,
-          poleTop.x + flagW,
-          poleTop.y + 1.5 + wave
-        );
-        ctx.lineTo(poleTop.x + flagW, poleTop.y + flagH + wave);
-        ctx.quadraticCurveTo(
-          poleTop.x + flagW * 0.5,
-          poleTop.y + flagH - 2 + wave * 0.5,
-          poleTop.x,
-          poleTop.y + flagH
-        );
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      // 6. Subtle Animated Visitors & Staff on Plaza (wearing club colors)
-      for (let p = 0; p < model.pedestrianCount; p++) {
-        const speed = 0.22 + (p % 3) * 0.07;
-        const cycle = ((elapsed * speed + p * 0.19) % 1 + 1) % 1;
-        const laneX = ((p * 2.3) % 8.4) - 4.2;
-        const py = p % 2 === 0 ? 0.3 + cycle * 5.2 : 5.5 - cycle * 5.0;
-        const foot = project(laneX, py, 0.05);
-        const head = project(laneX, py, 0.58);
-
-        ctx.fillStyle = 'rgba(15, 20, 30, 0.24)';
-        ctx.beginPath();
-        ctx.ellipse(foot.x + 1, foot.y + 1, 3.2, 1.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = p % 2 === 0 ? model.primaryHex : '#1E293B';
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(foot.x, foot.y);
-        ctx.lineTo(head.x, head.y + 2);
-        ctx.stroke();
-
-        ctx.fillStyle = '#F1D2B6';
-        ctx.beginPath();
-        ctx.arc(head.x, head.y, 2.1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 7. Official Club Team Coach Bus (Full Club Primary + Secondary Livery) & Executive Cars
-      if (model.hasTeamBus) {
-        const bx0 = -6.0;
-        const bx1 = -0.5;
-        const by0 = 6.6;
-        const by1 = 7.82;
-        const shadowCenter = project((bx0 + bx1) / 2, (by0 + by1) / 2, 0.03);
-        ctx.fillStyle = 'rgba(10, 14, 22, 0.38)';
-        ctx.beginPath();
-        ctx.ellipse(shadowCenter.x, shadowCenter.y + 3, scaleBase * 2.55, scaleBase * 0.58, -0.22, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Main Coach Body in Club Primary Color with Secondary Club Roof Cap
-        drawBox(bx0, bx1, by0, by1, 0.16, 1.36, {
-          top: shadeHex(model.busStripeHex, 0.05),
-          front: model.busBodyHex,
-          side: shadeHex(model.busBodyHex, -0.22),
-          stroke: 'rgba(15,20,32,0.42)',
-        });
-
-        // Rooftop AC Pods in Club Primary
-        for (const acX of [bx0 + 1.3, bx0 + 3.1]) {
-          drawBox(acX, acX + 0.9, by0 + 0.24, by1 - 0.24, 1.36, 1.48, {
-            top: shadeHex(model.busBodyHex, 0.14),
-            front: model.busBodyHex,
-            side: shadeHex(model.busBodyHex, -0.18),
-          });
-        }
-
-        // Bold Dynamic Club Secondary Livery Stripe across Coach Side
-        fillPoly(
-          ctx,
-          [
-            project(bx0 + 0.08, by1 + 0.015, 0.34),
-            project(bx1 - 0.08, by1 + 0.015, 0.44),
-            project(bx1 - 0.08, by1 + 0.015, 0.66),
-            project(bx0 + 0.08, by1 + 0.015, 0.52),
-          ],
-          model.busStripeHex
-        );
-
-        // Tinted Panoramic Passenger Window Ribbon
-        fillPoly(
-          ctx,
-          [
-            project(bx0 + 0.24, by1 + 0.02, 0.72),
-            project(bx1 - 0.18, by1 + 0.02, 0.72),
-            project(bx1 - 0.18, by1 + 0.02, 1.18),
-            project(bx0 + 0.24, by1 + 0.02, 1.18),
-          ],
-          '#111827',
-          rgba(model.busStripeHex, 0.65),
-          0.9
-        );
-
-        // Front Windshield & Warm Headlights on Right/Front Nose (bx1)
-        if (cam !== 'facade') {
-          fillPoly(
-            ctx,
-            [
-              project(bx1 + 0.02, by0 + 0.12, 0.68),
-              project(bx1 + 0.02, by1 - 0.12, 0.68),
-              project(bx1 + 0.02, by1 - 0.12, 1.2),
-              project(bx1 + 0.02, by0 + 0.12, 1.2),
-            ],
-            '#1E293B'
-          );
-          for (const hy of [by0 + 0.22, by1 - 0.22]) {
-            const hl = project(bx1 + 0.03, hy, 0.32);
-            ctx.fillStyle = '#FEF08A';
-            ctx.beginPath();
-            ctx.arc(hl.x, hl.y, Math.max(1.6, scaleBase * 0.1), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // Club Short Label / Wordmark on Team Bus Side
-        const busLabelLeft = project(bx0 + 0.6, by1 + 0.03, 0.46);
-        const busLabelRight = project(bx1 - 0.6, by1 + 0.03, 0.54);
-        const busMidX = (busLabelLeft.x + busLabelRight.x) * 0.5;
-        const busMidY = (busLabelLeft.y + busLabelRight.y) * 0.5;
-        const busAng = Math.atan2(busLabelRight.y - busLabelLeft.y, busLabelRight.x - busLabelLeft.x);
-        ctx.save();
-        ctx.translate(busMidX, busMidY);
-        ctx.rotate(busAng);
-        const busFontPx = Math.max(7, Math.min(10, Math.round(scaleBase * 0.31)));
-        ctx.font = `800 ${busFontPx}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle =
-          model.busStripeHex.toUpperCase() === '#FFFFFF' || model.busStripeHex.toUpperCase() === '#F8FAFC'
-            ? model.busBodyHex
-            : '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(shortLabel.slice(0, 14).toUpperCase(), 0, 0);
-        ctx.restore();
-
-        // Coach Alloy Wheels & Tires
-        for (const wx of [bx0 + 1.05, bx1 - 1.05]) {
-          const wPt = project(wx, by1 + 0.035, 0.2);
-          ctx.fillStyle = '#0F172A';
-          ctx.beginPath();
-          ctx.arc(wPt.x, wPt.y, Math.max(3.0, scaleBase * 0.2), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#CBD5E1';
-          ctx.beginPath();
-          ctx.arc(wPt.x, wPt.y, Math.max(1.4, scaleBase * 0.09), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      const carPositions = [3.2, 6.8];
-      for (let c = 0; c < Math.min(carPositions.length, model.vehicleCount); c++) {
-        const cx0 = carPositions[c];
-        const cx1 = cx0 + 2.1;
-        const cy0 = 8.45;
-        const cy1 = 9.35;
-        const bodyHex = c === 0 ? '#1E2536' : '#CBD5E1';
-        drawBox(cx0, cx1, cy0, cy1, 0.1, 0.48, {
-          top: shadeHex(bodyHex, 0.12),
-          front: bodyHex,
-          side: shadeHex(bodyHex, -0.18),
-        });
-        drawBox(cx0 + 0.45, cx1 - 0.4, cy0 + 0.08, cy1 - 0.08, 0.48, 0.78, {
-          top: shadeHex(bodyHex, 0.18),
-          front: '#334155',
-          side: '#1E293B',
-        });
-      }
-
-      ctx.restore();
-      scheduleNext();
-    };
-
-    const triggerRedraw = () => {
-      if (unmounted) return;
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(renderFrame);
-    };
-
-    redrawRef.current = triggerRedraw;
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(triggerRedraw) : null;
-    ro?.observe(canvas);
-    window.addEventListener('resize', triggerRedraw);
-
-    rafId = requestAnimationFrame(renderFrame);
+      controls.update();
+      renderer.render(scene, orthoCam);
+    });
 
     return () => {
-      unmounted = true;
-      redrawRef.current = null;
-      window.removeEventListener('resize', triggerRedraw);
-      cancelAnimationFrame(rafId);
-      if (timerId) clearTimeout(timerId);
+      stopLoop();
+      rebuildSceneRef.current = null;
+      controls.removeEventListener('start', onControlStart);
+      controls.dispose();
       ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+      disposeThreeHierarchy(rootGroup, sharedMats);
+      gradientMap.dispose();
+      inkMat.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
     };
   }, []);
 
@@ -1139,18 +970,17 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
   return (
     <section
       aria-label="3D Club Office Exterior"
-      className="relative w-full rounded-[26px] overflow-hidden bg-[#182032] shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-black/[0.06] select-none"
+      className="relative w-full rounded-[24px] overflow-hidden bg-[#131B2E] shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-black/[0.06] select-none"
     >
-      {/* Responsive Live 3D Exterior Canvas */}
-      <div className="relative w-full h-[336px] sm:h-[365px] lg:h-[338px] xl:h-[346px]">
-        <canvas
-          ref={canvasRef}
-          data-testid="club-office-canvas"
-          className="block w-full h-full"
-        />
-      </div>
+      {/* Responsive Live 3D Exterior Diorama */}
+      <div
+        ref={mountRef}
+        data-testid="club-office-canvas"
+        data-camera={camera}
+        className="relative w-full h-[336px] sm:h-[365px] lg:h-[338px] xl:h-[346px] cursor-grab active:cursor-grabbing"
+      />
 
-      {/* Top Floating Overlay Bar (Zero backdrop-blur over live canvas) */}
+      {/* Top Floating Overlay Bar (Zero backdrop-blur over live WebGL canvas) */}
       <div className="absolute inset-x-0 top-0 z-20 p-2.5 sm:p-3.5 flex items-start justify-between gap-2.5 pointer-events-none">
         {/* Top-Left Club Headquarters Identity Card */}
         <div className="pointer-events-auto bg-white/95 rounded-[18px] sm:rounded-[22px] px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-[0_10px_28px_rgba(15,23,42,0.14)] border border-black/[0.05] min-w-0 flex-1 max-w-[54%] sm:max-w-[300px]">
@@ -1225,82 +1055,53 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
       </div>
 
       {/* Bottom Floating Camera Switcher & Commercial Summary */}
-      <div className="absolute inset-x-0 bottom-0 z-20 p-2.5 sm:p-3.5 flex items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-0 z-20 p-2.5 sm:p-3.5 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
         <div
           role="group"
           aria-label="Office Exterior Camera Angle"
-          className="pointer-events-auto bg-white/95 rounded-[18px] sm:rounded-[20px] p-1 sm:p-1.5 sm:pl-3 shadow-[0_10px_26px_rgba(15,23,42,0.14)] border border-black/[0.05] flex items-center gap-1 sm:gap-2 shrink-0"
+          className="pointer-events-auto bg-white/95 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
         >
-          <span className="hidden sm:inline text-[11px] font-semibold text-[#14161D] pr-0.5">
+          <span className="hidden sm:inline text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
             Camera
           </span>
-
-          <button
-            type="button"
-            onClick={() => setCamera('isometric')}
-            aria-label="Isometric office view"
-            aria-pressed={camera === 'isometric'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'isometric'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <polygon points="20,4 33,10 33,19 20,23 7,19 7,10" fill="#EAE6DC" stroke="#FFFFFF" strokeWidth="1.1" />
-              <line x1="20" y1="12" x2="20" y2="23" stroke="#1E2538" strokeWidth="1.1" />
-              <line x1="7" y1="10" x2="20" y2="12" stroke="#1E2538" strokeWidth="1" />
-              <line x1="33" y1="10" x2="20" y2="12" stroke="#1E2538" strokeWidth="1" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCamera('facade')}
-            aria-label="Front facade view"
-            aria-pressed={camera === 'facade'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'facade'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <rect x="8" y="6" width="24" height="15" rx="1.5" fill="#EAE6DC" stroke="#FFFFFF" strokeWidth="1.1" />
-              <rect x="16" y="14" width="8" height="7" fill="#D98A46" />
-              <line x1="5" y1="21" x2="35" y2="21" stroke="#FFFFFF" strokeWidth="1.2" />
-            </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCamera('aerial')}
-            aria-label="Aerial campus view"
-            aria-pressed={camera === 'aerial'}
-            className={`w-10 h-8 sm:w-12 sm:h-8 rounded-[10px] sm:rounded-[11px] bg-[#1E2538] flex items-center justify-center transition cursor-pointer touch-manipulation ${
-              camera === 'aerial'
-                ? 'ring-2 ring-[#18191F] shadow-sm'
-                : 'opacity-75 hover:opacity-100'
-            }`}
-          >
-            <svg viewBox="0 0 40 26" className="w-8 h-5 sm:w-9 sm:h-6">
-              <polygon points="20,3 36,13 20,23 4,13" fill="#5E8B61" stroke="#FFFFFF" strokeWidth="1.1" />
-              <polygon points="20,7 29,12.5 20,18 11,12.5" fill="#EAE6DC" />
-            </svg>
-          </button>
+          {(
+            [
+              { id: 'isometric', label: 'Iso', aria: 'Isometric office view' },
+              { id: 'facade', label: 'Front', aria: 'Front facade view' },
+              { id: 'aerial', label: 'Aerial', aria: 'Aerial campus view' },
+            ] as const
+          ).map((cam) => {
+            const isActive = camera === cam.id;
+            return (
+              <button
+                key={cam.id}
+                type="button"
+                onClick={() => setCamera(cam.id)}
+                aria-label={cam.aria}
+                aria-pressed={isActive}
+                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                  isActive
+                    ? 'bg-[#18191F] text-white shadow-xs'
+                    : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                }`}
+              >
+                {cam.label}
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
           onClick={onOpenSponsors}
           aria-label="Open Commercial Partnerships"
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-[16px] sm:rounded-[18px] px-3 sm:px-4 py-1.5 sm:py-2 shadow-[0_10px_26px_rgba(15,23,42,0.14)] border border-black/[0.05] flex items-center gap-3 sm:gap-4 min-w-0 text-left transition cursor-pointer touch-manipulation"
+          className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3.5 sm:px-4 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
         >
           <div className="flex flex-col min-w-0">
-            <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
               Est. Revenue
             </span>
-            <span className="text-[11px] sm:text-[13px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap">
+            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
               {formatMoney(estRevenue, country)}
             </span>
           </div>
@@ -1308,10 +1109,10 @@ export const ClubOfficeExteriorCard: React.FC<ClubOfficeExteriorCardProps> = ({
           <div className="h-5 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
 
           <div className="flex flex-col shrink-0">
-            <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
               Supporters
             </span>
-            <span className="text-[11px] sm:text-[13px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap">
+            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
               {formatNum(fanBase)}
             </span>
           </div>

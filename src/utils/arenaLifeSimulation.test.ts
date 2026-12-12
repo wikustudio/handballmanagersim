@@ -1,0 +1,333 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildArenaLifeLayout,
+  evaluateArenaLifeAgent,
+  resolveArenaSponsorSignage,
+  resolveConcessionScaleProfile,
+  resolveOrbitInteractiveState,
+  resolveStableOrthoFrustumHeight,
+  shouldApplyCameraTargetUpdate,
+} from './arenaLifeSimulation';
+import { ArenaBowlGeometryStyle } from './arenaArchitecture';
+
+describe('arenaLifeSimulation', () => {
+  it('locks orbit interaction whenever isSimulatingLive is true', () => {
+    assert.equal(resolveOrbitInteractiveState(true, false), true);
+    assert.equal(resolveOrbitInteractiveState(true, undefined), true);
+    assert.equal(resolveOrbitInteractiveState(true, true), false);
+    assert.equal(resolveOrbitInteractiveState(false, false), false);
+    assert.equal(resolveOrbitInteractiveState(false, true), false);
+  });
+
+  it('prevents Home/Away azimuth flips from bouncing or overriding user ISO camera during live simulation', () => {
+    // Mid-simulation Home -> Away azimuth flip must NOT move the camera
+    assert.equal(
+      shouldApplyCameraTargetUpdate({
+        cameraModeChanged: false,
+        azimuthOffsetChanged: true,
+        isSimulatingLive: true,
+        hasUserCustomOrbit: false,
+      }),
+      false
+    );
+    // Simulation-end settle frame must NOT snap/bounce the camera either
+    assert.equal(
+      shouldApplyCameraTargetUpdate({
+        cameraModeChanged: false,
+        azimuthOffsetChanged: true,
+        isSimulatingLive: false,
+        wasSimulatingLive: true,
+        hasUserCustomOrbit: false,
+      }),
+      false
+    );
+    // User's manually orbited ISO angle must NOT be overwritten when idle
+    assert.equal(
+      shouldApplyCameraTargetUpdate({
+        cameraModeChanged: false,
+        azimuthOffsetChanged: true,
+        isSimulatingLive: false,
+        hasUserCustomOrbit: true,
+      }),
+      false
+    );
+    // Explicit user camera preset click ALWAYS applies (even during simulation)
+    assert.equal(
+      shouldApplyCameraTargetUpdate({
+        cameraModeChanged: true,
+        azimuthOffsetChanged: false,
+        isSimulatingLive: true,
+        hasUserCustomOrbit: true,
+      }),
+      true
+    );
+    // Idle initial/non-custom azimuth change applies cleanly
+    assert.equal(
+      shouldApplyCameraTargetUpdate({
+        cameraModeChanged: false,
+        azimuthOffsetChanged: true,
+        isSimulatingLive: false,
+        hasUserCustomOrbit: false,
+      }),
+      true
+    );
+  });
+
+  it('locks orthographic frustum height across varying opponent arena capacities during simulation', () => {
+    assert.equal(
+      resolveStableOrthoFrustumHeight({
+        computedFrustumH: 61.6,
+        lockedFrustumH: 56,
+        isSimulatingLive: true,
+        cameraModeChanged: false,
+      }),
+      56
+    );
+    // Explicit camera preset switch (e.g., Iso -> Top) updates frustum cleanly
+    assert.equal(
+      resolveStableOrthoFrustumHeight({
+        computedFrustumH: 66,
+        lockedFrustumH: 56,
+        isSimulatingLive: true,
+        cameraModeChanged: true,
+      }),
+      66
+    );
+    // When idle (not simulating), frustum tracks capacity normally
+    assert.equal(
+      resolveStableOrthoFrustumHeight({
+        computedFrustumH: 61.6,
+        lockedFrustumH: null,
+        isSimulatingLive: false,
+        cameraModeChanged: false,
+      }),
+      61.6
+    );
+  });
+
+  it('builds staircases, concessions, concourse sponsor banners, and lively moving fans across all 6 arena archetypes', () => {
+    const archetypes: ArenaBowlGeometryStyle[] = [
+      'multi_purpose_bowl',
+      'civic_coliseum',
+      'halo_dome',
+      'collegiate_pavilion',
+      'historic_fieldhouse',
+      'euro_cauldron',
+    ];
+
+    for (const bowlGeometry of archetypes) {
+      const layout = buildArenaLifeLayout({
+        bowlGeometry,
+        capacity: 12000,
+        lowerRows: 7,
+        endLowerRows: 5,
+        rowStepH: 0.64,
+        rowStepD: 1.05,
+        occupancyRatio: 0.85,
+        seed: 1234,
+      });
+
+      assert.ok(layout.stairFlights.length >= 6, `${bowlGeometry} should have stair flights`);
+      assert.ok(layout.concessionBooths.length >= 4, `${bowlGeometry} should have concession kiosks`);
+      assert.ok(layout.concourseBanners.length >= 4, `${bowlGeometry} should have concourse sponsor banners`);
+      assert.ok(layout.agents.length >= 25, `${bowlGeometry} should spawn lively moving fans`);
+
+      const roles = new Set(layout.agents.map((a) => a.role));
+      assert.ok(roles.has('stair_walker'), `${bowlGeometry} should include stair walkers`);
+      assert.ok(roles.has('concession_patron'), `${bowlGeometry} should include concession patrons`);
+      assert.ok(roles.has('concourse_stroller'), `${bowlGeometry} should include concourse strollers`);
+    }
+  });
+
+  it('spawns zero moving fans when arena is empty while keeping architectural stairs and concession booths intact', () => {
+    const emptyLayout = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 8500,
+      lowerRows: 6,
+      endLowerRows: 5,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      occupancyRatio: 0,
+      seed: 42,
+    });
+
+    assert.equal(emptyLayout.agents.length, 0);
+    assert.ok(emptyLayout.stairFlights.length > 0);
+    assert.ok(emptyLayout.concessionBooths.length > 0);
+    assert.ok(emptyLayout.concourseBanners.length > 0);
+  });
+
+  it('animates stair walkers up and down stairs smoothly with finite coordinates', () => {
+    const layout = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 7200,
+      lowerRows: 7,
+      endLowerRows: 5,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      occupancyRatio: 0.9,
+      seed: 99,
+    });
+
+    const walker = layout.agents.find((a) => a.role === 'stair_walker');
+    assert.ok(walker, 'Expected a stair_walker agent');
+
+    const p0 = evaluateArenaLifeAgent(walker, 0);
+    const pMid = evaluateArenaLifeAgent(walker, 4.5);
+    const pLater = evaluateArenaLifeAgent(walker, 11.2);
+
+    for (const pose of [p0, pMid, pLater]) {
+      assert.ok(Number.isFinite(pose.x));
+      assert.ok(Number.isFinite(pose.y));
+      assert.ok(Number.isFinite(pose.z));
+      assert.ok(Number.isFinite(pose.rotY));
+    }
+
+    const movedDist = Math.hypot(pMid.x - p0.x, pMid.y - p0.y, pMid.z - p0.z);
+    assert.ok(movedDist > 0.25, 'Stair walker should visibly climb/descend over time');
+  });
+
+  it('resolves all active sponsors and kit maker branding cleanly for arena and training gym', () => {
+    const panels = resolveArenaSponsorSignage({
+      sponsors: [
+        { slot: 1, name: 'Nordic Energy', tierTag: 'Megadeal' },
+        { slot: 0, name: 'Hanse Bank', tierTag: 'Partner' },
+        { slot: 3, name: 'Allianz', tierTag: 'Naming Rights' },
+      ],
+      kitMakerLabel: 'Hummel',
+      hostClubName: 'SC Magdeburg',
+      isHomeGame: true,
+    });
+
+    const labels = panels.map((p) => p.label);
+    assert.ok(labels.includes('NORDIC ENERGY'));
+    assert.ok(labels.includes('HANSE BANK'));
+    assert.ok(labels.includes('ALLIANZ'));
+    assert.ok(labels.includes('HUMMEL'));
+  });
+
+  it('still provides crisp club and kit-maker signage before any sponsor deal is signed', () => {
+    const panels = resolveArenaSponsorSignage({
+      sponsors: [],
+      kitMakerLabel: 'Kempa',
+      hostClubName: 'THW Kiel',
+      isHomeGame: true,
+    });
+
+    assert.ok(panels.length >= 3);
+    assert.ok(panels.some((p) => p.label === 'KEMPA'));
+    assert.ok(panels.some((p) => p.label === 'THW KIEL'));
+  });
+
+  it('places concessions strictly outside under the stands and scales pavilion count and size by arena capacity and tier', () => {
+    const small = resolveConcessionScaleProfile(1800, 'sportshalle');
+    const municipal = resolveConcessionScaleProfile(4800, 'municipal_bowl');
+    const bundesliga = resolveConcessionScaleProfile(9200, 'bundesliga_cauldron');
+    const palace = resolveConcessionScaleProfile(13500, 'champions_palace');
+    const dome = resolveConcessionScaleProfile(19500, 'pinnacle_dome');
+
+    assert.equal(small.count, 1);
+    assert.equal(municipal.count, 2);
+    assert.equal(bundesliga.count, 3);
+    assert.equal(palace.count, 4);
+    assert.equal(dome.count, 6);
+    assert.ok(small.width < municipal.width && municipal.width < bundesliga.width && bundesliga.width < dome.width);
+
+    // Elliptical oval bowl: booths must sit strictly outside crownRx / crownRz at ground concourse level
+    const ovalLayout = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 13000,
+      scaleTierId: 'champions_palace',
+      lowerRows: 7,
+      endLowerRows: 6,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      concRx: 38.6,
+      concRz: 28.6,
+      crownRx: 44.5,
+      crownRz: 34.5,
+      occupancyRatio: 0.8,
+      seed: 101,
+    });
+    assert.equal(ovalLayout.concessionBooths.length, 4);
+    for (const booth of ovalLayout.concessionBooths) {
+      assert.equal(booth.placement, 'exterior_concourse');
+      assert.ok(booth.y <= 0.1, `Exterior concourse booth must sit at ground level (y=${booth.y})`);
+      const normalizedEllipseDist = Math.hypot(booth.x / 44.5, booth.z / 34.5);
+      assert.ok(normalizedEllipseDist > 1.04, `Oval booth must sit strictly outside outer crown (dist=${normalizedEllipseDist})`);
+    }
+
+    // Orthogonal small hall vs big arena: booths sit strictly outside outer stand walls
+    const smallOrtho = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 1800,
+      scaleTierId: 'sportshalle',
+      lowerRows: 4,
+      endLowerRows: 3,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      southCrownDist: 19.5,
+      eastCrownDist: 28.2,
+      westCrownDist: 28.2,
+      northCrownDist: 21.0,
+      occupancyRatio: 0.8,
+      seed: 202,
+    });
+    assert.equal(smallOrtho.concessionBooths.length, 1);
+    assert.ok(smallOrtho.concessionBooths[0].z > 21.0, 'Small ortho booth must sit outside south stand wall');
+
+    const megaOrtho = buildArenaLifeLayout({
+      bowlGeometry: 'collegiate_pavilion',
+      capacity: 18500,
+      scaleTierId: 'pinnacle_dome',
+      lowerRows: 8,
+      endLowerRows: 7,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      filledCorners: true,
+      southCrownDist: 23.0,
+      northCrownDist: 26.5,
+      westCrownDist: 33.0,
+      eastCrownDist: 33.0,
+      occupancyRatio: 0.8,
+      seed: 303,
+    });
+    assert.equal(megaOrtho.concessionBooths.length, 6);
+    assert.ok(
+      megaOrtho.concessionBooths.every(
+        (b) =>
+          b.placement === 'exterior_concourse' &&
+          (Math.abs(b.x) > 34.5 || Math.abs(b.z) > 24.5)
+      ),
+      'All mega ortho concessions must sit strictly outside the arena walls'
+    );
+  });
+
+  it('builds symmetrical North/South and East/West staircases and concourse banners for orthogonal bowls', () => {
+    const layout = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 11200,
+      scaleTierId: 'bundesliga_cauldron',
+      lowerRows: 7,
+      endLowerRows: 7,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      occupancyRatio: 0.85,
+      seed: 777,
+    });
+
+    const northStair = layout.stairFlights.find((f) => f.id === 'ortho_north_stair_0');
+    const southStair = layout.stairFlights.find((f) => f.id === 'ortho_south_stair_0');
+    const eastStair = layout.stairFlights.find((f) => f.id === 'ortho_east_stair_0');
+    const westStair = layout.stairFlights.find((f) => f.id === 'ortho_west_stair_0');
+
+    assert.ok(northStair && southStair && eastStair && westStair);
+    assert.equal(northStair.treadCount, southStair.treadCount);
+    assert.equal(Math.abs(northStair.endZ), Math.abs(southStair.endZ));
+    assert.equal(northStair.endY, southStair.endY);
+    assert.equal(eastStair.treadCount, westStair.treadCount);
+    assert.equal(Math.abs(eastStair.endX), Math.abs(westStair.endX));
+    assert.equal(eastStair.endY, westStair.endY);
+  });
+});

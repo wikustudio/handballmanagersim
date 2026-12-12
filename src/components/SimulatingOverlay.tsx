@@ -10,6 +10,7 @@ import { useGameStore } from '../store/useGameStore';
 import { TvCupTieModal } from './TvCupTieModal';
 import { calculateProbabilisticSeason } from '../engine/engine';
 import { reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerator';
+import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import type { LiveSeasonProgress } from '../utils/courtsideStats';
 
 export interface SimulatingOverlayProps {
@@ -37,6 +38,8 @@ export interface SimulatedFixture {
     color2?: string;
     logo?: string;
     fallbackLogo?: string;
+    stadium?: number;
+    country?: string;
   };
   isHome: boolean;
   userGoals: number;
@@ -362,7 +365,22 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     const prevPending = state?.pendingSeasonState as any;
     const meta = prevPending?._meta;
 
-    // When 2nd half starts, keep 1st half locked and recalculate 2nd half if OVR/morale/tactic/pressure stance changed
+    const curMatchdayCall = state?.matchdayCall || 'balanced';
+    const isDerbyActive = Boolean(
+      state?.rivalClubName &&
+        (effectiveTierClubs || []).some(
+          (c) =>
+            c?.name &&
+            c.name.trim().toLowerCase() === state.rivalClubName!.trim().toLowerCase()
+        )
+    );
+    const callMod = applyMatchdayCallModifiers({
+      callId: curMatchdayCall,
+      isHome: true,
+      isDerby: isDerbyActive,
+    });
+
+    // When 2nd half starts, keep 1st half locked and recalculate 2nd half if OVR/morale/tactic/pressure stance/coaching call changed
     if (phase === 'second_half' && prevPending && meta?.firstHalfOutcomes) {
       const activePressureMod =
         state?.pressureSecondHalfMod?.year === state?.year ? state.pressureSecondHalfMod : null;
@@ -375,6 +393,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         playerOvr !== meta.initialOvr ||
         morale !== meta.initialMorale ||
         tactic !== meta.initialTactic ||
+        (meta.initialMatchdayCall !== undefined && curMatchdayCall !== meta.initialMatchdayCall) ||
         (meta.initialHeadCoach !== undefined && curHeadCoach !== meta.initialHeadCoach) ||
         (meta.initialDirector !== undefined && curDirector !== meta.initialDirector) ||
         (meta.initialFanStrategy !== undefined && curFanStrategy !== meta.initialFanStrategy) ||
@@ -382,7 +401,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         (meta.initialAcademyLevel !== undefined && curAcademyLevel !== meta.initialAcademyLevel) ||
         (meta.initialTacticalMastermind !== undefined && hasTacticalMastermind !== meta.initialTacticalMastermind) ||
         Boolean(activePressureMod);
-      const currentSecondHalfKey = `${playerOvr}_${morale}_${tactic}_${curHeadCoach}_${curDirector}_${curFanStrategy}_${curMedicalLevel}_${curAcademyLevel}_${hasTacticalMastermind}_${activePressureMod?.stanceLabel || 'none'}`;
+      const currentSecondHalfKey = `${playerOvr}_${morale}_${tactic}_${curMatchdayCall}_${curHeadCoach}_${curDirector}_${curFanStrategy}_${curMedicalLevel}_${curAcademyLevel}_${hasTacticalMastermind}_${activePressureMod?.stanceLabel || 'none'}`;
 
       if (!hasMidSeasonChanges || meta.secondHalfAppliedKey === currentSecondHalfKey) {
         return prevPending;
@@ -390,11 +409,11 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
 
       const secondHalfEffectiveOvr = Math.max(
         30,
-        Math.min(100, playerOvr + (activePressureMod?.ovrEffect || 0))
+        Math.min(100, playerOvr + (activePressureMod?.ovrEffect || 0) + Math.round(callMod.ovrDelta))
       );
       const secondHalfEffectiveMorale = Math.max(
         0,
-        Math.min(100, morale + moraleMod + (activePressureMod?.moraleDelta || 0))
+        Math.min(100, morale + moraleMod + (activePressureMod?.moraleDelta || 0) + callMod.moraleDelta)
       );
 
       const updatedStats = calculateProbabilisticSeason(
@@ -454,13 +473,15 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
 
       const initialRawGf = meta.initialRawGf ?? prevPending.gf;
       const initialRawGa = meta.initialRawGa ?? prevPending.ga;
+      const scaledSecondHalfGf = Math.round(updatedStats.gf * callMod.gfMultiplier);
+      const scaledSecondHalfGa = Math.round(updatedStats.ga * callMod.gaMultiplier);
       const rawGf = Math.round(
         initialRawGf * (halfMatchdays / totalMatchdays) +
-        updatedStats.gf * ((totalMatchdays - halfMatchdays) / totalMatchdays)
+        scaledSecondHalfGf * ((totalMatchdays - halfMatchdays) / totalMatchdays)
       );
       const rawGa = Math.round(
         initialRawGa * (halfMatchdays / totalMatchdays) +
-        updatedStats.ga * ((totalMatchdays - halfMatchdays) / totalMatchdays)
+        scaledSecondHalfGa * ((totalMatchdays - halfMatchdays) / totalMatchdays)
       );
 
       const initialPos = meta.initialPos ?? prevPending.pos;
@@ -529,6 +550,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           initialOvr: playerOvr,
           initialMorale: morale,
           initialTactic: tactic,
+          initialMatchdayCall: curMatchdayCall,
           initialHeadCoach: state?.headCoachArchetype || 'Standard',
           initialDirector: state?.directorArchetype || 'Standard',
           initialFanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
@@ -549,13 +571,21 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     }
 
     // Fresh calculation at the start of first_half (or full)
-    const baseStats = calculateProbabilisticSeason(
-      { ...state?.club, baseOvr: playerOvr } as any,
+    const firstHalfEffectiveOvr = Math.max(
+      30,
+      Math.min(100, playerOvr + Math.round(callMod.ovrDelta))
+    );
+    const firstHalfEffectiveMorale = Math.max(
+      0,
+      Math.min(100, morale + moraleMod + callMod.moraleDelta)
+    );
+    const baseStatsRaw = calculateProbabilisticSeason(
+      { ...state?.club, baseOvr: firstHalfEffectiveOvr } as any,
       tierBenchmarkOvr,
       tier,
       tactic,
       leagueSize,
-      (morale + moraleMod),
+      firstHalfEffectiveMorale,
       {
         isUserClub: true,
         consecutiveTitles: state?.consecutiveTitles || 0,
@@ -583,6 +613,11 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         })),
       }
     );
+    const baseStats = {
+      ...baseStatsRaw,
+      gf: Math.round(baseStatsRaw.gf * callMod.gfMultiplier),
+      ga: Math.round(baseStatsRaw.ga * callMod.gaMultiplier),
+    };
 
     const reconciledBase = state
       ? reconcileSeasonStatsWithLeagueTable(state, activeClubs, tier, baseStats, state.year)
@@ -608,6 +643,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         initialOvr: playerOvr,
         initialMorale: morale,
         initialTactic: tactic,
+        initialMatchdayCall: curMatchdayCall,
         initialHeadCoach: state?.headCoachArchetype || 'Standard',
         initialDirector: state?.directorArchetype || 'Standard',
         initialFanStrategy: (state?.club as any)?.fanStrategy || state?.fanStrategy || 'balanced',
@@ -630,6 +666,9 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     state?.pendingSeasonState,
     state?.year,
     state?.club?.id,
+    state?.matchdayCall,
+    state?.rivalClubName,
+    effectiveTierClubs,
     playerOvr,
     tierBenchmarkOvr,
     tier,
@@ -836,6 +875,8 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           opponentLogo: currentFixture.opponent.logo,
           opponentFallbackLogo: currentFixture.opponent.fallbackLogo,
           opponentOvr: currentFixture.opponent.baseOvr,
+          opponentStadium: currentFixture.opponent.stadium,
+          isHome: currentFixture.isHome,
           userGoals: currentFixture.userGoals,
           oppGoals: currentFixture.oppGoals,
         },
@@ -1457,9 +1498,9 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
             </div>
           </div>
 
-          {/* BOTTOM-RIGHT COMPACT MOMENTUM & OUTCOME STRIP (Leaves Bottom-Left Camera Switcher Interactive!) */}
-          <div className="flex items-end justify-end">
-            <div className="pointer-events-auto bg-white/95 rounded-[16px] sm:rounded-[18px] px-3 sm:px-3.5 py-1.5 sm:py-2 shadow-[0_10px_26px_rgba(15,23,42,0.15)] border border-black/[0.06] flex items-center gap-2.5 sm:gap-3 max-w-[58%] sm:max-w-full">
+          {/* BOTTOM-RIGHT COMPACT MOMENTUM & OUTCOME STRIP (Lifted cleanly above Bottom-Left Camera Switcher!) */}
+          <div className="flex items-end justify-end mb-12 sm:mb-14">
+            <div className="pointer-events-auto bg-white/95 rounded-[16px] sm:rounded-[18px] px-3 sm:px-3.5 py-1.5 sm:py-2 shadow-[0_10px_26px_rgba(15,23,42,0.15)] border border-black/[0.06] flex items-center gap-2.5 sm:gap-3 max-w-[68%] sm:max-w-full">
               <div className="flex flex-col min-w-[104px] sm:min-w-[140px]">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[#525866] mb-1">
                   <span>Momentum</span>

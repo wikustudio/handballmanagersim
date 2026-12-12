@@ -43,6 +43,7 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
   const [realDataActive, setRealDataActiveState] = useState<boolean>(isRealDataModActive());
   const [customClubs, setCustomClubsState] = useState<Club[] | null>(getCustomDb());
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [isV30Expanded, setIsV30Expanded] = useState<boolean>(false);
   const [isV24Expanded, setIsV24Expanded] = useState<boolean>(false);
   const [isV23Expanded, setIsV23Expanded] = useState<boolean>(false);
   const [isV22Expanded, setIsV22Expanded] = useState<boolean>(false);
@@ -252,7 +253,7 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
                 }`}
               >
                 <i className="fas fa-sparkles text-[10px]" />
-                <span>v3.0 Changelog</span>
+                <span>v3.1 Changelog</span>
               </button>
               <button
                 type="button"
@@ -290,16 +291,16 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
             {/* TAB 1: CHANGELOG & VERSION HISTORY */}
             {activeTab === 'changelog' && (
               <div className="space-y-4">
-                {/* ACTIVE RELEASE CARD: v3.0 Courtside Edition */}
+                {/* ACTIVE RELEASE CARD: v3.1 Courtside Edition */}
                 <div className="relative overflow-hidden rounded-2xl p-5 border border-emerald-500/20 bg-[#10121a]">
                   {/* Release Header */}
                   <div className="flex items-center justify-between gap-3 border-b border-white/[0.04] pb-3 mb-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-semibold text-xs tracking-tight shadow-sm">
-                        v 3.0
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-semibold text-xs tracking-tight shadow-sm whitespace-nowrap shrink-0">
+                        v 3.1
                       </span>
-                      <h3 className="text-base sm:text-lg font-semibold text-white uppercase tracking-tight">
-                        Courtside Edition · 3D Arenas, Gym &amp; Boardroom
+                      <h3 className="text-base sm:text-lg font-semibold text-white uppercase tracking-tight leading-snug">
+                        Courtside Edition · Tactics, 3D &amp; Dynasty
                       </h3>
                     </div>
                     <span className="text-[10px] font-semibold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5 shrink-0">
@@ -310,17 +311,17 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
 
                   {/* Eyebrow */}
                   <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300/90 mb-3">
-                    AUTHENTIC REAL-LIFE ATTENDANCE, MULTI-SCENE 3D ARENAS, HQ L1–L5 &amp; COURTSIDE UX
+                    MATCHDAY COACHING CALLS, 360° SYMMETRICAL 3D ARENAS, LATE-GAME RIVALS &amp; BUG AUDIT
                   </div>
 
                   {/* Bullet Highlights Grid */}
                   <div className="space-y-2.5 text-xs text-zinc-300">
                     <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
-                      <i className="fas fa-users text-emerald-400 mt-0.5 shrink-0" />
+                      <i className="fas fa-chess-knight text-emerald-400 mt-0.5 shrink-0" />
                       <div>
-                        <strong className="text-white block font-semibold">Real-Life Calibrated European Attendance Engine</strong>
+                        <strong className="text-white block font-semibold">Live Matchday Coaching Calls &amp; Historic European Derbies</strong>
                         <span className="text-zinc-400 text-[11px] leading-relaxed">
-                          Audited 2024/25 official turnstile numbers across all 13 handball nations—fixing false Day-1 sellouts so clubs open at realistic home gates while still surging with trophies and expansions.
+                          Pick Balanced, 7v6 Attack, 3-2-1 Press, or Rally Fans before either half, Supercups, Cup Ties, or Decision Day—now wired directly into live simulation pace, morale, and home-derby advantage with clean seasonal resets.
                         </span>
                       </div>
                     </div>
@@ -328,19 +329,19 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
                     <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
                       <i className="fas fa-cube text-amber-400 mt-0.5 shrink-0" />
                       <div>
-                        <strong className="text-white block font-semibold">Multi-Scene 3D Match Play, Perimeter Sponsors &amp; Luxury 14k+ Bowls</strong>
+                        <strong className="text-white block font-semibold">360° Symmetrical 3D Bowls, Exterior Concessions &amp; Locked Sim Camera</strong>
                         <span className="text-zinc-400 text-[11px] leading-relaxed">
-                          Watch live build-up passing, fast-break transitions, and goal celebrations in 3D with clean perimeter sponsor LEDs, dynamic sideline-to-corner crowd fill, and Level 1–5 HQ architectural scaling.
+                          Equal 4-side and 4-corner arena scaling, exterior under-stand concession stands, animated fans moving through aisles, original Tier 1–2 arena designs, home/away cup venues, and rock-steady locked camera presets during live sim.
                         </span>
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
-                      <i className="fas fa-briefcase text-sky-400 mt-0.5 shrink-0" />
+                      <i className="fas fa-trophy text-sky-400 mt-0.5 shrink-0" />
                       <div>
-                        <strong className="text-white block font-semibold">3D Executive Boardroom, Training Gym &amp; Focused Modals</strong>
+                        <strong className="text-white block font-semibold">Late-Game Dynasty Rivals, Kit Maker Merch &amp; Trophy Accuracy</strong>
                         <span className="text-zinc-400 text-[11px] leading-relaxed">
-                          Interactive 3D conference table with Manager Overview, Club Impact, Media Impact, Board Roadmap, Job Market, and Manager Skills—paired with simplified Winter Break reviews and high-contrast typography.
+                          AI rivals scale up to 96 OVR alongside Superclub Transfer Taxes and smoothed Year-1 contender pacing, Technical Kit Maker merch boosts now generate real club revenue, and multi-Supercup &amp; relegation-zone edge cases are resolved.
                         </span>
                       </div>
                     </div>
@@ -348,13 +349,76 @@ export const ModSelectionModal: React.FC<ModSelectionModalProps> = ({
                     <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
                       <i className="fas fa-mobile-screen-button text-purple-400 mt-0.5 shrink-0" />
                       <div>
-                        <strong className="text-white block font-semibold">Unified Courtside Onboarding, Clean Layout &amp; Mobile Polish</strong>
+                        <strong className="text-white block font-semibold">Mobile-First Spacing, Unified Black CTAs &amp; Courtside Polish</strong>
                         <span className="text-zinc-400 text-[11px] leading-relaxed">
-                          Consistent Courtside design from career setup through 35 seasons, mobile-first layout alignment, verified persistence/analytics sync, and zero-loop toast stability.
+                          Refined mobile gutters from onboarding through all five workspaces, unified monochrome Courtside buttons, direct Kit Maker finance links, and zero-flicker 3D HQ scaling.
                         </span>
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* PREVIOUS MILESTONE ARCHIVE CARD: v3.0 (Collapsible Accordion Row) */}
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.04] bg-[#10121a] transition-colors duration-200 hover:border-emerald-500/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsV30Expanded((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-3 p-4 sm:p-5 text-left transition hover:bg-emerald-500/[0.03] cursor-pointer focus:outline-none"
+                    aria-expanded={isV30Expanded}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="px-2 py-0.5 rounded-full bg-black/40 text-zinc-400 border border-white/[0.04] font-semibold text-xs tracking-tight shadow-sm shrink-0">
+                        v 3.0
+                      </span>
+                      <h3 className="text-sm sm:text-base font-semibold text-zinc-200 uppercase tracking-tight truncate">
+                        {'Courtside Edition · 3D Arenas, Gym & Boardroom'}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="text-[10px] font-medium uppercase tracking-widest text-zinc-500 hidden xs:inline-block">
+                        MILESTONE ARCHIVE
+                      </span>
+                      <span className={`w-6 h-6 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center text-zinc-400 transition-transform duration-200 ${isV30Expanded ? 'rotate-180 text-emerald-400 border-emerald-500/30' : ''}`}>
+                        <i className="fas fa-chevron-down text-[10px]" />
+                      </span>
+                    </div>
+                  </button>
+
+                  {isV30Expanded && (
+                    <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-white/[0.04] space-y-2.5 text-xs text-zinc-300">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300/80 pt-2">
+                        AUTHENTIC REAL-LIFE ATTENDANCE, MULTI-SCENE 3D ARENAS, HQ L1–L5 &amp; COURTSIDE UX
+                      </div>
+                      <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
+                        <i className="fas fa-users text-emerald-400 mt-0.5 shrink-0" />
+                        <div>
+                          <strong className="text-white block font-semibold">Real-Life Calibrated European Attendance Engine</strong>
+                          <span className="text-zinc-400 text-[11px] leading-relaxed">
+                            Audited 2024/25 official turnstile numbers across all 13 handball nations—fixing false Day-1 sellouts so clubs open at realistic home gates while still surging with trophies and expansions.
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
+                        <i className="fas fa-cube text-amber-400 mt-0.5 shrink-0" />
+                        <div>
+                          <strong className="text-white block font-semibold">Multi-Scene 3D Match Play, Perimeter Sponsors &amp; Luxury 14k+ Bowls</strong>
+                          <span className="text-zinc-400 text-[11px] leading-relaxed">
+                            Watch live build-up passing, fast-break transitions, and goal celebrations in 3D with clean perimeter sponsor LEDs, dynamic sideline-to-corner crowd fill, and Level 1–5 HQ architectural scaling.
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2.5 bg-black/30 p-2.5 rounded-xl border border-white/[0.04]">
+                        <i className="fas fa-briefcase text-sky-400 mt-0.5 shrink-0" />
+                        <div>
+                          <strong className="text-white block font-semibold">3D Executive Boardroom, Training Gym &amp; Focused Modals</strong>
+                          <span className="text-zinc-400 text-[11px] leading-relaxed">
+                            Interactive 3D conference table with Manager Overview, Club Impact, Media Impact, Board Roadmap, Job Market, and Manager Skills—paired with simplified Winter Break reviews and high-contrast typography.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* PREVIOUS MILESTONE ARCHIVE CARD: v2.4 (Collapsible Accordion Row) */}

@@ -22,21 +22,18 @@ describe('Relegation Hangover UI Fix', () => {
     );
   });
 
-  it('Dashboard.tsx excludes newly relegated teams from finishedInRelegationDanger & isRelegationDanger', () => {
+  it('Dashboard.tsx only flags isRelegationDanger when actually in the mid-season relegation drop zone', () => {
     const filePath = path.resolve(process.cwd(), 'src/components/Dashboard.tsx');
     const content = fs.readFileSync(filePath, 'utf8');
 
     assert.ok(
-      content.includes('lastSameClubHist && !lastSameClubHist.relegated && !lastSameClubHist.promoted && lastSameClubHist.pos >= relegationLine'),
-      'Dashboard must exclude relegated and promoted seasons from finishedInRelegationDanger'
+      content.includes('const relegationLine = currentLeagueSize - relegationDepth + 1;'),
+      'Dashboard must calculate relegationLine from league size and drop depth'
     );
     assert.ok(
-      content.includes('const isNewlyRelegated = Boolean(lastSameClubHist && lastSameClubHist.relegated);'),
-      'Dashboard must define isNewlyRelegated'
-    );
-    assert.ok(
-      content.includes('!isNewlyRelegated &&') && content.includes('!isProvenTopHalf'),
-      'Dashboard must exclude isNewlyRelegated and isProvenTopHalf from isRelegationDanger'
+      content.includes('const isRelegationDanger = Boolean(') &&
+      content.includes('midSeasonRankPos > 0 && midSeasonRankPos >= relegationLine'),
+      'Dashboard must gate isRelegationDanger strictly on genuine mid-season relegation zone rank (never carrying over prior-season hangover)'
     );
   });
 });

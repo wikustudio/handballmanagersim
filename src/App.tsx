@@ -822,9 +822,9 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen w-full max-w-full overflow-x-hidden font-sans pt-14 sm:pt-16 flex flex-col ${
+      className={`min-h-screen w-full max-w-full overflow-x-hidden font-sans pt-[56px] sm:pt-[64px] flex flex-col ${
         isCourtsideActive
-          ? 'bg-[#ECEAE4] text-[#14161D] selection:bg-[#DF642A]/20'
+          ? 'bg-[#ECEAE4] text-[#14161D] selection:bg-[#1A56F0]/15'
           : 'text-neutral-200 selection:bg-blue-500/30'
       }`}
     >
@@ -858,7 +858,7 @@ export default function App() {
           {!isReadyToRender ? (
             <div className="w-full flex-1 flex items-center justify-center min-h-[400px]" />
           ) : !hasActiveCareer ? (
-            <div className="w-full max-w-full overflow-x-hidden flex-1 flex flex-col items-center justify-start pt-2 sm:pt-4 md:pt-6 pb-12 px-2 sm:px-4">
+            <div className="w-full max-w-full overflow-x-hidden flex-1 flex flex-col items-center justify-start pt-3.5 sm:pt-6 pb-8 px-4 sm:px-6">
               <Onboarding 
                  key={resetKey}
                  lang={lang} 
@@ -878,8 +878,8 @@ export default function App() {
             />
           ) : (
             <main
-              className={`px-2.5 sm:px-6 pt-2 sm:pt-4 ${
-                isCourtsideActive ? 'pb-6 sm:pb-6' : 'pb-36 sm:pb-4'
+              className={`px-4 sm:px-6 pt-3.5 sm:pt-4 ${
+                isCourtsideActive ? 'pb-4 md:pb-6' : 'pb-36 sm:pb-4'
               } w-full max-w-[1440px] mx-auto overflow-x-hidden`}
             >
               <Dashboard
@@ -898,7 +898,7 @@ export default function App() {
 
       <ConsentBanner
         isCourtside={isCourtsideActive}
-        hasBottomDock={false}
+        hasBottomDock={isCourtsideActive && hasActiveCareer}
       />
 
       {/* HighscoreModal */}

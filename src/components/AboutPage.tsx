@@ -66,7 +66,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               {isDe ? 'Offizielles Spielhandbuch' : 'Official Game Manual'}
             </span>
             <span aria-hidden="true">·</span>
-            <span>v 3.0 Courtside Edition</span>
+            <span>v 3.1 Courtside Edition</span>
           </div>
           <h1
             className={`text-3xl sm:text-4xl font-extrabold tracking-tight text-balance ${headingPrimary}`}
@@ -75,8 +75,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({
           </h1>
           <p className={`text-sm sm:text-base mt-2 leading-relaxed max-w-2xl ${mutedCopy}`}>
             {isDe
-              ? 'Der vollständige Leitfaden zu 20 europäischen Ligapyramiden, dem 2-1-0-Punktesystem, der 3D-40×20m-Halle bis 30.000 Plätze, Taktik, Vereinsfinanzen und Nachwuchsförderung.'
-              : 'The complete guide to European club pyramids, 2-1-0 handball scoring, live 3D 40×20m arenas scaling up to 30,000 seats, training gym warmups, club commerce, and U19 youth development.'}
+              ? 'Der vollständige Leitfaden zu 20 europäischen Ligapyramiden, dem 2-1-0-Punktesystem, Spieltag-Ansagen, symmetrischen 3D-Hallen bis 30.000 Plätze, Ausrüsterverträgen und Dynastie-Balance.'
+              : 'The complete guide to European club pyramids, 2-1-0 handball scoring, matchday coaching calls, 360° 3D 40×20m arenas scaling up to 30,000 seats, kit maker commerce, late-game rival dynasties, and U19 youth development.'}
           </p>
         </div>
 
@@ -107,7 +107,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       >
         <span className={`font-bold ${headingPrimary}`}>{isDe ? 'Inhalt:' : 'Contents:'}</span>
         {[
-          { id: 'intro', label: isDe ? 'Einführung & v3.0' : 'Overview & v3.0' },
+          { id: 'intro', label: isDe ? 'Einführung & v3.1' : 'Overview & v3.1' },
           { id: 'rules', label: isDe ? '01. 2-1-0 Wertung' : '01. 2-1-0 Scoring' },
           { id: 'relegation', label: isDe ? '02. Auf- & Abstieg' : '02. Promotion & Floor' },
           { id: 'career', label: isDe ? '03. 35-Jahre-Karriere' : '03. 35-Season Career' },
@@ -133,7 +133,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
 
       {/* Main Content Sections */}
       <div className="space-y-6 leading-relaxed text-sm sm:text-[15px]">
-        {/* Section 0: Overview & v3.0 */}
+        {/* Section 0: Overview & v3.1 */}
         <section id="intro" className={`scroll-mt-20 ${cardSurface} space-y-4`}>
           <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${headingPrimary}`}>
             {isDe
@@ -142,27 +142,27 @@ export const AboutPage: React.FC<AboutPageProps> = ({
           </h2>
           <p>
             {isDe
-              ? 'Handball Manager Sim verbindet die rasante Dynamik des Hallenhandballs (50 bis 70 Tore pro Spiel, 6:0- und 3:2:1-Deckungssysteme, Siebenmeter und Tempospiel) mit tiefgreifendem Vereinsmanagement. Als vereinter Cheftrainer und General Manager verantwortest du Taktik, Kaderplanung, Sponsoren, Hallenausbau und Pressearbeit.'
-              : 'Handball Manager Sim captures the high-tempo intensity of indoor club handball—50 to 70 goals per match, painted 6m goal creases, dashed 9m free-throw arcs, tactical 7v6 power plays, and deafening arena atmospheres—paired with deep executive club management. Operating as unified Head Coach and General Manager, you control matchday systems, transfers, U19 youth development, commercial deals, and arena infrastructure.'}
+              ? 'Handball Manager Sim verbindet die rasante Dynamik des Hallenhandballs (50 bis 70 Tore pro Spiel, 6:0- und 3:2:1-Deckungssysteme, Siebenmeter und Tempospiel) mit schnellem, forderndem Vereinsmanagement. Dein Ziel: so viele nationale und europäische Titel wie möglich gewinnen, während KI-Rivalen und Spätspiel-Dynamiken deine Dynastie herausfordern.'
+              : 'Handball Manager Sim captures the fast, high-tempo thrill of indoor club handball—50 to 70 goals per match, painted 6m creases, 7v6 power plays, and electric arena crowds—built around a clear objective: build a trophy-winning dynasty across Europe while rival superclubs and late-game dynamics keep every season competitive.'}
           </p>
           <div className={subSurface}>
             <strong className={`block font-bold text-sm mb-1.5 ${headingPrimary}`}>
               {isDe
-                ? 'Neu in Version 3.0 (Courtside Edition)'
-                : 'What’s New in Version 3.0 (Courtside Edition)'}
+                ? 'Neu in Version 3.1 (Courtside Edition)'
+                : 'What’s New in Version 3.1 (Courtside Edition)'}
             </strong>
-            <ul className={`list-disc pl-5 space-y-1 text-xs sm:text-sm ${bodyCopy}`}>
+            <ul className={`list-disc pl-5 space-y-1.5 text-xs sm:text-sm ${bodyCopy}`}>
               <li>
-                <strong className={headingPrimary}>Real-Life Calibrated Attendance Across All 13 Nations:</strong>{' '}
-                Starting crowds, fanbases, and arena turnstiles across Daikin HBL, StarLigue, Herreligaen, ASOBAL, ORLEN Superliga, K&amp;H Liga, and every European pyramid reflect authentic 2024/25 real-world club attendances with dynamic multi-season growth.
+                <strong className={headingPrimary}>Matchday Coaching Calls &amp; Historic European Derbies:</strong>{' '}
+                Pick pre-match or halftime calls (<strong>Balanced</strong>, <strong>7v6 Attack</strong>, <strong>3-2-1 Press</strong>, <strong>Rally Fans</strong>) that directly impact 1st-half, 2nd-half, Supercup, Cup Tie, and Decision Day simulations, amplified by genuine same-tier rivalries and title six-pointers.
               </li>
               <li>
-                <strong className={headingPrimary}>Multi-Scene Live 3D 40×20m Handball Arena (Up to 30,000 Seats):</strong>{' '}
-                Dynamic 3D match sequences (passing build-up, fast-break transitions, and goal celebrations), luxury 14k+ hospitality bowls, dynamic sideline-to-corner crowd fill, and clean perimeter signage for active sponsors.
+                <strong className={headingPrimary}>360° Symmetrical 3D Arenas, Concessions &amp; Locked Sim Camera:</strong>{' '}
+                Equal 4-side and 4-corner bowl scaling up to 30,000 seats, exterior under-stand concessions, animated fans in the aisles, original Tier 1–2 arena designs, live home/away cup venues, and a rock-steady camera that locks to your chosen angle during simulation.
               </li>
               <li>
-                <strong className={headingPrimary}>3D Squad Training Gym, Level 1–5 HQ &amp; 3D Boardroom:</strong>{' '}
-                Run synchronized warmups on the Squad tab, scale Club HQ from Level 1 to Level 5 via Academy &amp; Medical upgrades, and navigate the 3D executive conference table on the Board view.
+                <strong className={headingPrimary}>Late-Game Dynasty Challenge, Kit Maker Merch &amp; Mobile Polish:</strong>{' '}
+                AI rival arms races scale up to 96 OVR alongside Superclub Transfer Taxes and smoother Year-1 contender curves, Technical Kit Maker deals now deliver real merchandising royalties in club finances, and mobile spacing is refined from onboarding through full-season play.
               </li>
             </ul>
           </div>
@@ -222,7 +222,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
             03. 35-Season Career Horizon &amp; Endless Dynasty Mode
           </h2>
           <p>
-            Official Hall of Fame leaderboard runs are evaluated across a 35-season managerial career, after which Endless Mode unlocks so you can continue building your dynasty indefinitely. When you accept job offers elsewhere in Europe, the simulation preserves every club’s arena expansions, academy upgrades, and financial history.
+            Official Hall of Fame leaderboard runs are evaluated across a 35-season managerial career, after which Endless Mode unlocks so you can keep chasing silverware indefinitely. Late-game dynamics keep dynasties exciting—AI rivals mount arms races up to 96 OVR, dominant 94+ OVR squads face Superclub transfer taxes and squad gravity, and every club you manage preserves its arena expansions, academy upgrades, and financial legacy.
           </p>
         </section>
 
@@ -273,7 +273,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
             05. Squad Building, Training Warmups &amp; Tactical Systems
           </h2>
           <p>
-            On the <strong>Squad</strong> workspace, your players warm up in a 3D indoor Sporthalle alongside five core management hubs: <strong>Squad Overview</strong> (OVR, Squad Size, Morale, Youth Slots, Funds Available), <strong>Transfer Market</strong>, <strong>Youth Academy</strong>, <strong>Youth Tournament</strong>, and <strong>Team Retreat</strong>.
+            On the <strong>Squad</strong> workspace, your players warm up in a 3D indoor Sporthalle alongside five core management hubs: <strong>Squad Overview</strong>, <strong>Transfer Market</strong>, <strong>Youth Academy</strong>, <strong>Youth Tournament</strong>, and <strong>Team Retreat</strong>. Before each half or knockout clash, combine your core tactical system with a live <strong>Matchday Coaching Call</strong> (<em>Balanced</em>, <em>7v6 Attack</em>, <em>3-2-1 Press</em>, or <em>Rally Fans</em>) to tilt scoring pace, defensive tightness, or home-derby roar.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
             <div className={subSurface}>
@@ -298,10 +298,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({
         {/* Section 6: Arena & Fan Strategy */}
         <section id="arena" className={`scroll-mt-20 ${cardSurface} space-y-3.5`}>
           <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${headingPrimary}`}>
-            06. 3D Arena Architecture (Up to 30,000 Seats) &amp; Fan Strategy
+            06. 360° 3D Arena Architecture (Up to 30,000 Seats) &amp; Fan Strategy
           </h2>
           <p>
-            Your venue scales organically up to <strong>30,000 seats</strong> via modular <strong>Arena Expansions</strong> or commissioning a landmark <strong>New Arena Complex</strong> with 10–25 year municipal financing. Choose between four 40×20m court designs and tailor your matchday <strong>Fan Strategy</strong>:
+            All Tier 1 and Tier 2 clubs start with their original arena identity, scaling symmetrically across all four sides and corners up to <strong>30,000 seats</strong> with exterior under-stand concessions, animated fans, and locked live-simulation camera angles. Tailor your matchday <strong>Fan Strategy</strong> to balance roaring home advantage with ticket revenue:
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
             <div className={subSurface}>
@@ -326,10 +326,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({
         {/* Section 7: Commercial & IPO */}
         <section id="finances" className={`scroll-mt-20 ${cardSurface} space-y-3.5`}>
           <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${headingPrimary}`}>
-            07. Commercial Headquarters, Multi-Year Sponsors, Loans &amp; IPO
+            07. Commercial Headquarters, Sponsors, Kit Makers, Loans &amp; IPO
           </h2>
           <p>
-            Manage five commercial pillars around your 3D Club Office: <strong>Treasury</strong>, <strong>Sponsorship Deals</strong> (1–3 year Standard, Megadeal, and Performance contracts), <strong>Marketing &amp; PR</strong>, <strong>Loans</strong> (10, 15, or 25-year amortization with early-repayment rebates), and <strong>Go Public / IPO</strong>. Avoid ending 3 consecutive seasons in debt to pass league licensing!
+            Manage your commercial pillars around the 3D Club HQ (which scales visibly with Academy &amp; Medical upgrades): <strong>Treasury</strong>, <strong>Sponsorship Deals</strong> (1–3 year Standard, Megadeal, and Performance contracts displayed around your arena &amp; gym), <strong>Technical Kit Maker Contracts</strong> (annual fee plus merchandising royalties), <strong>Marketing &amp; PR</strong>, <strong>Loans</strong> (10–25 year amortization with early-repayment rebates), and <strong>Go Public / IPO</strong>. Avoid ending 3 consecutive seasons in debt to pass league licensing!
           </p>
         </section>
 

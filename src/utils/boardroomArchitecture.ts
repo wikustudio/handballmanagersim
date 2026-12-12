@@ -1,4 +1,4 @@
-export type BoardroomCameraMode = 'isometric' | 'topdown' | 'headtable';
+export type BoardroomCameraMode = 'isometric' | 'headtable' | 'trophies' | 'topdown';
 
 export type BoardMood = 'confident' | 'steady' | 'tense';
 

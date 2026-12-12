@@ -1,5 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { GameState, Language, CourtsideNavTab, getAcademySlotLimit, calculateCohortRating } from '../types';
+import {
+  ArenaVenueCustomConfig,
+  GameState,
+  Language,
+  CourtsideNavTab,
+  getAcademySlotLimit,
+  calculateCohortRating,
+} from '../types';
 import {
   formatMoney,
   formatNum,
@@ -14,12 +21,27 @@ import {
 } from '../data/gameConstants';
 import { buildCourtsideAnalytics, LiveSeasonProgress } from '../utils/courtsideStats';
 import {
+  ARENA_BOARD_OPTIONS,
   ARENA_DESIGN_LIST,
+  ARENA_DESIGN_PRESETS,
   ARENA_INTERIOR_LIST,
   ARENA_INTERIOR_PRESETS,
+  ARENA_LIGHTING_OPTIONS,
+  ARENA_ROOF_OPTIONS,
+  ARENA_SIZE_PREVIEW_PRESETS,
+  ArenaBoardStyleId,
   ArenaDesignId,
   ArenaInteriorFeatures,
   ArenaInteriorId,
+  ArenaLightingPresetId,
+  ArenaRoofOverrideId,
+  getBowlCustomizationCompatibility,
+  reconcileVenueCustomization,
+  resolveArenaScaleTier,
+  resolveDefaultArenaCustomConfig,
+  resolveDefaultArenaDesign,
+  resolveDefaultArenaFeatures,
+  resolveDefaultArenaInterior,
 } from '../utils/arenaArchitecture';
 import { buildOfficeArchitectureModel } from '../utils/officeArchitecture';
 import { getBaseLoanPrincipal, calculateLoanTerms } from '../utils/loanManager';
@@ -34,6 +56,14 @@ import { ClubOfficeExteriorCard } from './ClubOfficeExteriorCard';
 import { TrainingGymWarmupCard } from './TrainingGymWarmupCard';
 import { BoardroomTableCard } from './BoardroomTableCard';
 import { SeasonHistoryTable } from './SeasonHistoryTable';
+import { KitJerseySvg, KitMakerEmblem } from './KitJerseySvg';
+import {
+  KIT_PATTERN_LIST,
+  resolveActiveKitMaker,
+  resolveActiveShirtSponsor,
+  resolveClubKits,
+} from '../utils/kitSystem';
+import { isAnyModActive } from '../utils/modManager';
 
 export type { CourtsideNavTab };
 
@@ -67,6 +97,7 @@ interface CourtsideWorkspaceProps {
   onOpenClubContext?: () => void;
   onOpenTrophyCabinet?: () => void;
   onShowSponsors: (dealIndex?: 0 | 1 | 2 | 3) => void;
+  onOpenKitStudio?: (tab?: 'identity' | 'kits' | 'makers') => void;
   onShowIPO: () => void;
   onShowMarketing: () => void;
   onShowLoan: () => void;
@@ -117,6 +148,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   onOpenClubContext,
   onOpenTrophyCabinet,
   onShowSponsors,
+  onOpenKitStudio,
   onShowIPO,
   onShowMarketing,
   onShowLoan,
@@ -152,16 +184,25 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   }, [isSimulatingLive]);
 
   const activeArenaDesign: ArenaDesignId =
-    (state.club as any)?.arenaDesign || 'terracotta_courtside';
+    (state.club as any)?.arenaDesign || resolveDefaultArenaDesign(state.club);
   const activeArenaInterior: ArenaInteriorId =
-    (state.club as any)?.arenaInterior || 'hexenkessel_cauldron';
+    (state.club as any)?.arenaInterior || resolveDefaultArenaInterior(state.club);
+  const activeArenaCustom: ArenaVenueCustomConfig = useMemo(
+    () => resolveDefaultArenaCustomConfig(state.club),
+    [state.club]
+  );
   const presetFeatureDefaults =
     ARENA_INTERIOR_PRESETS[activeArenaInterior]?.defaultFeatures || {
       filledCorners: false,
       vipSuites: false,
       pressSeats: true,
+      centerJumbotron: false,
+      standingTerrace: false,
     };
-  const savedArenaFeatures = ((state.club as any)?.arenaInteriorFeatures || {}) as Partial<ArenaInteriorFeatures>;
+  const savedArenaFeatures = useMemo(
+    () => resolveDefaultArenaFeatures(state.club),
+    [state.club]
+  );
   const currentFanStrategy = (state.club as any)?.fanStrategy || state.fanStrategy || 'balanced';
   const activeInteriorFeatures: ArenaInteriorFeatures = useMemo(
     () => ({
@@ -170,85 +211,216 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
         savedArenaFeatures.vipSuites ??
         (presetFeatureDefaults.vipSuites || currentFanStrategy === 'corporate'),
       pressSeats: savedArenaFeatures.pressSeats ?? presetFeatureDefaults.pressSeats,
+      centerJumbotron: savedArenaFeatures.centerJumbotron ?? presetFeatureDefaults.centerJumbotron,
+      standingTerrace: savedArenaFeatures.standingTerrace ?? presetFeatureDefaults.standingTerrace,
     }),
     [
       savedArenaFeatures.filledCorners,
       savedArenaFeatures.vipSuites,
       savedArenaFeatures.pressSeats,
+      savedArenaFeatures.centerJumbotron,
+      savedArenaFeatures.standingTerrace,
       presetFeatureDefaults.filledCorners,
       presetFeatureDefaults.vipSuites,
       presetFeatureDefaults.pressSeats,
+      presetFeatureDefaults.centerJumbotron,
+      presetFeatureDefaults.standingTerrace,
       currentFanStrategy,
     ]
   );
 
-  const handleSelectArenaDesign = (designId: ArenaDesignId) => {
-    if (!state.club) return;
-    const updatedClub = { ...state.club, arenaDesign: designId };
-    const nextWorldClubs = { ...(state.worldClubs || {}) };
-    if (state.club.id !== undefined) {
-      nextWorldClubs[String(state.club.id)] = {
-        ...(nextWorldClubs[String(state.club.id)] || state.club),
-        arenaDesign: designId,
-      };
-    }
-    useGameStore.getState().updateState({
-      club: updatedClub,
-      worldClubs: nextWorldClubs,
+  // Venue Customization workbench state (with live 3D upgrade preview before applying)
+  const [venueCustomTab, setVenueCustomTab] = useState<
+    'bowl' | 'size' | 'court' | 'color' | 'roof' | 'lights' | 'board' | 'features'
+  >('court');
+  const [venueColorTarget, setVenueColorTarget] = useState<'apron' | 'crease' | 'seats'>('apron');
+  const [showInfraCrowd, setShowInfraCrowd] = useState(false);
+  const [previewArenaCapacity, setPreviewArenaCapacity] = useState<number | null>(null);
+  const [venueDraft, setVenueDraft] = useState<{
+    interiorId: ArenaInteriorId;
+    designId: ArenaDesignId;
+    features: ArenaInteriorFeatures;
+    custom: ArenaVenueCustomConfig;
+    arenaName?: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setPreviewArenaCapacity(null);
+  }, [state.club?.id]);
+
+  const previewArenaInterior = venueDraft?.interiorId ?? activeArenaInterior;
+  const previewArenaDesign = venueDraft?.designId ?? activeArenaDesign;
+  const previewArenaFeatures = venueDraft?.features ?? activeInteriorFeatures;
+  const previewArenaCustom = venueDraft?.custom ?? activeArenaCustom;
+  const activeBowlCompat = useMemo(
+    () => getBowlCustomizationCompatibility(previewArenaInterior),
+    [previewArenaInterior]
+  );
+
+  const ensureDraftBase = () =>
+    venueDraft ?? {
+      interiorId: activeArenaInterior,
+      designId: activeArenaDesign,
+      features: { ...activeInteriorFeatures },
+      custom: { ...activeArenaCustom },
+      arenaName: undefined,
+    };
+
+  const hasUnsavedVenueChanges = useMemo(() => {
+    if (!venueDraft) return false;
+    const savedCustomName = ((state.club as any)?.customArenaName || '').trim();
+    const draftNameChanged =
+      venueDraft.arenaName !== undefined && venueDraft.arenaName.trim() !== savedCustomName;
+    return (
+      draftNameChanged ||
+      venueDraft.interiorId !== activeArenaInterior ||
+      venueDraft.designId !== activeArenaDesign ||
+      venueDraft.features.filledCorners !== activeInteriorFeatures.filledCorners ||
+      venueDraft.features.vipSuites !== activeInteriorFeatures.vipSuites ||
+      venueDraft.features.pressSeats !== activeInteriorFeatures.pressSeats ||
+      venueDraft.features.centerJumbotron !== activeInteriorFeatures.centerJumbotron ||
+      venueDraft.features.standingTerrace !== activeInteriorFeatures.standingTerrace ||
+      (venueDraft.custom.apronColorOverride || '') !== (activeArenaCustom.apronColorOverride || '') ||
+      (venueDraft.custom.creaseColorOverride || '') !== (activeArenaCustom.creaseColorOverride || '') ||
+      (venueDraft.custom.seatColorOverride || '') !== (activeArenaCustom.seatColorOverride || '') ||
+      (venueDraft.custom.roofOverride || 'auto') !== (activeArenaCustom.roofOverride || 'auto') ||
+      (venueDraft.custom.lightingPreset || 'auto') !== (activeArenaCustom.lightingPreset || 'auto') ||
+      (venueDraft.custom.boardStyle || 'auto') !== (activeArenaCustom.boardStyle || 'auto') ||
+      (venueDraft.custom.showBroadcastCrew !== false) !== (activeArenaCustom.showBroadcastCrew !== false) ||
+      (venueDraft.custom.showRafterBanners !== false) !== (activeArenaCustom.showRafterBanners !== false) ||
+      (venueDraft.custom.showCrowdFlags !== false) !== (activeArenaCustom.showCrowdFlags !== false) ||
+      (venueDraft.custom.showTierRibbons !== false) !== (activeArenaCustom.showTierRibbons !== false)
+    );
+  }, [venueDraft, state.club, activeArenaInterior, activeArenaDesign, activeInteriorFeatures, activeArenaCustom]);
+
+  const clubKits = useMemo(() => resolveClubKits(state.club), [state.club]);
+  const activeKitMaker = useMemo(
+    () => resolveActiveKitMaker(state, isAnyModActive()),
+    [state]
+  );
+  const activeShirtSponsor = useMemo(() => resolveActiveShirtSponsor(state), [state]);
+
+  const handleStageArenaDesign = (designId: ArenaDesignId) => {
+    const base = ensureDraftBase();
+    setVenueDraft({ ...base, designId });
+  };
+
+  const handleStageArenaInterior = (interiorId: ArenaInteriorId) => {
+    const base = ensureDraftBase();
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: base.interiorId, features: base.features, custom: base.custom },
+      { type: 'select_bowl', interiorId }
+    );
+    setVenueDraft({
+      ...base,
+      interiorId: reconciled.interiorId,
+      features: reconciled.features,
+      custom: reconciled.custom,
     });
   };
 
-  const handleSelectArenaInterior = (interiorId: ArenaInteriorId) => {
-    if (!state.club) return;
-    const defaults = ARENA_INTERIOR_PRESETS[interiorId]?.defaultFeatures || {
-      filledCorners: false,
-      vipSuites: false,
-      pressSeats: true,
-    };
-    const nextFeatures: ArenaInteriorFeatures = {
-      filledCorners: defaults.filledCorners,
-      vipSuites: defaults.vipSuites || currentFanStrategy === 'corporate',
-      pressSeats: defaults.pressSeats,
-    };
-    const updatedClub = {
-      ...state.club,
-      arenaInterior: interiorId,
-      arenaInteriorFeatures: nextFeatures,
-    };
-    const nextWorldClubs = { ...(state.worldClubs || {}) };
-    if (state.club.id !== undefined) {
-      nextWorldClubs[String(state.club.id)] = {
-        ...(nextWorldClubs[String(state.club.id)] || state.club),
-        arenaInterior: interiorId,
-        arenaInteriorFeatures: nextFeatures,
-      };
-    }
-    useGameStore.getState().updateState({
-      club: updatedClub,
-      worldClubs: nextWorldClubs,
+  const handleStageArenaFeature = (featureKey: keyof ArenaInteriorFeatures) => {
+    const base = ensureDraftBase();
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: base.interiorId, features: base.features, custom: base.custom },
+      { type: 'toggle_feature', key: featureKey }
+    );
+    setVenueDraft({
+      ...base,
+      interiorId: reconciled.interiorId,
+      features: reconciled.features,
+      custom: reconciled.custom,
     });
   };
 
-  const handleToggleArenaFeature = (featureKey: keyof ArenaInteriorFeatures) => {
-    if (!state.club) return;
-    const nextFeatures: ArenaInteriorFeatures = {
-      ...activeInteriorFeatures,
-      [featureKey]: !activeInteriorFeatures[featureKey],
-    };
+  const handleStageArenaCustom = (patch: Partial<ArenaVenueCustomConfig>) => {
+    const base = ensureDraftBase();
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: base.interiorId, features: base.features, custom: base.custom },
+      { type: 'patch_custom', patch }
+    );
+    setVenueDraft({
+      ...base,
+      interiorId: reconciled.interiorId,
+      features: reconciled.features,
+      custom: reconciled.custom,
+    });
+  };
+
+  const handleStageArenaName = (arenaName: string) => {
+    const base = ensureDraftBase();
+    setVenueDraft({
+      ...base,
+      arenaName,
+    });
+  };
+
+  const handleApplyVenueChanges = () => {
+    if (!venueDraft) return;
+    const latestState = useGameStore.getState();
+    const latestClub = latestState.club;
+    if (!latestClub) return;
+    const nextCustomArenaName =
+      venueDraft.arenaName !== undefined
+        ? venueDraft.arenaName.trim() || undefined
+        : (latestClub as any).customArenaName;
     const updatedClub = {
-      ...state.club,
-      arenaInteriorFeatures: nextFeatures,
+      ...latestClub,
+      arenaInterior: venueDraft.interiorId,
+      arenaDesign: venueDraft.designId,
+      arenaInteriorFeatures: venueDraft.features,
+      arenaCustom: venueDraft.custom,
+      customArenaName: nextCustomArenaName,
     };
-    const nextWorldClubs = { ...(state.worldClubs || {}) };
-    if (state.club.id !== undefined) {
-      nextWorldClubs[String(state.club.id)] = {
-        ...(nextWorldClubs[String(state.club.id)] || state.club),
-        arenaInteriorFeatures: nextFeatures,
+    const nextWorldClubs = { ...(latestState.worldClubs || {}) };
+    if (latestClub.id !== undefined) {
+      nextWorldClubs[String(latestClub.id)] = {
+        ...(nextWorldClubs[String(latestClub.id)] || latestClub),
+        arenaInterior: venueDraft.interiorId,
+        arenaDesign: venueDraft.designId,
+        arenaInteriorFeatures: venueDraft.features,
+        arenaCustom: venueDraft.custom,
+        customArenaName: nextCustomArenaName,
       };
     }
-    useGameStore.getState().updateState({
+    latestState.updateState({
       club: updatedClub,
       worldClubs: nextWorldClubs,
+    });
+    setVenueDraft(null);
+  };
+
+  const handleResetVenueDefaults = () => {
+    const defaultInterior: ArenaInteriorId = resolveDefaultArenaInterior({
+      ...(state.club || {}),
+      arenaInterior: undefined,
+    });
+    const defaultDesign: ArenaDesignId = resolveDefaultArenaDesign({
+      ...(state.club || {}),
+      arenaDesign: undefined,
+    });
+    const defaults = ARENA_INTERIOR_PRESETS[defaultInterior].defaultFeatures;
+    setPreviewArenaCapacity(null);
+    setVenueDraft({
+      interiorId: defaultInterior,
+      designId: defaultDesign,
+      features: {
+        ...defaults,
+        vipSuites: defaults.vipSuites || currentFanStrategy === 'corporate',
+      },
+      custom: {
+        apronColorOverride: undefined,
+        creaseColorOverride: undefined,
+        seatColorOverride: undefined,
+        roofOverride: 'auto',
+        lightingPreset: 'auto',
+        boardStyle: 'auto',
+        showBroadcastCrew: true,
+        showRafterBanners: true,
+        showCrowdFlags: true,
+        showTierRibbons: true,
+      },
+      arenaName: '',
     });
   };
 
@@ -338,6 +510,8 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
         totalGoals: 3,
         confidence: 65,
         horizonLabel: `${state.year || 2026}–${(state.year || 2026) + 3}`,
+        yearProgressLabel: 'Yr 1/3',
+        goals: [] as Array<{ id: string; title: string; progressLabel: string; completed: boolean }>,
       };
     }
     const roadmap = getOrGenerateRoadmap(
@@ -348,12 +522,23 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
     );
     const goals = roadmap.goals || [];
     const completedGoals = goals.filter((g) => g.completed).length;
+    const totalSpan = Math.max(1, roadmap.horizonYears || (roadmap.endYear - roadmap.startYear + 1) || 3);
+    const currentStep = Math.min(totalSpan, Math.max(1, (state.year || roadmap.startYear) - roadmap.startYear + 1));
     return {
       title: roadmap.titleEn || 'Club Strategic Plan',
       completedGoals,
       totalGoals: goals.length || 3,
       confidence: Math.round(roadmap.boardConfidence ?? 65),
       horizonLabel: `${roadmap.startYear}–${roadmap.endYear}`,
+      yearProgressLabel: `Yr ${currentStep}/${totalSpan}`,
+      goals: goals.slice(0, 3).map((g) => ({
+        id: g.id,
+        title: g.titleEn,
+        progressLabel: g.completed
+          ? 'Completed'
+          : `${Math.min(g.currentValue ?? 0, g.targetValue ?? 1)} / ${g.targetValue ?? 1}`,
+        completed: Boolean(g.completed),
+      })),
     };
   }, [state.boardRoadmap, state.club, state.budget, state.year, state.history]);
 
@@ -424,44 +609,47 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
   return (
     <div className="w-full flex flex-col gap-3.5 sm:gap-4">
-      {/* Mobile / Compact Equal-Column Segmented Navigation (Desktop uses top Header) */}
+      {/* Fixed Mobile Bottom Navigation Bar (Desktop uses top Header) */}
       <nav
         aria-label="Mobile Workspace Sections"
-        className="grid md:hidden grid-cols-5 items-center gap-1 bg-white rounded-[20px] sm:rounded-full p-1 w-full max-w-[560px] mx-auto shadow-[0_4px_16px_rgba(15,23,42,0.05)] border border-black/[0.05]"
+        data-testid="mobile-bottom-nav"
+        className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/98 border-t border-black/[0.08] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
-        {(
-          [
-            { id: 'overview', label: 'Overview', mobileLabel: 'Overview', icon: 'fa-border-all' },
-            { id: 'commercial', label: 'Commercial', mobileLabel: 'Commercial', icon: 'fa-coins' },
-            { id: 'squad', label: 'Squad', mobileLabel: 'Squad', icon: 'fa-user-group' },
-            { id: 'infrastructure', label: 'Infrastructure', mobileLabel: 'Arena', icon: 'fa-building-columns' },
-            { id: 'board', label: 'Board & Manager', mobileLabel: 'Board', icon: 'fa-user-tie' },
-          ] as { id: CourtsideNavTab; label: string; mobileLabel: string; icon: string }[]
-        ).map((t) => {
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              aria-label={t.label}
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => onSelectTab(t.id)}
-              className={`w-full min-h-[44px] px-0.5 sm:px-2 py-1.5 rounded-[15px] sm:rounded-full flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-[10px] sm:text-xs tracking-[-0.015em] sm:tracking-normal font-semibold leading-none whitespace-nowrap text-center transition cursor-pointer touch-manipulation ${
-                isActive
-                  ? 'bg-[#18191F] text-white shadow-xs'
-                  : 'text-[#686D7B] hover:text-[#14161D]'
-              }`}
-            >
-              <i
-                aria-hidden="true"
-                className={`fas ${t.icon} text-[11px] ${
-                  isActive ? 'text-white' : 'text-[#525866]'
+        <div className="grid grid-cols-5 items-center gap-1 max-w-[560px] mx-auto">
+          {(
+            [
+              { id: 'overview', label: 'Overview', icon: 'fa-border-all' },
+              { id: 'squad', label: 'Squad', icon: 'fa-user-group' },
+              { id: 'commercial', label: 'Finance', icon: 'fa-coins' },
+              { id: 'infrastructure', label: 'Venue', icon: 'fa-building-columns' },
+              { id: 'board', label: 'Board', icon: 'fa-user-tie' },
+            ] as { id: CourtsideNavTab; label: string; icon: string }[]
+          ).map((t) => {
+            const isActive = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-label={t.label}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => onSelectTab(t.id)}
+                className={`w-full min-h-[46px] px-1 py-1.5 rounded-[14px] flex flex-col items-center justify-center gap-1 text-[10px] tracking-[-0.01em] font-semibold leading-none whitespace-nowrap text-center transition cursor-pointer touch-manipulation ${
+                  isActive
+                    ? 'bg-[#18191F] text-white shadow-[0_4px_12px_rgba(20,22,29,0.24)]'
+                    : 'text-[#525866] hover:text-[#14161D]'
                 }`}
-              />
-              <span className="truncate max-w-full">{t.mobileLabel}</span>
-            </button>
-          );
-        })}
+              >
+                <i
+                  aria-hidden="true"
+                  className={`fas ${t.icon} text-[13px] ${
+                    isActive ? 'text-white' : 'text-[#525866]'
+                  }`}
+                />
+                <span className="truncate max-w-full">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Trophy Drought Alert Banner if active */}
@@ -494,11 +682,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* TAB 1: COURTSIDE 3-COLUMN APPLE BENTO OVERVIEW (EXACT 8 BENTOS)       */}
       {/* ===================================================================== */}
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3.5 xl:gap-4 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
           {/* --------------------------------------------------------------- */}
           {/* LEFT COLUMN (Desktop: 1. Season Snapshot · 2. Treasury · 3. Standings) */}
           {/* --------------------------------------------------------------- */}
-          <div className="contents lg:flex lg:col-span-3 lg:order-1 lg:flex-col lg:gap-3.5 xl:gap-4 lg:h-full">
+          <div className="contents lg:flex lg:col-span-3 lg:order-1 lg:flex-col lg:gap-4 lg:h-full">
             {/* BENTO: Season snapshot (Mobile #3) */}
             <section
               aria-label="Season snapshot"
@@ -788,7 +976,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           {/* --------------------------------------------------------------- */}
           {/* CENTER COLUMN (Desktop: 4. Inline Arena Sim + 5. Season & Club History) */}
           {/* --------------------------------------------------------------- */}
-          <div className="contents lg:flex lg:col-span-6 lg:order-2 lg:flex-col lg:gap-3.5 xl:gap-4 lg:h-full">
+          <div className="contents lg:flex lg:col-span-6 lg:order-2 lg:flex-col lg:gap-4 lg:h-full">
             {/* BENTO: Interactive Center Handball Arena + Inline Simulation (Mobile #1) */}
             <div
               data-bento="arena-overlay"
@@ -819,6 +1007,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 overrideDesignId={activeArenaDesign}
                 overrideInteriorId={activeArenaInterior}
                 overrideInteriorFeatures={activeInteriorFeatures}
+                overrideCustomConfig={activeArenaCustom}
                 sponsors={activeSponsorBrands}
                 isSimulatingLive={isSimulatingLive}
                 simulationPhase={simulationPhase}
@@ -830,6 +1019,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 onOpenTactics={onOpenPhilosophy}
                 onOpenPressRoom={onOpenPressRoom}
                 onOpenArena={() => onShowArenaOverview('market')}
+                onSelectMatchdayCall={(callId) => useGameStore.getState().setMatchdayCall(callId)}
               />
             </div>
 
@@ -855,7 +1045,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           {/* --------------------------------------------------------------- */}
           {/* RIGHT COLUMN (Desktop: 6. Shot Chart · 7. Club Health · 8. Tactics) */}
           {/* --------------------------------------------------------------- */}
-          <div className="contents lg:flex lg:col-span-3 lg:order-3 lg:flex-col lg:gap-3.5 xl:gap-4 lg:h-full">
+          <div className="contents lg:flex lg:col-span-3 lg:order-3 lg:flex-col lg:gap-4 lg:h-full">
             {/* BENTO: Shot chart · Season (Mobile #4) */}
             <section
               aria-label="Shot chart"
@@ -1288,9 +1478,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* TAB 2: COMMERCIAL (3D CLUB OFFICE EXTERIOR + 5 BENTO BOXES)           */}
       {/* ===================================================================== */}
       {activeTab === 'commercial' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 lg:gap-[18px] items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
           {/* LEFT COLUMN ON DESKTOP: 1. Treasury + 4. Loans */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 1: TREASURY */}
             <section
               aria-label="Treasury"
@@ -1349,9 +1539,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowLedger}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                Inspect Financial Ledger
+                <span>Inspect Financial Ledger</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
 
@@ -1436,15 +1627,16 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowLoan}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                {state.activeLoan ? 'Manage Loan & Payoff' : 'Open Credit Facility'}
+                <span>{state.activeLoan ? 'Manage Loan & Payoff' : 'Open Credit Facility'}</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
           </div>
 
           {/* CENTER COLUMN ON DESKTOP: 3D Club Office Exterior + 2. Sponsorship Deals */}
-          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* 3D CLUB OFFICE EXTERIOR */}
             <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
               <ClubOfficeExteriorCard
@@ -1499,9 +1691,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onShowSponsors(0)}
-                  className="min-h-[40px] py-2 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
+                  className="min-h-[42px] py-2 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold inline-flex items-center gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer whitespace-nowrap touch-manipulation"
                 >
-                  Negotiate Sponsors
+                  <span>Negotiate Sponsors</span>
+                  <span aria-hidden="true">→</span>
                 </button>
               </div>
 
@@ -1579,11 +1772,53 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   </span>
                 </button>
               </div>
+
+              {/* Direct Kit Maker & Apparel Contract Link inside Finances */}
+              <button
+                type="button"
+                onClick={() => onOpenKitStudio?.('makers')}
+                data-testid="finance-kit-maker-link"
+                className="w-full rounded-2xl bg-[#F6F5F1] hover:bg-[#ECEAE3] border border-black/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition cursor-pointer touch-manipulation"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
+                    style={{ backgroundColor: activeKitMaker.maker.accentHex }}
+                  >
+                    <KitMakerEmblem
+                      markStyle={activeKitMaker.maker.markStyle}
+                      color="#FFFFFF"
+                      className="w-4 h-4"
+                    />
+                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#525866] block">
+                      Kit Maker Contract
+                    </span>
+                    <span className="text-[13px] font-extrabold text-[#14161D] truncate block mt-0.5">
+                      {activeKitMaker.displayName}
+                      {state.kitMakerDeal && state.kitMakerDeal.yearsRemaining > 0 ? (
+                        <span className="text-[11px] font-semibold text-[#15803D] ml-1.5 tabular-nums">
+                          +{formatMoney(state.kitMakerDeal.annualPayout, country)}/yr · {state.kitMakerDeal.yearsRemaining}y
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-[#6E7381] ml-1.5">
+                          Negotiate apparel deal
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold text-[#14161D] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                  <span>Kit Makers</span>
+                  <span aria-hidden="true">→</span>
+                </span>
+              </button>
             </section>
           </div>
 
           {/* RIGHT COLUMN ON DESKTOP: 3. Marketing & PR + 5. Go Public / IPO */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 3: MARKETING & PR */}
             <section
               aria-label="Marketing & PR"
@@ -1628,14 +1863,15 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={onShowMarketing}
-                  className="flex-1 min-h-[42px] py-2.5 px-3.5 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
+                  className="flex-1 min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer whitespace-nowrap touch-manipulation"
                 >
-                  Campaigns &amp; PR
+                  <span>Campaigns &amp; PR</span>
+                  <span aria-hidden="true">→</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenPressRoom}
-                  className="min-h-[42px] py-2.5 px-3.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
+                  className="min-h-[44px] py-2.5 px-3.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
                 >
                   Press
                 </button>
@@ -1716,13 +1952,16 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowIPO}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                {state.club?.isPublic
-                  ? 'Open Stock Exchange'
-                  : ipoEligibility.eligible
-                  ? 'Go Public / Launch IPO'
-                  : 'View IPO Requirements'}
+                <span>
+                  {state.club?.isPublic
+                    ? 'Open Stock Exchange'
+                    : ipoEligibility.eligible
+                    ? 'Go Public / Launch IPO'
+                    : 'View IPO Requirements'}
+                </span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
           </div>
@@ -1733,9 +1972,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* TAB 3: SQUAD (3D TRAINING GYM WARMUP + 5 BENTO BOXES)                 */}
       {/* ===================================================================== */}
       {activeTab === 'squad' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 lg:gap-[18px] items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
           {/* LEFT COLUMN ON DESKTOP: 1. Squad Overview + 4. Youth Tournament */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 1: SQUAD OVERVIEW */}
             <section
               aria-label="Squad Overview"
@@ -1814,9 +2053,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowOvr}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                OVR &amp; Squad Breakdown
+                <span>OVR &amp; Squad Breakdown</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
 
@@ -1869,23 +2109,26 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowYouthTournament}
-                className={`w-full min-h-[42px] py-2.5 px-4 rounded-full text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap ${
+                className={`w-full min-h-[44px] py-2.5 px-4 rounded-full text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer touch-manipulation whitespace-nowrap ${
                   canEnterYouthCupNow
-                    ? 'bg-[#DF642A] hover:bg-[#c8551f] text-white'
+                    ? 'bg-[#18191F] hover:bg-[#2A2D37] text-white shadow-[0_6px_16px_rgba(20,22,29,0.18)]'
                     : 'bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D]'
                 }`}
               >
-                {canEnterYouthCupNow
-                  ? 'Enter Youth Tournament'
-                  : hasPlayedYouthCupThisSeason
-                  ? 'Review U19 Cohort'
-                  : `Recruit U19s (${activeYouthCount}/6 Ready)`}
+                <span>
+                  {canEnterYouthCupNow
+                    ? 'Enter Youth Tournament'
+                    : hasPlayedYouthCupThisSeason
+                    ? 'Review U19 Cohort'
+                    : `Recruit U19s (${activeYouthCount}/6 Ready)`}
+                </span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
           </div>
 
           {/* CENTER COLUMN ON DESKTOP: 3D Handball Training Gym (First on Mobile) + 2. Transfer Market */}
-          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
               <TrainingGymWarmupCard
                 analytics={analytics}
@@ -1898,6 +2141,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 youthSlotLimit={youthSlotLimit}
                 designId={activeArenaDesign}
                 sponsors={activeSponsorBrands}
+                kitMakerLabel={activeKitMaker.displayName}
                 onOpenTactics={onOpenPhilosophy}
                 onOpenOvr={onShowOvr}
                 onOpenTeamModal={onOpenTeamModal}
@@ -1956,14 +2200,15 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={onShowTransfers}
-                  className="flex-1 min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  className="flex-1 min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  Open Transfer Market
+                  <span>Open Transfer Market</span>
+                  <span aria-hidden="true">→</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenPhilosophy}
-                  className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  className="min-h-[44px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
                   Tactics &amp; Rebuild
                 </button>
@@ -1972,7 +2217,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           </div>
 
           {/* RIGHT COLUMN ON DESKTOP: 3. Youth Academy + 5. Team Retreat */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 3: YOUTH ACADEMY */}
             <section
               aria-label="Youth Academy"
@@ -2018,9 +2263,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onShowYouth}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                Open Youth Academy
+                <span>Open Youth Academy</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
 
@@ -2071,11 +2317,14 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onTeamBonding}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                {(state.teamBondingThisSeason || 0) >= 1
-                  ? 'Retreat Completed This Season'
-                  : 'Organize Team Retreat'}
+                <span>
+                  {(state.teamBondingThisSeason || 0) >= 1
+                    ? 'Retreat Completed This Season'
+                    : 'Organize Team Retreat'}
+                </span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
           </div>
@@ -2083,272 +2332,65 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 4: INFRASTRUCTURE (EMPTY 3D ARENA + COURT DESIGN + 4 BENTO BOXES) */}
+      {/* TAB 4: VENUE (FAN STRATEGY + CLUB FACILITIES | 3D ARENA + STUDIO)     */}
       {/* ===================================================================== */}
       {activeTab === 'infrastructure' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-[18px] items-stretch">
-          {/* Left Column on Desktop / Second on Mobile: Venue + Court Design, 1. Fan Strategy, 2. Club Facilities */}
-          <div className="lg:col-span-5 order-2 lg:order-1 flex flex-col gap-4 lg:h-full">
-            {/* ARENA & MATCHDAY VENUE + 40x20m COURT DESIGN */}
-            <section
-              aria-label="Arena and Court Design"
-              className="courtside-card p-5 flex flex-col gap-4"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ClubLogo
-                    club={state.club}
-                    name={analytics.clubFullName}
-                    clubId={analytics.clubId}
-                    color={analytics.clubColor}
-                    color2={analytics.clubColor2}
-                    logo={analytics.clubLogo}
-                    fallbackLogo={analytics.clubFallbackLogo}
-                    className="w-8 h-8 rounded-lg object-contain shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <span className="text-[11px] font-semibold text-[#525866] block">
-                      Arena &amp; Matchday Venue
-                    </span>
-                    <h2 className="text-base sm:text-lg font-bold text-[#14161D] truncate">
-                      {analytics.arenaName}
-                    </h2>
-                  </div>
-                </div>
-                <div className="text-right shrink-0 tabular-nums">
-                  <span className="text-xs font-bold text-[#14161D] block">
-                    {formatNum(liveClubCapacity)} / {formatNum(pinnacleCap)} Seats
-                  </span>
-                  <span className="text-[10px] font-medium text-[#686D7B] block">
-                    Avg. {formatNum(liveClubAttendance)} ({liveUtilPct}% full)
-                  </span>
-                </div>
-              </div>
-
-              {/* 4 Selectable Arena Interior Architectures */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#14161D]">
-                    Arena Interior Architecture
-                  </span>
-                  <span className="text-[10px] text-[#525866]">
-                    Bowl, Roof &amp; Seating
-                  </span>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Select Arena Interior Architecture"
-                  className="grid grid-cols-2 gap-2"
-                >
-                  {ARENA_INTERIOR_LIST.map((interiorPreset) => {
-                    const isSelected = activeArenaInterior === interiorPreset.id;
-                    return (
-                      <button
-                        key={interiorPreset.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        onClick={() => handleSelectArenaInterior(interiorPreset.id)}
-                        className={`p-2.5 sm:p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col gap-1.5 min-h-[64px] ${
-                          isSelected
-                            ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
-                            : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-bold truncate">
-                            {interiorPreset.name}
-                          </span>
-                          <span className="flex items-center gap-0.5 shrink-0">
-                            {interiorPreset.previewSwatches.map((hex, swIdx) => (
-                              <span
-                                key={swIdx}
-                                className="w-2.5 h-2.5 rounded-full border border-white/40"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </span>
-                        </div>
-                        <span
-                          className={`text-[10px] leading-snug line-clamp-2 ${
-                            isSelected ? 'text-zinc-300' : 'text-[#6E7381]'
-                          }`}
-                        >
-                          {interiorPreset.subtitle}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Architectural Interior Features (Filled Corners, VIP Suites, Press Seats) */}
-              <div className="flex flex-col gap-2 pt-3 border-t border-black/[0.06]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#14161D]">
-                    Interior Features
-                  </span>
-                  <span className="text-[10px] text-[#525866]">
-                    Corners, Suites &amp; Media
-                  </span>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Toggle Arena Interior Features"
-                  className="grid grid-cols-3 gap-1.5"
-                >
-                  {(
-                    [
-                      { key: 'filledCorners', label: 'Filled Corners' },
-                      { key: 'vipSuites', label: 'VIP Suites' },
-                      { key: 'pressSeats', label: 'Press Seats' },
-                    ] as const
-                  ).map((feat) => {
-                    const isEnabled = activeInteriorFeatures[feat.key];
-                    return (
-                      <button
-                        key={feat.key}
-                        type="button"
-                        aria-pressed={isEnabled}
-                        onClick={() => handleToggleArenaFeature(feat.key)}
-                        className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-1.5 min-h-[40px] ${
-                          isEnabled
-                            ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
-                            : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
-                        }`}
-                      >
-                        <span className="text-[11px] font-bold truncate">{feat.label}</span>
-                        <span
-                          className={`text-[10px] font-semibold shrink-0 ${
-                            isEnabled ? 'text-emerald-300' : 'text-[#6E7381]'
-                          }`}
-                        >
-                          {isEnabled ? 'On' : 'Off'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 4 Selectable 40x20m Handball Court Surfaces */}
-              <div className="flex flex-col gap-2 pt-3 border-t border-black/[0.06]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#14161D]">
-                    40×20m Court Surface
-                  </span>
-                  <span className="text-[10px] text-[#525866]">
-                    Floor &amp; 6m Creases
-                  </span>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Select 40x20m Handball Arena Court Design"
-                  className="grid grid-cols-2 gap-1.5"
-                >
-                  {ARENA_DESIGN_LIST.map((preset) => {
-                    const isSelected = activeArenaDesign === preset.id;
-                    const swatchCrease =
-                      preset.creasePaintOverride || analytics.arenaColors.courtPaintColor;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        onClick={() => handleSelectArenaDesign(preset.id)}
-                        className={`px-2.5 py-2 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 min-h-[40px] ${
-                          isSelected
-                            ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
-                            : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
-                        }`}
-                      >
-                        <span className="text-[11px] font-bold truncate">{preset.shortLabel}</span>
-                        <span className="flex items-center gap-1 shrink-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-white/40"
-                            style={{ backgroundColor: preset.floorStops[1] }}
-                          />
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-white/40"
-                            style={{ backgroundColor: swatchCrease }}
-                          />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => onShowArenaOverview('trend')}
-                  className="flex-1 min-h-[42px] py-2.5 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-                >
-                  5-Year Attendance Analytics
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenCustomization}
-                  className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#F2F0EB] hover:bg-[#E5E2DA] text-[#14161D] text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-                >
-                  Customize Club
-                </button>
-              </div>
-            </section>
-
-            {/* BOX 1: FAN STRATEGY (HOME FORTRESS, GRASSROOTS, VIP, BALANCED) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* LEFT COLUMN (Desktop 4 cols / Mobile 2nd): Fan Strategy + Club Facilities */}
+          <div className="lg:col-span-4 order-2 lg:order-1 flex flex-col gap-4 lg:h-full">
+            {/* BOX 1: FAN STRATEGY (MATCHES REFERENCE SCREENSHOT 2) */}
             <section
               aria-label="Fan Strategy"
               className="courtside-card p-5 flex flex-col gap-3.5"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                    Fan Strategy
-                  </h3>
-                  <p className="text-[11px] text-[#6E7381] mt-0.5">
-                    Set matchday ticket policy, atmosphere &amp; supporter focus.
-                  </p>
-                </div>
-                <span className="text-[11px] font-semibold text-[#14161D] shrink-0">
+                <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
+                  Fan Strategy
+                </h3>
+                <span className="text-[11px] font-semibold text-[#525866] shrink-0">
                   {activeFanStrategy === 'ultras'
-                    ? 'Home Fortress'
+                    ? 'European Standing Wall'
                     : activeFanStrategy === 'community'
-                    ? 'Grassroots'
+                    ? 'Community & Family'
                     : activeFanStrategy === 'corporate'
-                    ? 'VIP'
-                    : 'Balanced'}
+                    ? 'VIP Club Suites'
+                    : 'Balanced Bowl'}
                 </span>
               </div>
+              <p className="text-[12px] text-[#525866] leading-snug -mt-1.5">
+                Passionate European supporter stand, atmosphere &amp; matchday pricing policy.
+              </p>
 
               <div
                 role="radiogroup"
                 aria-label="Select Fan Strategy"
-                className="grid grid-cols-2 gap-2"
+                className="grid grid-cols-2 gap-2.5"
               >
                 {(
                   [
                     {
+                      key: 'balanced',
+                      label: 'Balanced Bowl',
+                      benefit: '+Steady Gate & Fill',
+                      desc: 'Center court & behind goals fill first with balanced crowd spread.',
+                    },
+                    {
                       key: 'ultras',
                       label: 'Home Fortress',
-                      sub: '+2 Home OVR · +15% Crowd · -6% Yield',
+                      benefit: '+2 Home OVR · +15% Crowd',
+                      desc: 'Packs loud standing walls & waving flags behind both goals.',
                     },
                     {
                       key: 'community',
-                      label: 'Grassroots',
-                      sub: '+25% Fan Growth · +8% Crowd',
+                      label: 'Community & Family',
+                      benefit: '+25% Fan Growth',
+                      desc: 'Accessible sideline & upper-deck seating for local families.',
                     },
                     {
                       key: 'corporate',
-                      label: 'VIP',
-                      sub: '+20% Ticket Yield · +8% Sponsors · -1 Home OVR',
-                    },
-                    {
-                      key: 'balanced',
-                      label: 'Balanced',
-                      sub: 'Standard Gate Yield · +0 OVR',
+                      label: 'Courtside & VIP',
+                      benefit: '+20% Ticket Yield',
+                      desc: 'Prioritizes courtside rows & premium corporate club boxes.',
                     },
                   ] as const
                 ).map((item) => {
@@ -2360,19 +2402,30 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                       role="radio"
                       aria-checked={isActive}
                       onClick={() => useGameStore.getState().setFanStrategy(item.key)}
-                      className={`p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col gap-1 min-h-[60px] ${
+                      className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-2 min-h-[112px] touch-manipulation ${
                         isActive
-                          ? 'bg-[#18191F] text-white border-[#18191F]'
-                          : 'bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] border-black/[0.05]'
+                          ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_18px_rgba(20,22,29,0.08)]'
+                          : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
                       }`}
                     >
-                      <span className="text-xs font-bold">{item.label}</span>
-                      <span
-                        className={`text-[10px] leading-snug ${
-                          isActive ? 'text-zinc-300' : 'text-[#6E7381]'
-                        }`}
-                      >
-                        {item.sub}
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="text-[12px] font-bold text-[#14161D] leading-tight">
+                            {item.label}
+                          </span>
+                          {isActive && (
+                            <i
+                              aria-hidden="true"
+                              className="fas fa-check text-[#18191F] text-[11px] shrink-0 mt-0.5"
+                            />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#15803D] block leading-snug">
+                          {item.benefit}
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] text-[#525866] leading-snug">
+                        {item.desc}
                       </span>
                     </button>
                   );
@@ -2380,61 +2433,145 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
             </section>
 
-            {/* BOX 2: CLUB FACILITIES */}
+            {/* BOX 2: CLUB FACILITIES (MATCHES REFERENCE SCREENSHOT 2) */}
             <section
               aria-label="Club Facilities"
-              className="courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className="courtside-card p-5 flex flex-col gap-3.5 lg:flex-1"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                    Club Facilities
-                  </h3>
-                  <p className="text-[11px] text-[#6E7381] mt-0.5">
-                    Youth Academy campus &amp; Sports Medicine department upgrades.
-                  </p>
-                </div>
-                <span className="text-[11px] font-medium text-[#6E7381] tabular-nums shrink-0">
-                  {infraUsedThisSeason}/2 upgrades
+                <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
+                  Club Facilities
+                </h3>
+                <span className="text-[11px] font-semibold text-[#525866] tabular-nums shrink-0">
+                  HQ Level {Math.min(5, Math.max(1, Math.round((academyLevel + medicalLevel) / 2)))}
                 </span>
               </div>
+              <p className="text-[12px] text-[#525866] -mt-2 truncate">
+                {(venueDraft?.arenaName?.trim() || analytics.arenaName)} · {formatNum(liveClubCapacity)} seats
+              </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Youth Academy & Medical Center Clickable Recessed Tiles */}
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={onUpgradeAcademy}
-                  className="p-3.5 rounded-2xl bg-[#F5F4F0] hover:bg-[#EAE8E1] text-left transition cursor-pointer"
+                  className="p-3.5 rounded-[18px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[96px] touch-manipulation"
                 >
-                  <div className="text-xs font-bold text-[#14161D] tabular-nums">
-                    Youth Academy (Lvl {academyLevel}/5)
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#525866]">
+                      Youth Academy
+                    </span>
+                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
+                      →
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[#6E7381] mt-1 tabular-nums">
-                    {academyLevel < 5
-                      ? `Upgrade · ${formatMoney(academyCost, country)}`
-                      : 'Maximum Level Reached'}
+                  <div className="flex items-baseline gap-1 tabular-nums">
+                    <span className="text-[17px] font-extrabold text-[#14161D]">
+                      Level {academyLevel}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#686D7B]">/ 5</span>
+                  </div>
+                  <div className="text-[10.5px] text-[#525866] truncate tabular-nums">
+                    {youthSlotLimit} slots ·{' '}
+                    {academyLevel < 5 ? formatMoney(academyCost, country) : 'Maxed'}
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={onUpgradeMedical}
-                  className="p-3.5 rounded-2xl bg-[#F5F4F0] hover:bg-[#EAE8E1] text-left transition cursor-pointer"
+                  className="p-3.5 rounded-[18px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[96px] touch-manipulation"
                 >
-                  <div className="text-xs font-bold text-[#14161D] tabular-nums">
-                    Medical Dept (Lvl {medicalLevel}/5)
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#525866]">
+                      Medical Center
+                    </span>
+                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
+                      →
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[#6E7381] mt-1 tabular-nums">
-                    {medicalLevel < 5
-                      ? `Upgrade · ${formatMoney(medicalCost, country)}`
-                      : 'Maximum Level Reached'}
+                  <div className="flex items-baseline gap-1 tabular-nums">
+                    <span className="text-[17px] font-extrabold text-[#14161D]">
+                      Level {medicalLevel}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#686D7B]">/ 5</span>
                   </div>
+                  <div className="text-[10.5px] text-[#525866] truncate tabular-nums">
+                    {medicalLevel < 5 ? formatMoney(medicalCost, country) : 'Peak Recovery'}
+                  </div>
+                </button>
+              </div>
+
+              {/* Recessed 3-Row Venue Status Summary */}
+              <div className="rounded-[18px] bg-[#F6F5F1] px-3.5 py-3 flex flex-col gap-2 text-[12px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#525866]">Matchday Attendance</span>
+                  <span className="font-bold text-[#14161D] tabular-nums">
+                    {liveUtilPct}% · {formatNum(liveClubAttendance)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#525866]">Supporter Stand</span>
+                  <span className="font-bold text-[#14161D] truncate">
+                    {activeFanStrategy === 'ultras'
+                      ? 'Active · Jumping Wall'
+                      : activeFanStrategy === 'corporate'
+                      ? 'VIP Club Boxes'
+                      : activeFanStrategy === 'community'
+                      ? 'Family Sections'
+                      : 'Balanced Bowl'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#525866]">Bowl Architecture</span>
+                  <span className="font-bold text-[#14161D] truncate">
+                    {ARENA_INTERIOR_PRESETS[previewArenaInterior]?.name || 'Euro Cauldron'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Primary CTA Pair matching Screenshot 2 */}
+              <div className="grid grid-cols-2 gap-2.5 pt-1 mt-auto">
+                <button
+                  type="button"
+                  onClick={onShowStadium}
+                  className="min-h-[44px] py-2.5 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  Arena &amp; Upgrades
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenKitStudio ? onOpenKitStudio('identity') : onOpenCustomization()
+                  }
+                  className="min-h-[44px] py-2.5 px-3 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  Customize Club
+                </button>
+              </div>
+
+              {/* Secondary Venue Actions (New Complex & 5-Year Attendance Analytics) */}
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-black/[0.06]">
+                <button
+                  type="button"
+                  onClick={onShowNewBuild}
+                  className="min-h-[38px] py-2 px-3 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  New Arena Complex
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onShowArenaOverview('trend')}
+                  className="min-h-[38px] py-2 px-3 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  5-Year Analytics
                 </button>
               </div>
             </section>
           </div>
 
-          {/* Right Column on Desktop / First on Mobile: Empty 3D Handball Arena + 3. Arena Expansion + 4. New Arena Complex */}
-          <div className="lg:col-span-7 order-1 lg:order-2 flex flex-col gap-4 lg:h-full">
+          {/* RIGHT COLUMN (Desktop 8 cols / Mobile 1st): 3D Arena + Venue Customization Workbench */}
+          <div className="lg:col-span-8 order-1 lg:order-2 flex flex-col gap-4 lg:h-full">
             <CourtSimulationCard
               variant="infrastructure"
               analytics={analytics}
@@ -2445,11 +2582,20 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               hasSupercup={false}
               mediaPressureScore={mediaScore}
               lang={lang}
-              overrideCapacity={liveClubCapacity}
+              overrideCapacity={previewArenaCapacity ?? liveClubCapacity}
               overrideAttendance={0}
-              overrideDesignId={activeArenaDesign}
-              overrideInteriorId={activeArenaInterior}
-              overrideInteriorFeatures={activeInteriorFeatures}
+              overrideDesignId={previewArenaDesign}
+              overrideInteriorId={previewArenaInterior}
+              overrideInteriorFeatures={previewArenaFeatures}
+              overrideCustomConfig={previewArenaCustom}
+              overrideArenaName={
+                venueDraft?.arenaName !== undefined
+                  ? venueDraft.arenaName.trim() || undefined
+                  : undefined
+              }
+              onRenameArena={handleStageArenaName}
+              showCrowdPreview={showInfraCrowd}
+              onToggleCrowdPreview={() => setShowInfraCrowd((prev) => !prev)}
               sponsors={activeSponsorBrands}
               onSimulate={onSimulate}
               onOpenTactics={onOpenPhilosophy}
@@ -2457,265 +2603,999 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               onOpenArena={() => onShowArenaOverview('market')}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:flex-1 items-stretch">
-              {/* BOX 3: ARENA EXPANSION */}
-              <section
-                aria-label="Arena Expansion"
-                className="courtside-card p-5 flex flex-col justify-between gap-3.5"
-              >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                      Arena Expansion
-                    </h3>
-                    <span className="text-[11px] font-medium text-[#6E7381] tabular-nums">
-                      +500 / tier
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[11px] font-medium text-[#525866]">
-                      Current seating bowl
-                    </span>
-                    <span className="text-[24px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-tight mt-0.5">
-                      {formatNum(liveClubCapacity)} / {formatNum(pinnacleCap)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#6E7381] leading-relaxed">
-                    Add tribune seating rings to boost matchday ticket revenue and home-court capacity.
-                  </p>
+            {/* STREAMLINED VENUE CUSTOMIZATION CARD */}
+            <section
+              aria-label="Venue Customization"
+              data-testid="venue-customization-workbench"
+              className="courtside-card p-4 sm:p-5 flex flex-col gap-3.5 lg:flex-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-[15px] sm:text-[16px] font-bold text-[#14161D] tracking-tight">
+                    Venue Customization
+                  </h2>
+                  {previewArenaCapacity !== null && previewArenaCapacity !== liveClubCapacity && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewArenaCapacity(null)}
+                      data-testid="venue-size-preview-reset-chip"
+                      className="text-[11px] font-semibold text-[#14161D] bg-[#F1EFEA] hover:bg-[#E5E2DA] px-2.5 py-0.5 rounded-full transition cursor-pointer whitespace-nowrap tabular-nums"
+                      title={`Previewing ${previewArenaCapacity.toLocaleString()} seats (actual arena: ${liveClubCapacity.toLocaleString()}). Click to return to current size.`}
+                    >
+                      <span className="hidden sm:inline">Size preview: </span>
+                      {previewArenaCapacity.toLocaleString()} · Reset
+                    </button>
+                  )}
                 </div>
-
                 <button
                   type="button"
-                  onClick={onShowStadium}
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  onClick={handleResetVenueDefaults}
+                  data-testid="venue-reset-defaults"
+                  className="text-[12px] font-medium text-[#525866] hover:text-[#14161D] underline underline-offset-4 transition cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  Expand Arena Stands
+                  Reset defaults
                 </button>
-              </section>
+              </div>
 
-              {/* BOX 4: NEW ARENA COMPLEX */}
-              <section
-                aria-label="New Arena Complex"
-                className="courtside-card p-5 flex flex-col justify-between gap-3.5"
-              >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                      New Arena Complex
-                    </h3>
-                    <span className="text-[11px] font-medium text-[#6E7381]">
-                      10–25 yr credit
-                    </span>
+              {/* Clean 2-Row × 4-Col (8-Col Desktop) Category Grid */}
+              {(() => {
+                const effectivePreviewCap = previewArenaCapacity ?? liveClubCapacity;
+                const enabledAtmosphereCount = [
+                  previewArenaCustom.showBroadcastCrew !== false,
+                  previewArenaCustom.showRafterBanners !== false,
+                  previewArenaCustom.showCrowdFlags !== false,
+                  previewArenaCustom.showTierRibbons !== false,
+                ].filter(Boolean).length;
+                const effectiveFeaturesForCount = {
+                  ...previewArenaFeatures,
+                  filledCorners: activeBowlCompat.filledCornersLocked
+                    ? true
+                    : previewArenaFeatures.filledCorners,
+                };
+                const enabledFeatureCount =
+                  Object.values(effectiveFeaturesForCount).filter(Boolean).length +
+                  enabledAtmosphereCount;
+                const activeBowlShort =
+                  ARENA_INTERIOR_PRESETS[previewArenaInterior]?.shortLabel || 'Cauldron';
+                const activeSizeShort =
+                  effectivePreviewCap >= 1000
+                    ? `${(effectivePreviewCap / 1000).toFixed(effectivePreviewCap % 1000 === 0 ? 0 : 1)}K`
+                    : `${effectivePreviewCap}`;
+                const activeCourtShort =
+                  ARENA_DESIGN_PRESETS[previewArenaDesign]?.shortLabel || 'Chevron';
+                const activeRoofShort =
+                  ARENA_ROOF_OPTIONS.find((r) => r.id === (previewArenaCustom.roofOverride || 'auto'))
+                    ?.shortLabel || 'Auto';
+                const activeLightsShort =
+                  ARENA_LIGHTING_OPTIONS.find((l) => l.id === (previewArenaCustom.lightingPreset || 'auto'))
+                    ?.shortLabel || 'Auto';
+                const activeBoardShort =
+                  ARENA_BOARD_OPTIONS.find((b) => b.id === (previewArenaCustom.boardStyle || 'auto'))
+                    ?.shortLabel || 'Auto';
+                const rawColorShort = (
+                  previewArenaCustom.apronColorOverride ||
+                  previewArenaCustom.creaseColorOverride ||
+                  analytics.clubColor ||
+                  '#18191F'
+                ).trim();
+                const activeColorShort = rawColorShort.startsWith('#')
+                  ? rawColorShort.toUpperCase()
+                  : `#${rawColorShort.toUpperCase()}`;
+
+                const tabs: Array<{
+                  id: 'bowl' | 'size' | 'court' | 'color' | 'roof' | 'lights' | 'board' | 'features';
+                  label: string;
+                  value: string;
+                }> = [
+                  { id: 'bowl', label: 'Bowl', value: activeBowlShort },
+                  { id: 'size', label: 'Size', value: activeSizeShort },
+                  { id: 'court', label: 'Court', value: activeCourtShort },
+                  { id: 'color', label: 'Color', value: activeColorShort },
+                  { id: 'roof', label: 'Roof', value: activeRoofShort },
+                  { id: 'lights', label: 'Lights', value: activeLightsShort },
+                  { id: 'board', label: 'Board', value: activeBoardShort },
+                  { id: 'features', label: 'Extras', value: `${enabledFeatureCount} On` },
+                ];
+
+                return (
+                  <div
+                    role="tablist"
+                    aria-label="Venue Customization Categories"
+                    className="grid grid-cols-4 xl:grid-cols-8 gap-1.5"
+                  >
+                    {tabs.map((tab) => {
+                      const isActive = venueCustomTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          data-testid={`venue-tab-${tab.id}`}
+                          onClick={() => setVenueCustomTab(tab.id)}
+                          className={`px-2.5 py-2 rounded-[14px] text-left transition cursor-pointer flex flex-col items-start justify-center min-w-0 touch-manipulation ${
+                            isActive
+                              ? 'bg-[#F1EFEA] text-[#14161D] ring-1 ring-black/[0.06]'
+                              : 'bg-transparent text-[#374151] hover:bg-[#F6F5F1]'
+                          }`}
+                        >
+                          <span className="text-[12px] font-bold leading-tight truncate max-w-full">
+                            {tab.label}
+                          </span>
+                          <span className="text-[10.5px] font-medium leading-tight mt-0.5 text-[#686D7B] truncate max-w-full tabular-nums">
+                            {tab.value}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="flex flex-col">
-                    <span className="text-[11px] font-medium text-[#525866]">
-                      Landmark capacity ceiling
-                    </span>
-                    <span className="text-[24px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-tight mt-0.5">
-                      Up to {formatNum(pinnacleCap)}
-                    </span>
+                );
+              })()}
+
+              <div className="border-t border-black/[0.06] pt-3">
+                {/* BOWL — Clean 2-Column Option Cards */}
+                {venueCustomTab === 'bowl' && (
+                  <div
+                    role="radiogroup"
+                    aria-label="Select 3D Arena Bowl Silhouette"
+                    className="grid grid-cols-2 gap-2.5"
+                  >
+                    {(() => {
+                      const defaultInteriorId = resolveDefaultArenaInterior(state.club);
+                      const isHeritageSelected = previewArenaInterior === defaultInteriorId;
+                      return (
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={isHeritageSelected}
+                          data-testid="bowl-opt-heritage-auto"
+                          onClick={() => handleStageArenaInterior(defaultInteriorId)}
+                          className={`p-3 sm:p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[70px] sm:min-h-[72px] touch-manipulation ${
+                            isHeritageSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[12px] sm:text-[13px] font-bold leading-tight truncate">
+                              Heritage Auto
+                            </span>
+                            {isHeritageSelected ? (
+                              <i aria-hidden="true" className="fas fa-check text-white text-[10px] shrink-0" />
+                            ) : (
+                              <i aria-hidden="true" className="far fa-eye text-[#686D7B] text-[11px] shrink-0" />
+                            )}
+                          </div>
+                          <span
+                            className={`text-[10.5px] sm:text-[11px] leading-snug truncate ${
+                              isHeritageSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            Original · {ARENA_INTERIOR_PRESETS[defaultInteriorId]?.shortLabel}
+                          </span>
+                        </button>
+                      );
+                    })()}
+                    {ARENA_INTERIOR_LIST.map((interiorPreset) => {
+                      const isSelected = previewArenaInterior === interiorPreset.id;
+                      const shapeLabel =
+                        interiorPreset.bowlGeometry === 'multi_purpose_bowl'
+                          ? '3-Tier Oval'
+                          : interiorPreset.bowlGeometry === 'collegiate_pavilion'
+                          ? 'Steel Truss'
+                          : interiorPreset.bowlGeometry === 'civic_coliseum'
+                          ? '360° Pit'
+                          : interiorPreset.bowlGeometry === 'historic_fieldhouse'
+                          ? 'Brick Vault'
+                          : interiorPreset.bowlGeometry === 'halo_dome'
+                          ? 'Light Blades'
+                          : 'Steep Box';
+                      const compactTitle =
+                        interiorPreset.bowlGeometry === 'multi_purpose_bowl'
+                          ? 'Bowl Arena'
+                          : interiorPreset.bowlGeometry === 'historic_fieldhouse'
+                          ? 'Fieldhouse'
+                          : interiorPreset.bowlGeometry === 'collegiate_pavilion'
+                          ? 'Pavilion'
+                          : interiorPreset.name;
+                      return (
+                        <button
+                          key={interiorPreset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          data-testid={`bowl-opt-${interiorPreset.id}`}
+                          onClick={() => handleStageArenaInterior(interiorPreset.id)}
+                          className={`p-3 sm:p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[70px] sm:min-h-[72px] touch-manipulation ${
+                            isSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[12px] sm:text-[13px] font-bold leading-tight truncate">
+                              <span className="sm:hidden">{compactTitle}</span>
+                              <span className="hidden sm:inline">
+                                {interiorPreset.bowlGeometry === 'multi_purpose_bowl'
+                                  ? 'Bowl Arena'
+                                  : interiorPreset.name}
+                              </span>
+                            </span>
+                            {isSelected ? (
+                              <i aria-hidden="true" className="fas fa-check text-white text-[10px] shrink-0" />
+                            ) : (
+                              <i aria-hidden="true" className="far fa-eye text-[#686D7B] text-[11px] shrink-0" />
+                            )}
+                          </div>
+                          <span
+                            className={`text-[10.5px] sm:text-[11px] leading-snug truncate ${
+                              isSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            {isSelected ? `Previewing · ${shapeLabel}` : `${shapeLabel} · Free switch`}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <p className="text-[11px] text-[#6E7381] leading-relaxed">
-                    Commission a multi-tier modern handball palace via cash treasury or municipal credit (+10 Impact).
-                  </p>
+                )}
+
+                {/* SIZE — Interactive Arena Scale Preview (Does not mutate actual club capacity) */}
+                {venueCustomTab === 'size' &&
+                  (() => {
+                    const effectiveCap = previewArenaCapacity ?? liveClubCapacity;
+                    const isPreviewingOther =
+                      previewArenaCapacity !== null && previewArenaCapacity !== liveClubCapacity;
+                    const previewTier = resolveArenaScaleTier(effectiveCap, {
+                      vipEnabled: previewArenaFeatures.vipSuites,
+                    });
+                    return (
+                      <div className="space-y-3" data-testid="venue-size-preview-panel">
+                        <div className="rounded-[16px] bg-[#F6F5F1] p-3.5 space-y-2.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-medium text-[#525866]">
+                                {isPreviewingOther
+                                  ? `Scale Preview · Current arena: ${liveClubCapacity.toLocaleString()} seats`
+                                  : 'Current Club Arena Scale'}
+                              </div>
+                              <div className="text-[15px] font-bold text-[#14161D] tabular-nums flex items-baseline gap-2">
+                                <span>{effectiveCap.toLocaleString()} seats</span>
+                                <span className="text-[11.5px] font-semibold text-[#525866]">
+                                  {previewTier.label}
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-medium text-[#525866] tabular-nums shrink-0">
+                              {previewTier.lowerRows} lower
+                              {previewTier.upperRows > 0
+                                ? ` · ${previewTier.upperRows} upper rows`
+                                : ' rows'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <span className="text-[10.5px] font-semibold text-[#686D7B] tabular-nums shrink-0">
+                              1K
+                            </span>
+                            <input
+                              type="range"
+                              min={1000}
+                              max={30000}
+                              step={500}
+                              aria-label="Preview arena capacity"
+                              data-testid="venue-size-slider"
+                              value={Math.max(1000, Math.min(30000, effectiveCap))}
+                              onChange={(e) => setPreviewArenaCapacity(Number(e.target.value))}
+                              className="w-full h-1.5 rounded-full bg-black/15 accent-[#18191F] cursor-pointer"
+                            />
+                            <span className="text-[10.5px] font-semibold text-[#686D7B] tabular-nums shrink-0">
+                              30K
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            data-testid="venue-size-opt-current"
+                            onClick={() => setPreviewArenaCapacity(null)}
+                            className={`p-2.5 sm:p-3 rounded-[14px] border text-left transition cursor-pointer flex flex-col justify-between gap-0.5 min-h-[60px] touch-manipulation ${
+                              !isPreviewingOther
+                                ? 'bg-[#18191F] text-white border-[#18191F]'
+                                : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                            }`}
+                          >
+                            <span className="text-[12px] font-bold truncate">Current</span>
+                            <span
+                              className={`text-[10.5px] tabular-nums truncate ${
+                                !isPreviewingOther ? 'text-white/75' : 'text-[#525866]'
+                              }`}
+                            >
+                              {liveClubCapacity.toLocaleString()} seats
+                            </span>
+                          </button>
+
+                          {ARENA_SIZE_PREVIEW_PRESETS.map((preset) => {
+                            const isSelected =
+                              isPreviewingOther && previewArenaCapacity === preset.capacity;
+                            return (
+                              <button
+                                key={preset.capacity}
+                                type="button"
+                                data-testid={`venue-size-opt-${preset.capacity}`}
+                                onClick={() => setPreviewArenaCapacity(preset.capacity)}
+                                className={`p-2.5 sm:p-3 rounded-[14px] border text-left transition cursor-pointer flex flex-col justify-between gap-0.5 min-h-[60px] touch-manipulation ${
+                                  isSelected
+                                    ? 'bg-[#18191F] text-white border-[#18191F]'
+                                    : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                                }`}
+                              >
+                                <span className="text-[12px] font-bold tabular-nums truncate">
+                                  {preset.label}
+                                </span>
+                                <span
+                                  className={`text-[10.5px] truncate ${
+                                    isSelected ? 'text-white/75' : 'text-[#525866]'
+                                  }`}
+                                >
+                                  {preset.tierLabel}
+                                </span>
+                              </button>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            data-testid="venue-size-expand-cta"
+                            onClick={() => onShowArenaOverview('expansion')}
+                            className="p-2.5 sm:p-3 rounded-[14px] border border-black/[0.08] bg-white hover:bg-[#F6F5F1] text-[#14161D] text-left transition cursor-pointer flex flex-col justify-between gap-0.5 min-h-[60px] touch-manipulation"
+                          >
+                            <span className="text-[12px] font-bold truncate">Expand Arena →</span>
+                            <span className="text-[10.5px] text-[#525866] truncate">
+                              Fund real seats
+                            </span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <span className="text-[11px] text-[#525866]">
+                            Visual scale preview only — real capacity changes in Arena Expansion.
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="venue-size-crowd-toggle"
+                            onClick={() => setShowInfraCrowd((prev) => !prev)}
+                            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation ${
+                              showInfraCrowd
+                                ? 'bg-[#18191F] text-white'
+                                : 'bg-[#F1EFEA] hover:bg-[#E5E2DA] text-[#14161D]'
+                            }`}
+                          >
+                            {showInfraCrowd ? 'Crowd Preview: On' : 'Preview with Crowd'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                {/* COURT — Clean 2×2 Swatch Cards */}
+                {venueCustomTab === 'court' && (
+                  <div
+                    role="radiogroup"
+                    aria-label="Select 40x20m Handball Court Surface"
+                    className="grid grid-cols-2 gap-2.5"
+                  >
+                    {ARENA_DESIGN_LIST.map((preset) => {
+                      const isSelected = previewArenaDesign === preset.id;
+                      const dotColor = preset.floorStops[1];
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          data-testid={`court-opt-${preset.id}`}
+                          onClick={() => handleStageArenaDesign(preset.id)}
+                          className={`p-3 sm:p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[70px] sm:min-h-[74px] touch-manipulation ${
+                            isSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
+                                isSelected ? 'border-white/50' : 'border-black/15'
+                              }`}
+                              style={{ backgroundColor: dotColor }}
+                            />
+                            <span className="text-[12px] sm:text-[13px] font-bold truncate">{preset.name}</span>
+                          </div>
+                          <span
+                            className={`text-[10.5px] sm:text-[11px] leading-snug truncate ${
+                              isSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            {preset.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* COLOR — Clean Single-Target Swatch Picker */}
+                {venueCustomTab === 'color' && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F5F4F0] max-w-full overflow-x-auto no-scrollbar">
+                        {(
+                          [
+                            { id: 'apron', label: 'Court Border' },
+                            { id: 'crease', label: 'Goal Crease' },
+                            { id: 'seats', label: 'Seats' },
+                          ] as const
+                        ).map((target) => (
+                          <button
+                            key={target.id}
+                            type="button"
+                            onClick={() => setVenueColorTarget(target.id)}
+                            className={`px-3 py-1.5 min-h-[34px] rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                              venueColorTarget === target.id
+                                ? 'bg-[#18191F] text-white'
+                                : 'text-[#525866] hover:text-[#14161D]'
+                            }`}
+                          >
+                            {target.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#525866] cursor-pointer shrink-0 min-h-[36px]">
+                        <span>Custom</span>
+                        <input
+                          type="color"
+                          aria-label={`Custom ${venueColorTarget} color`}
+                          data-testid={`color-picker-${venueColorTarget}`}
+                          value={
+                            venueColorTarget === 'apron'
+                              ? previewArenaCustom.apronColorOverride || analytics.clubColor
+                              : venueColorTarget === 'crease'
+                              ? previewArenaCustom.creaseColorOverride ||
+                                previewArenaCustom.apronColorOverride ||
+                                analytics.arenaColors.courtPaintColor
+                              : previewArenaCustom.seatColorOverride ||
+                                ARENA_INTERIOR_PRESETS[previewArenaInterior]?.emptySeatHex ||
+                                '#2B3A54'
+                          }
+                          onChange={(e) => {
+                            if (venueColorTarget === 'apron') {
+                              handleStageArenaCustom({ apronColorOverride: e.target.value });
+                            } else if (venueColorTarget === 'crease') {
+                              handleStageArenaCustom({ creaseColorOverride: e.target.value });
+                            } else {
+                              handleStageArenaCustom({ seatColorOverride: e.target.value });
+                            }
+                          }}
+                          className="w-6 h-6 rounded-md border border-black/15 cursor-pointer bg-transparent p-0"
+                        />
+                      </label>
+                    </div>
+
+                    {(() => {
+                      const palette =
+                        venueColorTarget === 'apron'
+                          ? [
+                              { hex: '', label: 'Club', preview: analytics.clubColor },
+                              { hex: '#D92B2B', label: 'Crimson', preview: '#D92B2B' },
+                              { hex: '#1D4ED8', label: 'Royal', preview: '#1D4ED8' },
+                              { hex: '#0F766E', label: 'Teal', preview: '#0F766E' },
+                              { hex: '#15803D', label: 'Green', preview: '#15803D' },
+                              { hex: '#D97706', label: 'Amber', preview: '#D97706' },
+                              { hex: '#6D28D9', label: 'Violet', preview: '#6D28D9' },
+                              { hex: '#0F172A', label: 'Obsidian', preview: '#0F172A' },
+                            ]
+                          : venueColorTarget === 'crease'
+                          ? [
+                              { hex: '', label: 'Auto', preview: analytics.arenaColors.courtPaintColor },
+                              { hex: '#DC2626', label: 'Red', preview: '#DC2626' },
+                              { hex: '#2563EB', label: 'Blue', preview: '#2563EB' },
+                              { hex: '#059669', label: 'Emerald', preview: '#059669' },
+                              { hex: '#EA580C', label: 'Orange', preview: '#EA580C' },
+                              { hex: '#CA8A04', label: 'Gold', preview: '#CA8A04' },
+                              { hex: '#7C3AED', label: 'Purple', preview: '#7C3AED' },
+                              { hex: '#1E293B', label: 'Navy', preview: '#1E293B' },
+                            ]
+                          : [
+                              {
+                                hex: '',
+                                label: 'Auto',
+                                preview:
+                                  ARENA_INTERIOR_PRESETS[previewArenaInterior]?.emptySeatHex || '#2B3A54',
+                              },
+                              { hex: analytics.clubColor, label: 'Club', preview: analytics.clubColor },
+                              { hex: '#1E3A8A', label: 'Cobalt', preview: '#1E3A8A' },
+                              { hex: '#991B1B', label: 'Burgundy', preview: '#991B1B' },
+                              { hex: '#14532D', label: 'Forest', preview: '#14532D' },
+                              { hex: '#334155', label: 'Graphite', preview: '#334155' },
+                              { hex: '#92400E', label: 'Oak', preview: '#92400E' },
+                              { hex: '#0F172A', label: 'Jet', preview: '#0F172A' },
+                            ];
+                      const currentVal =
+                        venueColorTarget === 'apron'
+                          ? previewArenaCustom.apronColorOverride || ''
+                          : venueColorTarget === 'crease'
+                          ? previewArenaCustom.creaseColorOverride || ''
+                          : previewArenaCustom.seatColorOverride || '';
+
+                      return (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {palette.map((swatch) => {
+                            const isSelected = currentVal === swatch.hex;
+                            return (
+                              <button
+                                key={`${venueColorTarget}-${swatch.label}`}
+                                type="button"
+                                data-testid={`${venueColorTarget}-swatch-${swatch.label.toLowerCase()}`}
+                                onClick={() => {
+                                  if (venueColorTarget === 'apron') {
+                                    handleStageArenaCustom({
+                                      apronColorOverride: swatch.hex || undefined,
+                                    });
+                                  } else if (venueColorTarget === 'crease') {
+                                    handleStageArenaCustom({
+                                      creaseColorOverride: swatch.hex || undefined,
+                                    });
+                                  } else {
+                                    handleStageArenaCustom({
+                                      seatColorOverride: swatch.hex || undefined,
+                                    });
+                                  }
+                                }}
+                                className={`min-h-[42px] px-3 py-2 rounded-[14px] border text-left transition cursor-pointer flex items-center gap-2 ${
+                                  isSelected
+                                    ? 'bg-[#18191F] text-white border-[#18191F]'
+                                    : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                                }`}
+                              >
+                                <span
+                                  className={`w-3.5 h-3.5 rounded-full border shrink-0 ${
+                                    isSelected ? 'border-white/50' : 'border-black/20'
+                                  }`}
+                                  style={{ backgroundColor: swatch.preview }}
+                                />
+                                <span className="text-[12px] font-semibold truncate">
+                                  {swatch.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {/* ROOF */}
+                {venueCustomTab === 'roof' && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {ARENA_ROOF_OPTIONS.map((opt) => {
+                      const isSelected = (previewArenaCustom.roofOverride || 'auto') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            handleStageArenaCustom({ roofOverride: opt.id as ArenaRoofOverrideId })
+                          }
+                          className={`p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[72px] ${
+                            isSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F]'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-bold truncate">{opt.label}</span>
+                            {isSelected && (
+                              <i aria-hidden="true" className="fas fa-check text-white text-[10px]" />
+                            )}
+                          </div>
+                          <span
+                            className={`text-[11px] leading-snug truncate ${
+                              isSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            {opt.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* LIGHTS */}
+                {venueCustomTab === 'lights' && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {ARENA_LIGHTING_OPTIONS.map((opt) => {
+                      const isSelected = (previewArenaCustom.lightingPreset || 'auto') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            handleStageArenaCustom({
+                              lightingPreset: opt.id as ArenaLightingPresetId,
+                            })
+                          }
+                          className={`p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[72px] ${
+                            isSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F]'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-bold truncate">{opt.label}</span>
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                              style={{ backgroundColor: opt.swatch }}
+                            />
+                          </div>
+                          <span
+                            className={`text-[11px] leading-snug truncate ${
+                              isSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            {opt.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* BOARD */}
+                {venueCustomTab === 'board' && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {ARENA_BOARD_OPTIONS.map((opt) => {
+                      const isSelected = (previewArenaCustom.boardStyle || 'auto') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            handleStageArenaCustom({ boardStyle: opt.id as ArenaBoardStyleId })
+                          }
+                          className={`p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[72px] ${
+                            isSelected
+                              ? 'bg-[#18191F] text-white border-[#18191F]'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-bold truncate">{opt.label}</span>
+                            {isSelected && (
+                              <i aria-hidden="true" className="fas fa-check text-white text-[10px]" />
+                            )}
+                          </div>
+                          <span
+                            className={`text-[11px] leading-snug truncate ${
+                              isSelected ? 'text-white/75' : 'text-[#525866]'
+                            }`}
+                          >
+                            {opt.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* EXTRAS / FEATURES */}
+                {venueCustomTab === 'features' && (
+                  <div
+                    role="group"
+                    aria-label="Toggle Arena Interior & Broadcast Features"
+                    className="grid grid-cols-2 sm:grid-cols-3 gap-2"
+                  >
+                    {(
+                      [
+                        { key: 'filledCorners', label: 'Filled Corners' },
+                        { key: 'vipSuites', label: 'VIP Suites' },
+                        { key: 'pressSeats', label: 'Press Seats' },
+                        { key: 'centerJumbotron', label: 'Center Jumbotron' },
+                        { key: 'standingTerrace', label: 'Standing Terrace' },
+                      ] as const
+                    ).map((feat) => {
+                      const isLockedBuiltIn =
+                        feat.key === 'filledCorners' && activeBowlCompat.filledCornersLocked;
+                      const isEnabled = isLockedBuiltIn ? true : previewArenaFeatures[feat.key];
+                      return (
+                        <button
+                          key={feat.key}
+                          type="button"
+                          aria-pressed={isEnabled}
+                          aria-disabled={isLockedBuiltIn}
+                          disabled={isLockedBuiltIn}
+                          data-testid={`feature-toggle-${feat.key}`}
+                          title={
+                            isLockedBuiltIn
+                              ? '360° wrap bowls include seamless filled corners automatically.'
+                              : undefined
+                          }
+                          onClick={() => {
+                            if (!isLockedBuiltIn) handleStageArenaFeature(feat.key);
+                          }}
+                          className={`px-3.5 py-2.5 rounded-[14px] border text-left transition flex items-center justify-between gap-1.5 min-h-[44px] ${
+                            isLockedBuiltIn
+                              ? 'bg-[#ECEAE3] text-[#525866] border-transparent cursor-default'
+                              : isEnabled
+                              ? 'bg-[#18191F] text-white border-[#18191F] cursor-pointer'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent cursor-pointer'
+                          }`}
+                        >
+                          <span className="text-[12px] font-semibold truncate">{feat.label}</span>
+                          <span
+                            className={`text-[10.5px] font-semibold shrink-0 ${
+                              isLockedBuiltIn
+                                ? 'text-[#525866]'
+                                : isEnabled
+                                ? 'text-emerald-300'
+                                : 'text-[#686D7B]'
+                            }`}
+                          >
+                            {isLockedBuiltIn ? '360°' : isEnabled ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {(
+                      [
+                        { key: 'showBroadcastCrew', label: 'TV Broadcast Crew' },
+                        { key: 'showRafterBanners', label: 'Rafter Banners' },
+                        { key: 'showCrowdFlags', label: 'Crowd Flags' },
+                        { key: 'showTierRibbons', label: 'LED Ribbons' },
+                      ] as const
+                    ).map((atmo) => {
+                      const isEnabled = previewArenaCustom[atmo.key] !== false;
+                      return (
+                        <button
+                          key={atmo.key}
+                          type="button"
+                          aria-pressed={isEnabled}
+                          data-testid={`feature-toggle-${atmo.key}`}
+                          onClick={() => handleStageArenaCustom({ [atmo.key]: !isEnabled })}
+                          className={`px-3.5 py-2.5 rounded-[14px] border text-left transition cursor-pointer flex items-center justify-between gap-1.5 min-h-[44px] ${
+                            isEnabled
+                              ? 'bg-[#18191F] text-white border-[#18191F]'
+                              : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
+                          }`}
+                        >
+                          <span className="text-[12px] font-semibold truncate">{atmo.label}</span>
+                          <span
+                            className={`text-[10.5px] font-semibold shrink-0 ${
+                              isEnabled ? 'text-emerald-300' : 'text-[#686D7B]'
+                            }`}
+                          >
+                            {isEnabled ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Clean Bottom 3D Upgrade Preview Bar */}
+              {hasUnsavedVenueChanges && (
+                <div
+                  data-testid="venue-upgrade-preview-bar"
+                  className="mt-auto pt-3.5 border-t border-black/[0.06] flex flex-col gap-2.5"
+                >
+                  <div className="flex items-end justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
+                        3D Upgrade Preview
+                      </div>
+                      <div className="text-[12.5px] font-semibold text-[#14161D] truncate">
+                        Live preview active in 3D arena
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
+                        Final Price
+                      </div>
+                      <div className="text-[14px] font-bold text-[#14161D]">Free</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setVenueDraft(null)}
+                      data-testid="venue-discard-btn"
+                      className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation"
+                    >
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyVenueChanges}
+                      data-testid="venue-apply-btn"
+                      className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation"
+                    >
+                      Apply Changes
+                    </button>
+                  </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onShowNewBuild}
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  Commission New Arena
-                </button>
-              </section>
-            </div>
+              )}
+            </section>
           </div>
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 5: BOARD & MANAGER (3D BOARDROOM TABLE + 6 SURROUNDING BENTO BOXES) */}
+      {/* TAB 5: BOARD (3D BOARDROOM + 6 EXECUTIVE CARDS + CLUB STUDIO)         */}
       {/* ===================================================================== */}
       {activeTab === 'board' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 lg:gap-[18px] items-stretch">
-          {/* LEFT COLUMN: 1. Manager Overview + 2. Club Impact */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
-            {/* BOX 1: MANAGER OVERVIEW */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {/* LEFT COLUMN: 1. Manager Overview + 2. Board Vision */}
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
+            {/* BOX 1: MANAGER OVERVIEW (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
               aria-label="Manager Overview"
               className="max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5"
             >
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ClubLogo
-                    club={state.club}
-                    name={analytics.clubFullName}
-                    clubId={analytics.clubId}
-                    color={analytics.clubColor}
-                    color2={analytics.clubColor2}
-                    logo={analytics.clubLogo}
-                    fallbackLogo={analytics.clubFallbackLogo}
-                    className="w-8 h-8 rounded-lg object-contain shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight truncate">
-                      Manager Overview
-                    </h3>
-                    <span className="text-[11px] font-medium text-[#525866] block truncate">
-                      {state.managerName || 'General Manager'}
-                    </span>
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#F5F4F0] text-[#14161D] text-[11px] font-bold tabular-nums shrink-0">
-                  Yr {analytics.coachSummary.tenureYears}
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                  Manager Overview
+                </h3>
+                <span className="text-[11px] font-medium text-[#525866] tabular-nums shrink-0">
+                  Yr {state.year}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                  <span className="text-[10px] font-medium text-[#525866] block">
-                    Career win rate
-                  </span>
-                  <span className="text-[16px] font-extrabold text-[#14161D] tabular-nums block mt-0.5">
-                    {analytics.coachSummary.careerWinRate}%
-                  </span>
-                </div>
-                <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                  <span className="text-[10px] font-medium text-[#525866] block">
-                    Archetype
-                  </span>
-                  <span className="text-[12px] font-bold text-[#14161D] block mt-1 truncate">
-                    {analytics.coachSummary.gmArchetype}
-                  </span>
-                </div>
+              <div className="flex flex-col -mt-1">
+                <span className="text-[18px] font-extrabold text-[#14161D] tracking-tight truncate">
+                  {state.managerName || 'General Manager'}
+                </span>
+                <span className="text-[12px] text-[#525866] mt-0.5 tabular-nums">
+                  {analytics.coachSummary.tenureYears}{' '}
+                  {analytics.coachSummary.tenureYears === 1 ? 'season' : 'seasons'} managed ·{' '}
+                  {state.totals?.trophies || 0}{' '}
+                  {(state.totals?.trophies || 0) === 1 ? 'trophy' : 'trophies'}
+                </span>
               </div>
 
-              <div className="bg-[#F6F5F1] rounded-2xl px-3.5 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium text-[#525866]">
-                    Current board mandate
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={onOpenSkills}
+                  className="bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-[18px] px-3.5 py-3 text-left transition cursor-pointer flex flex-col justify-between gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#525866]">
+                      GM Points
+                    </span>
+                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
+                      →
+                    </span>
+                  </div>
+                  <span className="text-[20px] font-extrabold text-[#14161D] tabular-nums leading-none">
+                    {state.skillPoints || 0}
                   </span>
-                  <span className="text-[10px] font-bold text-[#14161D] tabular-nums">
-                    Top {state.boardTargetPos || 8}
+                </button>
+                <button
+                  type="button"
+                  onClick={onShowImpact}
+                  className="bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-[18px] px-3.5 py-3 text-left transition cursor-pointer flex flex-col justify-between gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#525866]">
+                      Shields
+                    </span>
+                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
+                      →
+                    </span>
+                  </div>
+                  <span className="text-[20px] font-extrabold text-[#14161D] tabular-nums leading-none">
+                    {analytics.executiveRatings.immunityShields}
                   </span>
-                </div>
-                <p className="text-[12px] font-semibold text-[#14161D] leading-snug mt-0.5 line-clamp-2">
-                  {state.boardExpectation || 'Mid-table consolidation'}
-                </p>
+                </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={onOpenProfile}
-                  className="flex-1 min-h-[40px] py-2 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  Manager Dossier
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenBoardExpectations}
-                  className="min-h-[40px] py-2 px-3.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  Mandate
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between pt-1.5 border-t border-black/[0.05]">
-                <button
-                  type="button"
-                  onClick={onOpenClubProfile}
-                  className="text-[11px] font-semibold text-[#525866] hover:text-[#14161D] cursor-pointer transition"
-                >
-                  Club Heritage →
+                  <span>Full Manager Profile</span>
+                  <span aria-hidden="true">→</span>
                 </button>
                 <button
                   type="button"
                   onClick={onRetire}
-                  className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer transition"
+                  className="w-full min-h-[40px] py-2 px-4 rounded-full bg-[#FFF7F7] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#C83232] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  Retire Career
+                  Resign Post
                 </button>
               </div>
             </section>
 
-            {/* BOX 2: CLUB IMPACT */}
+            {/* BOX 2: BOARD VISION (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
-              aria-label="Club Impact"
+              aria-label="Board Vision"
               className="max-lg:order-3 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
             >
-              <div className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                    Club Impact
+                    Board Vision
                   </h3>
-                  <span className="text-[11px] font-medium text-[#6E7381] tabular-nums">
-                    {analytics.executiveRatings.immunityShields}{' '}
-                    {analytics.executiveRatings.immunityShields === 1 ? 'shield' : 'shields'}
+                  <span className="text-[11px] font-medium text-[#525866] tabular-nums shrink-0">
+                    {boardRoadmapSummary.yearProgressLabel}
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-medium text-[#525866]">
-                    Board standing score
-                  </span>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-[28px] xl:text-[30px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-none">
-                      {analytics.executiveRatings.impactScore}
-                    </span>
-                    <span className="text-xs font-semibold text-[#525866] tabular-nums">/ 100</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-[#EFECE5] overflow-hidden mt-0.5">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, analytics.executiveRatings.impactScore))}%`,
-                        backgroundColor:
-                          analytics.executiveRatings.impactScore >= 72
-                            ? '#15803D'
-                            : analytics.executiveRatings.impactScore >= 45
-                            ? '#DF642A'
-                            : '#C83232',
-                      }}
-                    />
-                  </div>
+                <div className="text-[13px] font-bold text-[#14161D] -mt-1 leading-snug">
+                  {boardRoadmapSummary.title}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                    <span className="text-[10px] font-medium text-[#525866] block">
-                      Trophy count
-                    </span>
-                    <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                      {analytics.trophyCollection.clubTotal} total
-                    </span>
-                  </div>
-                  <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                    <span className="text-[10px] font-medium text-[#525866] block">
-                      Position
-                    </span>
-                    <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5 truncate">
-                      {analytics.gamesPlayed > 0
-                        ? `#${analytics.rankPos} of ${analytics.leagueSize}`
-                        : `Pre-Season · #${analytics.rankPos}`}
-                    </span>
-                  </div>
+                <div className="flex flex-col gap-2">
+                  {boardRoadmapSummary.goals.length > 0 ? (
+                    boardRoadmapSummary.goals.map((goal) => (
+                      <button
+                        key={goal.id}
+                        type="button"
+                        onClick={onOpenRoadmap}
+                        className="w-full text-left bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-[16px] px-3.5 py-2.5 transition cursor-pointer"
+                      >
+                        <div className="text-[12px] font-semibold text-[#14161D] leading-snug">
+                          {goal.title}
+                        </div>
+                        <div className="text-[11px] text-[#525866] mt-0.5 tabular-nums">
+                          Progress: {goal.progressLabel}
+                        </div>
+                      </button>
+                    ))
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenBoardExpectations}
+                      className="w-full text-left bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-[16px] px-3.5 py-2.5 transition cursor-pointer"
+                    >
+                      <div className="text-[12px] font-semibold text-[#14161D] leading-snug">
+                        {state.boardExpectation || `Finish Top ${state.boardTargetPos || 8}`}
+                      </div>
+                      <div className="text-[11px] text-[#525866] mt-0.5 tabular-nums">
+                        Mandate · Top {state.boardTargetPos || 8}
+                      </div>
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onShowImpact}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-              >
-                Open Club Impact
-              </button>
+              <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] text-[11px]">
+                <button
+                  type="button"
+                  onClick={onOpenRoadmap}
+                  className="font-semibold text-[#14161D] hover:underline cursor-pointer"
+                >
+                  Open Roadmap →
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenClubProfile}
+                  className="font-semibold text-[#525866] hover:text-[#14161D] cursor-pointer"
+                >
+                  Club Heritage
+                </button>
+              </div>
             </section>
           </div>
 
-          {/* CENTER COLUMN: 3D Boardroom Table + Bottom Pair (Board Roadmap & Manager Skills) */}
-          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
+          {/* CENTER COLUMN: 3D Boardroom Table + Bottom Pair (Club Impact & Media Strategy) */}
+          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
               <BoardroomTableCard
                 club={state.club}
@@ -2744,253 +3624,352 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               />
             </div>
 
-            <div className="contents lg:grid lg:grid-cols-2 lg:gap-[18px] lg:flex-1 items-stretch">
-              {/* BOX 4: BOARD ROADMAP */}
+            <div className="contents lg:grid lg:grid-cols-2 lg:gap-4 lg:flex-1 items-stretch">
+              {/* BOX 3: CLUB IMPACT (MATCHES REFERENCE SCREENSHOT 1) */}
               <section
-                aria-label="Board Roadmap"
-                className="max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-3.5 h-full"
+                aria-label="Club Impact"
+                className="max-lg:order-4 courtside-card p-5 flex flex-col justify-between gap-4 h-full"
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                      Board Roadmap
+                      Club Impact
                     </h3>
-                    <span className="text-[11px] font-semibold text-[#6E7381] tabular-nums">
-                      {boardRoadmapSummary.horizonLabel}
+                    <span className="text-[13px] font-extrabold text-[#14161D] tabular-nums">
+                      {analytics.executiveRatings.impactScore}%
                     </span>
                   </div>
 
-                  <div className="flex flex-col">
-                    <span className="text-[11px] font-medium text-[#525866] truncate">
-                      {boardRoadmapSummary.title}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-[#525866]">
+                      Board Confidence
                     </span>
-                    <span className="text-[26px] xl:text-[28px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-tight mt-0.5">
-                      {boardRoadmapSummary.completedGoals} / {boardRoadmapSummary.totalGoals} Goals
-                    </span>
+                    <div className="h-2.5 w-full rounded-full bg-[#EFECE5] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#18191F] transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, analytics.executiveRatings.impactScore))}%`,
+                        }}
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                      <span className="text-[10px] font-medium text-[#525866] block">
-                        Confidence
-                      </span>
-                      <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                        {boardRoadmapSummary.confidence}%
-                      </span>
-                    </div>
-                    <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                      <span className="text-[10px] font-medium text-[#525866] block">
-                        Next reward
-                      </span>
-                      <span className="text-[12px] font-bold text-[#DF642A] tabular-nums block mt-0.5">
-                        +MP Directives
-                      </span>
-                    </div>
-                  </div>
+                  <p className="text-[12px] text-[#525866] leading-relaxed">
+                    Sustained winning seasons, European runs, and fiscal discipline strengthen ownership trust.
+                  </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={onOpenRoadmap}
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  onClick={onShowImpact}
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  Open Board Roadmap
+                  <span>Impact &amp; Boardroom</span>
+                  <span aria-hidden="true">→</span>
                 </button>
               </section>
 
-              {/* BOX 6: MANAGER SKILLS */}
+              {/* BOX 4: MEDIA STRATEGY (MATCHES REFERENCE SCREENSHOT 1) */}
               <section
-                aria-label="Manager Skills"
-                className="max-lg:order-7 courtside-card p-5 flex flex-col justify-between gap-3.5 h-full"
+                aria-label="Media Strategy"
+                className="max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-4 h-full"
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                      Manager Skills
+                      Media Strategy
                     </h3>
-                    <span className="text-[11px] font-semibold text-[#14161D] tabular-nums">
-                      {state.skillPoints || 0} MP
+                    <span className="text-[12px] font-semibold text-[#525866] tabular-nums">
+                      {mediaScore}/100
                     </span>
                   </div>
 
-                  <div className="flex flex-col">
-                    <span className="text-[11px] font-medium text-[#525866]">
-                      Unlocked executive perks
+                  <div className="bg-[#F6F5F1] rounded-[18px] px-4 py-3">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#525866] block">
+                      Press Temperature
                     </span>
-                    <span className="text-[26px] xl:text-[28px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-tight mt-0.5">
-                      {activeManagerSkills.length} / {totalManagerSkillsCount}
+                    <span
+                      className={`text-[18px] font-extrabold block mt-0.5 leading-tight ${
+                        mediaScore >= 68
+                          ? 'text-[#C83232]'
+                          : mediaScore >= 45
+                          ? 'text-[#DF642A]'
+                          : 'text-[#14161D]'
+                      }`}
+                    >
+                      {mediaStatusLabel}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                      <span className="text-[10px] font-medium text-[#525866] block">
-                        Unspent points
-                      </span>
-                      <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                        {state.skillPoints || 0} MP
-                      </span>
-                    </div>
-                    <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                      <span className="text-[10px] font-medium text-[#525866] block">
-                        Status
-                      </span>
-                      <span
-                        className={`text-[12px] font-bold block mt-0.5 truncate ${
-                          (state.skillPoints || 0) > 0 || activeManagerSkills.length > 0
-                            ? 'text-[#15803D]'
-                            : 'text-[#525866]'
-                        }`}
-                      >
-                        {(state.skillPoints || 0) > 0
-                          ? 'Ready to Unlock'
-                          : activeManagerSkills.length > 0
-                          ? 'Perks Active'
-                          : 'Earn MP'}
-                      </span>
-                    </div>
-                  </div>
+                  <p className="text-[12px] text-[#525866] leading-relaxed">
+                    Manage front-office press briefings, narratives, and mid-season media pressure moments.
+                  </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={onOpenSkills}
-                  className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                  onClick={onOpenPressRoom}
+                  className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
                 >
-                  Open Manager Skills
+                  <span>Press &amp; Pressure Hub</span>
+                  <span aria-hidden="true">→</span>
                 </button>
               </section>
             </div>
           </div>
 
-          {/* RIGHT COLUMN: 3. Media Impact + 5. Job Market */}
-          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-[18px] lg:h-full">
-            {/* BOX 3: MEDIA IMPACT */}
+          {/* RIGHT COLUMN: 5. Manager Skills + 6. Job Market & Offers */}
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
+            {/* BOX 5: MANAGER SKILLS (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
-              aria-label="Media Impact"
-              className="max-lg:order-4 courtside-card p-5 flex flex-col gap-3.5"
+              aria-label="Manager Skills"
+              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-4"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                  Media Impact
-                </h3>
-                <span
-                  className={`text-[11px] font-bold ${
-                    mediaScore >= 68
-                      ? 'text-[#C83232]'
-                      : mediaScore >= 45
-                      ? 'text-[#DF642A]'
-                      : 'text-[#15803D]'
-                  }`}
-                >
-                  {mediaStatusLabel}
-                </span>
-              </div>
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                    Manager Skills
+                  </h3>
+                  <span className="text-[12px] font-semibold text-[#525866] tabular-nums">
+                    {state.skillPoints || 0} MP
+                  </span>
+                </div>
 
-              <div className="flex flex-col">
-                <span className="text-[11px] font-medium text-[#525866]">
-                  Press scrutiny level
-                </span>
-                <div className="flex items-baseline gap-1.5 mt-0.5">
-                  <span className="text-[28px] xl:text-[30px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-none">
-                    {mediaScore}
+                <div className="bg-[#F6F5F1] rounded-[18px] px-4 py-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#525866] block">
+                    Active Perks
                   </span>
-                  <span className="text-xs font-semibold text-[#525866] tabular-nums">/ 100</span>
+                  <span className="text-[18px] font-extrabold text-[#14161D] tabular-nums block mt-0.5 leading-tight">
+                    {activeManagerSkills.length} Unlocked
+                  </span>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                  <span className="text-[10px] font-medium text-[#525866] block">
-                    Coach heat
-                  </span>
-                  <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                    {analytics.coachSummary.coachHeat}/100
-                  </span>
-                </div>
-                <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                  <span className="text-[10px] font-medium text-[#525866] block">
-                    {mediaScore >= 40 ? 'Press stage' : 'Narrative'}
-                  </span>
-                  <span className="text-[12px] font-bold text-[#14161D] block mt-0.5 truncate">
-                    {mediaScore >= 68
-                      ? 'Mics Live · Crisis'
-                      : mediaScore >= 40
-                      ? 'Press Conference'
-                      : 'Stable'}
-                  </span>
-                </div>
+                <p className="text-[12px] text-[#525866] leading-relaxed">
+                  Invest GM Points into youth scouting, contract negotiation, and tactical mastery ({activeManagerSkills.length}/{totalManagerSkillsCount}).
+                </p>
               </div>
 
               <button
                 type="button"
-                onClick={onOpenPressRoom}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                onClick={onOpenSkills}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                {mediaScore >= 40 ? 'Enter Press Conference' : 'Open Press Room'}
+                <span>Open GM Skill Tree</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
 
-            {/* BOX 5: JOB MARKET */}
+            {/* BOX 6: JOB MARKET & OFFERS (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
-              aria-label="Job Market"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              aria-label="Job Market & Offers"
+              className="max-lg:order-7 courtside-card p-5 flex flex-col justify-between gap-4 lg:flex-1"
             >
-              <div className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                    Job Market
+                    Job Market &amp; Offers
                   </h3>
-                  <span className="text-[11px] font-medium text-[#6E7381] tabular-nums">
-                    Tier {state.club?.tier || 1} Club
+                  <span className="text-[11px] font-semibold text-[#525866]">Open</span>
+                </div>
+
+                <div className="bg-[#F6F5F1] rounded-[18px] px-4 py-3">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#525866] block">
+                    Career Standing
+                  </span>
+                  <span className="text-[17px] font-extrabold text-[#14161D] block mt-0.5 leading-tight">
+                    {analytics.executiveRatings.impactScore >= 55
+                      ? 'In Good Standing'
+                      : analytics.executiveRatings.impactScore >= 35
+                      ? 'Under Review'
+                      : 'Hot Seat'}
                   </span>
                 </div>
 
-                <div className="flex flex-col">
-                  <span className="text-[11px] font-medium text-[#525866]">
-                    Executive reputation
-                  </span>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-[28px] xl:text-[30px] font-extrabold text-[#14161D] tracking-tight tabular-nums leading-none">
-                      {analytics.executiveRatings.reputation}
-                    </span>
-                    <span className="text-xs font-semibold text-[#525866] tabular-nums">/ 100</span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                    <span className="text-[10px] font-medium text-[#525866] block">
-                      Career silverware
-                    </span>
-                    <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                      {state.totals?.trophies || 0} {(state.totals?.trophies || 0) === 1 ? 'trophy' : 'trophies'}
-                    </span>
-                  </div>
-                  <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
-                    <span className="text-[10px] font-medium text-[#525866] block">
-                      League appeal
-                    </span>
-                    <span className="text-[12px] font-bold text-[#14161D] block mt-0.5 truncate">
-                      {analytics.executiveRatings.reputation >= 75
-                        ? 'Elite'
-                        : analytics.executiveRatings.reputation >= 50
-                        ? 'Strong'
-                        : 'Building'}
-                    </span>
-                  </div>
-                </div>
+                <p className="text-[12px] text-[#525866] leading-relaxed">
+                  Track open domestic &amp; international handball director posts across all European leagues (Rep {analytics.executiveRatings.reputation}/100).
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={onOpenJobMarket}
-                className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
               >
-                Open Job Market
+                <span>Explore Job Market</span>
+                <span aria-hidden="true">→</span>
               </button>
             </section>
           </div>
+
+          {/* FULL-WIDTH BOTTOM STUDIO: CLUB IDENTITY & KIT DESIGNER (MATCHES REFERENCE SCREENSHOT 1) */}
+          <section
+            aria-label="Club Identity and Kit Designer"
+            data-testid="board-kits-commercial-panel"
+            className="max-lg:order-8 md:col-span-2 lg:col-span-12 courtside-card p-5 sm:p-6"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              {/* Left Info & Studio Buttons (5 cols) */}
+              <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <ClubLogo
+                    club={state.club}
+                    name={analytics.clubFullName}
+                    clubId={analytics.clubId}
+                    color={analytics.clubColor}
+                    color2={analytics.clubColor2}
+                    logo={analytics.clubLogo}
+                    fallbackLogo={analytics.clubFallbackLogo}
+                    className="w-11 h-11 rounded-full object-contain shrink-0 mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#111319] text-white text-[9.5px] font-bold uppercase tracking-[0.12em]">
+                      Club Studio · Official Kit
+                    </span>
+                    <h3 className="text-[19px] sm:text-[21px] font-extrabold text-[#14161D] tracking-tight mt-1.5 leading-tight">
+                      Club Identity &amp; Kit Designer
+                    </h3>
+                    <p className="text-[12.5px] text-[#525866] mt-1 leading-relaxed">
+                      {analytics.clubFullName} at {analytics.arenaName}. Customize matchday strips, technical kit makers, and commercial shirt partners.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenKitStudio?.('identity')}
+                    data-testid="board-customize-club-btn"
+                    className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
+                  >
+                    Customize Club
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenKitStudio?.('kits')}
+                    data-testid="board-open-kit-studio-btn"
+                    className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#111319] hover:bg-[#252834] text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation"
+                  >
+                    Open Kit Designer
+                  </button>
+                </div>
+
+                {/* Compact Kit Maker & Sponsors Access Bar */}
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-black/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => onOpenKitStudio?.('makers')}
+                    data-testid="board-open-kit-makers-btn"
+                    className="flex items-center gap-2 px-3 py-2 rounded-[14px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer min-w-0"
+                  >
+                    <span
+                      className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: activeKitMaker.maker.accentHex }}
+                    >
+                      <KitMakerEmblem
+                        markStyle={activeKitMaker.maker.markStyle}
+                        color="#FFFFFF"
+                        className="w-3.5 h-3.5"
+                      />
+                    </span>
+                    <span className="min-w-0 flex flex-col leading-tight">
+                      <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                        Kit Maker
+                      </span>
+                      <span className="text-[11px] font-bold text-[#14161D] truncate">
+                        {activeKitMaker.displayName}
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onShowSponsors(0)}
+                    data-testid="board-open-sponsors-btn"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-[14px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer min-w-0"
+                  >
+                    <span className="min-w-0 flex flex-col leading-tight">
+                      <span className="text-[9.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                        Sponsors
+                      </span>
+                      <span className="text-[11px] font-bold text-[#14161D] truncate tabular-nums">
+                        {activeSponsorBrands.length}/3 · {activeShirtSponsor?.brandName || 'Open Slot'}
+                      </span>
+                    </span>
+                    <span aria-hidden="true" className="text-[11px] text-[#525866] shrink-0">
+                      →
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Side-by-Side Home Strip & Away Strip Cards (7 cols) */}
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                {(
+                  [
+                    {
+                      key: 'home',
+                      title: 'Home Strip',
+                      kit: clubKits.home,
+                      jerseyNumber: 10,
+                    },
+                    {
+                      key: 'away',
+                      title: 'Away Strip',
+                      kit: clubKits.away,
+                      jerseyNumber: 7,
+                    },
+                  ] as const
+                ).map((strip) => {
+                  const patternLabel =
+                    KIT_PATTERN_LIST.find((p) => p.id === strip.kit.pattern)?.label ||
+                    'Classic Solid';
+                  return (
+                    <button
+                      key={strip.key}
+                      type="button"
+                      onClick={() => onOpenKitStudio?.('kits')}
+                      className="group text-left rounded-[22px] bg-[#FAF9F6] hover:bg-[#F3F1EC] border border-black/[0.06] p-4 flex items-center gap-4 transition cursor-pointer"
+                    >
+                      <div className="w-[96px] sm:w-[106px] shrink-0 rounded-[16px] bg-white border border-black/[0.05] p-2 flex items-center justify-center shadow-2xs">
+                        <KitJerseySvg
+                          kit={strip.kit}
+                          clubShortName={analytics.clubCode}
+                          clubLogo={analytics.clubLogo}
+                          kitMakerName={activeKitMaker.displayName}
+                          kitMakerMark={activeKitMaker.maker.markStyle}
+                          sponsorName={activeShirtSponsor?.brandName}
+                          jerseyNumber={strip.jerseyNumber}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B] block">
+                          {strip.title}
+                        </span>
+                        <div className="text-[15px] font-extrabold text-[#14161D] tracking-tight truncate">
+                          {patternLabel}
+                        </div>
+                        <div className="text-[11px] text-[#525866] truncate">
+                          Sponsor: {activeShirtSponsor?.brandName || 'No Shirt Sponsor'}
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-1.5">
+                          {[strip.kit.primary, strip.kit.secondary, strip.kit.accent].map(
+                            (swatchHex, idx) => (
+                              <span
+                                key={idx}
+                                className="w-3.5 h-3.5 rounded-full border border-black/15 shadow-2xs"
+                                style={{ backgroundColor: swatchHex }}
+                                title={swatchHex}
+                              />
+                            )
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
         </div>
       )}
     </div>

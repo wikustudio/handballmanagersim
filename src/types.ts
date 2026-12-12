@@ -1,6 +1,7 @@
 export type Language = 'en' | 'de' | 'es';
 export type GameMode = 'standard' | 'realistic';
 export type ViewMode = 'game' | 'about';
+export type FanStrategy = 'ultras' | 'community' | 'corporate' | 'balanced';
 
 export interface Club {
   id: string | number;
@@ -27,7 +28,7 @@ export interface Club {
   medicalLevel?: number;
   originalStartLeague?: number;
   isInsolventGiant?: boolean;
-  fanStrategy?: 'ultras' | 'community' | 'corporate' | 'balanced';
+  fanStrategy?: FanStrategy;
   startAttendance?: number;
   goldenGenYearsRemaining?: number;
   isCinderellaActive?: boolean;
@@ -43,14 +44,105 @@ export interface Club {
   isPublic?: boolean;
   ipoPrice?: number;
   stockPrice?: number;
-  arenaDesign?: 'terracotta_courtside' | 'club_heritage' | 'championship_taraflex' | 'nordic_birch';
-  arenaInterior?: 'hexenkessel_cauldron' | 'nordic_timber_hall' | 'cyber_obsidian_arena' | 'mediterranean_palau';
+  arenaDesign?:
+    | 'chevron_parquet'
+    | 'terracotta_courtside'
+    | 'club_heritage'
+    | 'championship_taraflex'
+    | 'bundesliga_navy'
+    | 'scandi_mint'
+    | 'nordic_birch'
+    | 'obsidian_pro'
+    | 'championship_gold'
+    | 'classic_walnut';
+  arenaInterior?:
+    | 'hexenkessel_cauldron'
+    | 'nordic_timber_hall'
+    | 'cyber_obsidian_arena'
+    | 'mediterranean_palau'
+    | 'alpine_glass_pavilion'
+    | 'continental_brutalist';
   arenaInteriorFeatures?: {
     filledCorners?: boolean;
     vipSuites?: boolean;
     pressSeats?: boolean;
+    centerJumbotron?: boolean;
+    standingTerrace?: boolean;
   };
+  arenaCustom?: ArenaVenueCustomConfig;
+  kits?: ClubKitsConfig;
   customArenaName?: string;
+}
+
+export type ArenaLightingPresetId =
+  | 'auto'
+  | 'broadcast_white'
+  | 'warm_amber'
+  | 'club_spotlight'
+  | 'cyber_ice';
+
+export type ArenaBoardStyleId =
+  | 'auto'
+  | 'jumbotron_cube'
+  | 'halo_ring'
+  | 'endzone_wall'
+  | 'classic_board';
+
+export type ArenaRoofOverrideId =
+  | 'auto'
+  | 'steel_truss'
+  | 'timber_arches'
+  | 'led_halo'
+  | 'coliseum_vault'
+  | 'skylight_grid'
+  | 'concrete_ribs';
+
+export interface ArenaVenueCustomConfig {
+  apronColorOverride?: string | null;
+  creaseColorOverride?: string | null;
+  seatColorOverride?: string | null;
+  roofOverride?: ArenaRoofOverrideId;
+  lightingPreset?: ArenaLightingPresetId;
+  boardStyle?: ArenaBoardStyleId;
+  showBroadcastCrew?: boolean;
+  showRafterBanners?: boolean;
+  showCrowdFlags?: boolean;
+  showTierRibbons?: boolean;
+}
+
+export type KitPatternId =
+  | 'classic_solid'
+  | 'side_panels'
+  | 'vertical_stripes'
+  | 'diagonal_sash'
+  | 'nordic_chevrons'
+  | 'hoops'
+  | 'split_halves';
+
+export type KitCollarStyle = 'v_neck' | 'crew' | 'polo';
+
+export interface ClubKitDesign {
+  pattern: KitPatternId;
+  primary: string;
+  secondary: string;
+  accent: string;
+  shorts: string;
+  collar: KitCollarStyle;
+}
+
+export interface ClubKitsConfig {
+  home: ClubKitDesign;
+  away: ClubKitDesign;
+}
+
+export interface KitMakerDeal {
+  makerId: string;
+  brandName: string;
+  annualPayout: number;
+  merchBoostPct: number;
+  contractYears: 2 | 3 | 4;
+  yearsRemaining: number;
+  signedYear: number;
 }
 
 export interface StadiumNamingDeal {
@@ -337,6 +429,7 @@ export interface GameState {
   seasonSponsorDeals?: Record<number, { status: 'signed' | 'failed' | 'available'; brandName: string; brandLogo: string; payout?: number; bonus?: number; contractYears?: 1 | 2 | 3; yearsRemaining?: number }>;
   seasonSponsorDealsYear?: number;
   namingRightsDeal?: StadiumNamingDeal | null;
+  kitMakerDeal?: KitMakerDeal | null;
   lastPatronRescueYear?: number;
   lastInsolventGiantNotice?: { clubId: string; clubName: string; tier: number; country: string };
   settings?: { language?: string };
@@ -413,6 +506,7 @@ export interface GameState {
     ovrEffect: number;
     stanceLabel: string;
   } | null;
+  matchdayCall?: 'balanced' | 'powerplay_7v6' | 'press_321' | 'rally_crowd';
   notificationHistory?: {
     id: string;
     type?: string;

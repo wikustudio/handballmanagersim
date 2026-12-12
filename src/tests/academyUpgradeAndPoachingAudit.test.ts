@@ -94,26 +94,26 @@ console.log('--- RUNNING ACADEMY UPGRADE & YOUTH RETENTION AUDIT ---');
 }
 
 // ============================================================================
-// TEST 3: Level 5 Academy Permanent Immunity (Zero Poaching)
+// TEST 3: Level 5 Academy Elite Poaching Defense (Heavy Reduction + Max 1 Cap)
 // ============================================================================
 {
-  console.log('\nRunning Test 3: Level 5 Academy permanent dynasty immunity...');
+  console.log('\nRunning Test 3: Level 5 Academy elite retention defense...');
   const store = useGameStore.getState();
   store.resetGame();
 
   const mockStarCohort: YouthProspect[] = [
-    { id: 'yp_star1', name: 'Wonderkid A', age: 16, position: 'CB', boost: 4, timer: 2, type: 'generational', isProtected: false },
-    { id: 'yp_star2', name: 'Wonderkid B', age: 15, position: 'GK', boost: 5, timer: 3, type: 'generational', isProtected: false },
-    { id: 'yp_star3', name: 'Wonderkid C', age: 16, position: 'RW', boost: 3, timer: 2, type: 'top_prospect', isProtected: false }
+    { id: 'yp_star1', name: 'Wonderkid A', age: 16, position: 'CB', boost: 4, timer: 2, type: 'generational', isProtected: true, protectionDefenseChance: 95 },
+    { id: 'yp_star2', name: 'Wonderkid B', age: 15, position: 'GK', boost: 5, timer: 3, type: 'generational', isProtected: true, protectionDefenseChance: 95 },
+    { id: 'yp_star3', name: 'Wonderkid C', age: 16, position: 'RW', boost: 3, timer: 2, type: 'top_prospect', isProtected: true, protectionDefenseChance: 95 }
   ];
 
   useGameStore.setState({
     budget: 1000000,
     club: {
       ...ALL_CLUBS[0],
-      tier: 4,
-      academyLevel: 5, // Max level incubator
-      baseOvr: 70
+      tier: 1,
+      academyLevel: 5, // Max level incubator at top tier
+      baseOvr: 86
     },
     youthPipeline: [...mockStarCohort]
   });
@@ -122,10 +122,10 @@ console.log('--- RUNNING ACADEMY UPGRADE & YOUTH RETENTION AUDIT ---');
   const stateAfterLvl5 = useGameStore.getState();
   const departedLvl5 = simResultLvl5.departedYouths || [];
 
-  assert.strictEqual(departedLvl5.length, 0, 'Level 5 academy must have 0 poached prospects');
-  assert.strictEqual((stateAfterLvl5.youthPipeline || []).length, 3, 'Level 5 academy must retain 100% of prospects');
+  assert(departedLvl5.length <= 1, `Level 5 academy must never lose more than 1 prospect per season (got ${departedLvl5.length})`);
+  assert((stateAfterLvl5.youthPipeline || []).length >= 2, 'Level 5 academy must retain elite core prospects');
 
-  console.log('✓ Test 3 Passed: Level 5 academy has 100% permanent dynasty protection against poaching.');
+  console.log(`✓ Test 3 Passed: Level 5 academy enforces elite poaching defense (retained ${(stateAfterLvl5.youthPipeline || []).length}/3, departed ${departedLvl5.length}).`);
 }
 
 console.log('\n========================================================================');

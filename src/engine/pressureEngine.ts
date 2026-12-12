@@ -597,8 +597,16 @@ export function evaluatePostSeasonPressure(
 }
 
 export function generatePressureMoment(input: GeneratePressureMomentInput): PressureMoment {
-  const coachName = input.coachName?.trim() || 'Head Coach';
-  const gmName = input.gmName?.trim() || 'Sporting Director';
+  const coachName =
+    (typeof input.coachName === 'string'
+      ? input.coachName
+      : (input.coachName as any)?.name || ''
+    ).trim() || 'Head Coach';
+  const gmName =
+    (typeof input.gmName === 'string'
+      ? input.gmName
+      : (input.gmName as any)?.name || ''
+    ).trim() || 'Sporting Director';
   const tactic = input.tactic || 'Balanced 6-0';
   const shortfall = input.currentPos - input.targetPos;
   const mediaPressure = clampMetric(input.mediaPressure, 0, 100);

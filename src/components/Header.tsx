@@ -29,17 +29,17 @@ interface HeaderProps {
 const QUICK_COMMANDS = [
   { id: 'simulate', label: 'Simulate Half / Matchday', category: 'Overview' },
   { id: 'standings', label: 'League Standings Table', category: 'Overview' },
-  { id: 'sponsors', label: 'Sponsorship Deals', category: 'Commercial' },
-  { id: 'ipo', label: 'Stock Market & IPO', category: 'Commercial' },
-  { id: 'ledger', label: 'Financial Ledger', category: 'Commercial' },
   { id: 'transfers', label: 'Transfer Market & Signings', category: 'Squad' },
   { id: 'youth', label: 'Youth Academy & Scouting', category: 'Squad' },
   { id: 'tactics', label: 'Coach & Tactical System', category: 'Squad' },
-  { id: 'arena', label: 'Arena Expansion & Attendance', category: 'Infrastructure' },
-  { id: 'impact', label: 'Club Impact & Reputation', category: 'Board & Manager' },
-  { id: 'press', label: 'Press Room & Media Scrutiny', category: 'Board & Manager' },
-  { id: 'skills', label: 'Manager Skills (MP)', category: 'Board & Manager' },
-  { id: 'jobs', label: 'European Job Market', category: 'Board & Manager' },
+  { id: 'sponsors', label: 'Sponsorship Deals', category: 'Finance' },
+  { id: 'ipo', label: 'Stock Market & IPO', category: 'Finance' },
+  { id: 'ledger', label: 'Financial Ledger', category: 'Finance' },
+  { id: 'arena', label: 'Arena Expansion & Attendance', category: 'Venue' },
+  { id: 'impact', label: 'Club Impact & Reputation', category: 'Board' },
+  { id: 'press', label: 'Press Room & Media Scrutiny', category: 'Board' },
+  { id: 'skills', label: 'Manager Skills (MP)', category: 'Board' },
+  { id: 'jobs', label: 'European Job Market', category: 'Board' },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -151,7 +151,7 @@ export const Header: React.FC<HeaderProps> = ({
             isCourtside
               ? 'max-w-[1440px] flex items-center justify-between md:grid md:grid-cols-[1fr_auto_1fr]'
               : 'max-w-7xl flex items-center justify-between'
-          } mx-auto w-full gap-2.5 px-3 sm:px-6 py-2 sm:py-2.5`}
+          } mx-auto w-full gap-2 px-4 sm:px-6 py-1.5 sm:py-2.5`}
         >
           {/* Zone 1 (Left): Brand & Active Club Crest (Clicks to Team Modal in Courtside) */}
           <button
@@ -207,10 +207,10 @@ export const Header: React.FC<HeaderProps> = ({
               {(
                 [
                   { id: 'overview', label: 'Overview', icon: 'fa-border-all' },
-                  { id: 'commercial', label: 'Commercial', icon: 'fa-coins' },
                   { id: 'squad', label: 'Squad', icon: 'fa-user-group' },
-                  { id: 'infrastructure', label: 'Infrastructure', icon: 'fa-building-columns' },
-                  { id: 'board', label: 'Board & Manager', icon: 'fa-user-tie' },
+                  { id: 'commercial', label: 'Finance', icon: 'fa-coins' },
+                  { id: 'infrastructure', label: 'Venue', icon: 'fa-building-columns' },
+                  { id: 'board', label: 'Board', icon: 'fa-user-tie' },
                 ] as { id: CourtsideNavTab; label: string; icon: string }[]
               ).map((tab) => {
                 const isActive = viewMode === 'game' && activeTab === tab.id;
@@ -218,16 +218,17 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     key={tab.id}
                     type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       if (viewMode !== 'game') {
                         onToggleViewMode('game');
                       }
                       onSelectTab(tab.id);
                     }}
-                    className={`px-2.5 xl:px-3.5 py-1.5 rounded-full text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`px-3 xl:px-4 py-1.5 rounded-full text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                       isActive
-                        ? 'bg-[#18191F] text-white shadow-xs'
-                        : 'text-[#686D7B] hover:text-[#14161D]'
+                        ? 'bg-[#18191F] text-white shadow-[0_6px_16px_rgba(20,22,29,0.22)]'
+                        : 'text-[#525866] hover:text-[#14161D]'
                     }`}
                   >
                     <i aria-hidden="true" className={`fas ${tab.icon} text-[10px]`} />
@@ -453,7 +454,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="hidden sm:flex items-center gap-2 bg-white hover:bg-[#F7F6F2] rounded-full pl-1.5 pr-3 py-1 border border-black/[0.05] shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition cursor-pointer text-left shrink-0"
                   title="Open Manager Profile & Legacy"
                 >
-                  <span className="w-7 h-7 rounded-full bg-[#1E2638] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-full bg-[#18191F] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                     {managerInitials}
                   </span>
                   <span className="hidden lg:flex flex-col leading-tight">
@@ -486,11 +487,12 @@ export const Header: React.FC<HeaderProps> = ({
                   <button
                     type="button"
                     onClick={onShowLeaderboard}
-                    className="h-[40px] xl:h-[38px] px-3 sm:px-3.5 rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.06] text-[#14161D] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                    aria-label={tr('Global Leaderboard', 'Globale Bestenliste')}
+                    className="h-[40px] w-[40px] sm:w-auto xl:h-[38px] sm:px-3.5 rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.06] text-[#14161D] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
                     title={tr('Global Leaderboard', 'Globale Bestenliste')}
                   >
                     <i aria-hidden="true" className="fas fa-trophy text-[#B45309] text-[11px]" />
-                    <span>{tr('Leaderboard', 'Bestenliste')}</span>
+                    <span className="hidden sm:inline">{tr('Leaderboard', 'Bestenliste')}</span>
                   </button>
                 )}
               </>

@@ -9,6 +9,7 @@ import { getActiveClubs, mergeClubWithWorldState, isAnyModActive } from '../util
 import { coerceCountryString } from '../utils/crashResilience';
 import { getCompetitionLogoDataUri, getLeagueLogoDataUri } from './competitionLogos';
 import { calculateKeyMatchWinProb } from '../engine/matchOdds';
+import { getOriginalClubArenaProfile } from './tier12OriginalArenas';
 export { calculateLiveScore } from '../utils/leaderboard';
 
 export const MAX_SEASONS = 35;
@@ -3407,10 +3408,22 @@ export const calculateClubFinancials = (state: {
     : ((clubNameSeed * 19 + sCount * 43) % 19 - 9) * (tier <= 2 ? 180 : tier === 3 ? 40 : 10);
 
   // Supporter brand reach & merchandising monetization: growing fanbase via marketing/PR or performance boosts commercial appeal
+  const activeKitDeal = (state as any).kitMakerDeal;
+  const kitMerchBoostPct =
+    activeKitDeal && activeKitDeal.yearsRemaining > 0 && activeKitDeal.merchBoostPct > 0
+      ? Math.min(35, Number(activeKitDeal.merchBoostPct) || 0)
+      : 0;
   const brandGrowthFans = Math.max(0, globalFans, currentFans - clubInitialFans);
-  const fanCommercialRoyalty = isReserve
+  const rawFanCommercialRoyalty = isReserve
     ? 0
     : Math.min(Math.floor(sponsorWageBase * 0.35), Math.floor(brandGrowthFans * 2.5 * cMult));
+  const kitBaseMerchStream = isReserve || kitMerchBoostPct <= 0
+    ? 0
+    : Math.min(
+        Math.floor(sponsorWageBase * 0.14),
+        Math.floor((currentFans * 1.4 * cMult + rawFanCommercialRoyalty * 0.6) * (kitMerchBoostPct / 100))
+      );
+  const fanCommercialRoyalty = rawFanCommercialRoyalty + kitBaseMerchStream;
 
   const ovrCommercialCurve = Math.max(0.80, Math.pow(commercialOvr / leagueAvgOvr, 1.25));
   const baseAutoSponsor = isReserve
@@ -3492,11 +3505,19 @@ export const calculateClubFinancials = (state: {
       positive: true,
     });
   }
-  if (fanCommercialRoyalty > 0) {
+  if (rawFanCommercialRoyalty > 0) {
     sponsorDrivers.push({
-      labelEn: `Fan Brand Royalty (+${formatMoney(fanCommercialRoyalty)})`,
-      labelDe: `Fan-Markenerlös (+${formatMoney(fanCommercialRoyalty)})`,
+      labelEn: `Fan Brand Royalty (+${formatMoney(rawFanCommercialRoyalty)})`,
+      labelDe: `Fan-Markenerlös (+${formatMoney(rawFanCommercialRoyalty)})`,
       pct: 'Brand',
+      positive: true,
+    });
+  }
+  if (kitBaseMerchStream > 0 && activeKitDeal) {
+    sponsorDrivers.push({
+      labelEn: `${activeKitDeal.brandName} Kit Merch (+${formatMoney(kitBaseMerchStream)})`,
+      labelDe: `${activeKitDeal.brandName} Trikot-Merch (+${formatMoney(kitBaseMerchStream)})`,
+      pct: `+${kitMerchBoostPct}%`,
       positive: true,
     });
   }
@@ -3892,7 +3913,11 @@ export const getClubHomeArena = (club?: Partial<Club> | { name: string; [key: st
   if ((club as any).customArenaName) return String((club as any).customArenaName).trim();
   if ((club as any).arena) return (club as any).arena;
   if ((club as any).stadiumName) return (club as any).stadiumName;
-  if (club.name && KNOWN_ARENAS[club.name]) return KNOWN_ARENAS[club.name];
+  if (club.name) {
+    const original = getOriginalClubArenaProfile(club.name);
+    if (original?.arenaName) return original.arenaName;
+    if (KNOWN_ARENAS[club.name]) return KNOWN_ARENAS[club.name];
+  }
   const ctx = (club as any).context || (club as any).historicContext || '';
   if (ctx) {
     const match = ctx.match(
@@ -3905,7 +3930,9 @@ export const getClubHomeArena = (club?: Partial<Club> | { name: string; [key: st
           ''
         )
         .trim();
-      if (cleaned.length > 3) return cleaned;
+      if (cleaned.length > 3 && cleaned.length <= 44 && !/[,;]|\b(city of|supporters|turn the|amphitheater of)\b/i.test(cleaned)) {
+        return cleaned;
+      }
     }
   }
   return `${club.name || 'Club'} Arena`;

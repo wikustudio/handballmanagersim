@@ -348,6 +348,19 @@ export async function autoSubmitCrashReport(
     return { ok: true, reportId: crashEntry.id, crashEntry };
   }
 
+  // Skip remote auto-submission during local development or headless automated browser checks
+  if (typeof window !== 'undefined') {
+    const host = window.location?.hostname || '';
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    const isAutomated =
+      (typeof navigator !== 'undefined' && Boolean((navigator as { webdriver?: boolean }).webdriver)) ||
+      /HeadlessChrome|Playwright|Puppeteer/i.test(ua);
+    if (isLocalHost || isAutomated) {
+      return { ok: true, reportId: crashEntry.id, crashEntry };
+    }
+  }
+
   const fingerprint = `${crashEntry.message}::${(crashEntry.stack || '').slice(0, 180)}`;
 
   // Synchronous in-memory lock prevents StrictMode / concurrent fiber bursts from firing duplicate reports

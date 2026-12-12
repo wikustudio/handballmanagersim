@@ -19,12 +19,12 @@ assert(
 const appPath = path.resolve(process.cwd(), 'src/App.tsx');
 const appContent = fs.readFileSync(appPath, 'utf8');
 assert(
-  appContent.includes("isCourtsideActive ? 'pb-6 sm:pb-6'"),
-  'App main container must enforce clean pb-6 sm:pb-6 Courtside spacing'
+  appContent.includes("isCourtsideActive ? 'pb-4 md:pb-6'") || appContent.includes("isCourtsideActive ? 'pb-6 sm:pb-6'"),
+  'App main container must enforce clean mobile/desktop Courtside spacing'
 );
 
 console.log('  ✓ Verified Dashboard cleanly dropped legacy pb-36 dock spacer.');
-console.log('  ✓ Verified App main container enforces clean pb-6 sm:pb-6 Courtside padding.');
+console.log('  ✓ Verified App main container enforces clean Courtside padding.');
 console.log('✓ Test 1 Passed: Viewports have clean bottom framing without legacy dock bloat.\n');
 
 // -----------------------------------------------------------------------------
@@ -67,8 +67,9 @@ console.log('✓ Test 3 Passed: SimulatingOverlay dynamically renders red form a
 console.log('Running Test 4: Top-Half & Above-Benchmark Protection Audit...');
 
 assert(
-  dashboardContent.includes('isProvenTopHalf') && overlayContent.includes('isProvenTopHalf'),
-  'Both Dashboard CTA state and SimulatingOverlay must recognise proven top-half finishes (e.g. 5th of 12) to prevent false relegation state'
+  (dashboardContent.includes('midSeasonRankPos > 0 && midSeasonRankPos >= relegationLine') || dashboardContent.includes('isProvenTopHalf')) &&
+    overlayContent.includes('isProvenTopHalf'),
+  'Dashboard CTA state and SimulatingOverlay must protect non-relegation/top-half clubs from false relegation state'
 );
 
 assert(

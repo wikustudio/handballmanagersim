@@ -264,9 +264,9 @@ console.log(`  Successfully simulated 12 macro seasons with ${totalInsolvencies}
 console.log('✓ Test 5 Passed: Multi-year pyramid sizes and OVR bounds remained perfectly stable over 12 seasons.\n');
 
 // ----------------------------------------------------------------------------
-// TEST 6: v3.0 Release Badge & Version History Integrity
+// TEST 6: v3.1 Release Badge & Version History Integrity
 // ----------------------------------------------------------------------------
-console.log('Running Test 6: v3.0 Release Badge & v2.4-v1.9 Milestone History...');
+console.log('Running Test 6: v3.1 Release Badge & v3.0-v1.9 Milestone History...');
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -283,15 +283,21 @@ const onboardingSrc = fs.readFileSync(path.resolve('./src/components/Onboarding.
 const modModalSrc = fs.readFileSync(path.resolve('./src/components/ModSelectionModal.tsx'), 'utf-8');
 const aboutSrc = fs.readFileSync(path.resolve('./src/components/AboutPage.tsx'), 'utf-8');
 
-assert(onboardingSrc.includes('v 3.0'), 'Onboarding.tsx must display v 3.0 badge');
+assert(onboardingSrc.includes('v 3.1'), 'Onboarding.tsx must display v 3.1 badge');
 assert(onboardingSrc.includes('Courtside Edition'), 'Onboarding.tsx must display Courtside Edition release title');
-assert(aboutSrc.includes('v 3.0 Courtside Edition') && aboutSrc.includes('Version 3.0'), 'AboutPage.tsx must display v3.0');
+assert(aboutSrc.includes('v 3.1 Courtside Edition') && aboutSrc.includes('Version 3.1'), 'AboutPage.tsx must display v3.1');
 
 assert(
-  modModalSrc.includes('v 3.0') &&
-  modModalSrc.includes('v3.0 Changelog') &&
+  modModalSrc.includes('v 3.1') &&
+  modModalSrc.includes('v3.1 Changelog') &&
   modModalSrc.includes('Courtside Edition'),
-  'ModSelectionModal must contain v3.0 Courtside Edition active release'
+  'ModSelectionModal must contain v3.1 Courtside Edition active release'
+);
+assert(
+  modModalSrc.includes('v 3.0') &&
+  modModalSrc.includes('isV30Expanded') &&
+  modModalSrc.includes('3D Arenas, Gym'),
+  'ModSelectionModal must preserve v3.0 in collapsible milestone history'
 );
 assert(
   modModalSrc.includes('v 2.4') &&
@@ -312,9 +318,9 @@ assert(
 assert(modModalSrc.includes('v 2.1') && modModalSrc.includes('Game Logic Updates'), 'ModSelectionModal must preserve v2.1 in milestone history');
 assert(modModalSrc.includes('v 2.0') && modModalSrc.includes('Comprehensive Handball Realism World Audit'), 'ModSelectionModal must preserve v2.0 in milestone history');
 assert(modModalSrc.includes('v 1.9') && modModalSrc.includes('Editor, Design, Mods & European Cups'), 'ModSelectionModal must preserve v1.9 Editor, Design, Mods & European Cups in milestone history');
-assert(modModalSrc.includes('isV23Expanded') && modModalSrc.includes('isV21Expanded') && modModalSrc.includes('setIsV21Expanded'), 'ModSelectionModal must support collapsible accordions for milestone archives');
+assert(modModalSrc.includes('isV30Expanded') && modModalSrc.includes('isV23Expanded') && modModalSrc.includes('isV21Expanded') && modModalSrc.includes('setIsV21Expanded'), 'ModSelectionModal must support collapsible accordions for milestone archives');
 
-console.log('✓ Test 6 Passed: v3.0 active release badge and v2.4-v1.9 milestone history verified.\n');
+console.log('✓ Test 6 Passed: v3.1 active release badge and v3.0-v1.9 milestone history verified.\n');
 
 // ----------------------------------------------------------------------------
 // TEST 7: Real-Life European Attendance Calibration Across All Tiers (T1–T6 & Reserves)

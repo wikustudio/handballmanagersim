@@ -1,3 +1,25 @@
+import type {
+  ArenaBoardStyleId,
+  ArenaLightingPresetId,
+  ArenaRoofOverrideId,
+  ArenaVenueCustomConfig,
+  Club,
+  ClubKitDesign,
+  FanStrategy,
+} from '../types';
+import { resolveMatchupKits } from './kitSystem';
+import { getClubStartingAttendance } from '../data/realLifeAttendance';
+import { calculateMatchdayAttendance } from './attendanceEngine';
+import { getOriginalClubArenaProfile } from '../data/tier12OriginalArenas';
+
+export type {
+  ArenaBoardStyleId,
+  ArenaLightingPresetId,
+  ArenaRoofOverrideId,
+  ArenaVenueCustomConfig,
+  FanStrategy,
+};
+
 export interface ArenaColorScheme {
   courtPaintColor: string;
   courtApronColor: string;
@@ -10,39 +32,63 @@ export interface ArenaColorScheme {
 }
 
 export type ArenaDesignId =
+  | 'chevron_parquet'
   | 'terracotta_courtside'
   | 'club_heritage'
+  | 'nordic_birch'
   | 'championship_taraflex'
-  | 'nordic_birch';
+  | 'bundesliga_navy'
+  | 'scandi_mint'
+  | 'obsidian_pro'
+  | 'championship_gold'
+  | 'classic_walnut';
+
+export type ArenaBowlGeometryStyle =
+  | 'multi_purpose_bowl'
+  | 'collegiate_pavilion'
+  | 'civic_coliseum'
+  | 'historic_fieldhouse'
+  | 'euro_cauldron'
+  | 'halo_dome';
 
 export type ArenaInteriorId =
   | 'hexenkessel_cauldron'
   | 'nordic_timber_hall'
   | 'cyber_obsidian_arena'
-  | 'mediterranean_palau';
+  | 'mediterranean_palau'
+  | 'alpine_glass_pavilion'
+  | 'continental_brutalist';
 
 export type ArenaInteriorRoofStyle =
   | 'steel_truss'
   | 'timber_arches'
   | 'led_halo'
-  | 'coliseum_vault';
+  | 'coliseum_vault'
+  | 'skylight_grid'
+  | 'concrete_ribs';
 
 export type ArenaInteriorWallStyle =
   | 'vomitories'
   | 'timber_slats'
   | 'glass_led_crown'
-  | 'colonnade_arches';
+  | 'colonnade_arches'
+  | 'panoramic_glazing'
+  | 'monolith_buttress';
 
 export type ArenaInteriorSeatStyle =
   | 'molded'
   | 'timber_frame'
   | 'sleek_bucket'
-  | 'classic_shell';
+  | 'classic_shell'
+  | 'alpine_ergo'
+  | 'terrace_bench';
 
 export interface ArenaInteriorFeatures {
   filledCorners: boolean;
   vipSuites: boolean;
   pressSeats: boolean;
+  centerJumbotron: boolean;
+  standingTerrace: boolean;
 }
 
 export interface ArenaInteriorPreset {
@@ -71,8 +117,9 @@ export interface ArenaInteriorPreset {
   vipGlassHex: string;
   vipTrimHex: string;
   fasciaHex: string;
-  fasciaAccentMode: 'club_led' | 'warm_timber' | 'dual_neon' | 'brass_stone';
+  fasciaAccentMode: 'club_led' | 'warm_timber' | 'dual_neon' | 'brass_stone' | 'alpine_frost' | 'brutalist_amber';
   rakeMultiplier: number;
+  bowlGeometry: ArenaBowlGeometryStyle;
   previewSwatches: [string, string, string];
 }
 
@@ -103,17 +150,35 @@ export interface ArenaDesignPreset {
 }
 
 export const ARENA_DESIGN_PRESETS: Record<ArenaDesignId, ArenaDesignPreset> = {
+  chevron_parquet: {
+    id: 'chevron_parquet',
+    name: 'Herringbone Parquet',
+    shortLabel: 'Herringbone',
+    subtitle: 'Signature herringbone maple parquet with club-colored 6m goal areas & crisp apron',
+    floorStops: ['#E9C794', '#DDB57B', '#CE9F62'],
+    plankStroke: 'rgba(116, 74, 28, 0.22)',
+    creasePaintOverride: null,
+    centerCircleOverride: null,
+    apronOverride: null,
+    lineColor: 'rgba(255, 255, 255, 0.96)',
+    wordmarkColor: 'rgba(20, 24, 34, 0.84)',
+    bowlBgStops: ['#090C14', '#101624', '#070A12'],
+    riserBaseHex: '#1F293B',
+    riserUpperHex: '#141B29',
+    emptySeatHex: '#2F3E5A',
+    emptySeatBackHex: '#475A7E',
+  },
   terracotta_courtside: {
     id: 'terracotta_courtside',
-    name: 'Terracotta Courtside',
-    shortLabel: 'Terracotta 6m',
-    subtitle: 'Warm maple parquet with painted terracotta 6m creases & navy bowl',
-    floorStops: ['#DBA065', '#CE8F52', '#BF7F42'],
-    plankStroke: 'rgba(110, 62, 20, 0.12)',
+    name: 'Traditional Parquet',
+    shortLabel: 'Parquet',
+    subtitle: 'Classic woven basketweave parquet tiles with terracotta 6m creases',
+    floorStops: ['#DDA369', '#D09255', '#C28245'],
+    plankStroke: 'rgba(110, 62, 20, 0.18)',
     creasePaintOverride: '#D9632B',
     centerCircleOverride: '#D9632B',
     apronOverride: null,
-    lineColor: 'rgba(255, 255, 255, 0.94)',
+    lineColor: 'rgba(255, 255, 255, 0.95)',
     wordmarkColor: 'rgba(24, 28, 42, 0.80)',
     bowlBgStops: ['#192032', '#222B42', '#161C2C'],
     riserBaseHex: '#25304A',
@@ -123,15 +188,15 @@ export const ARENA_DESIGN_PRESETS: Record<ArenaDesignId, ArenaDesignPreset> = {
   },
   club_heritage: {
     id: 'club_heritage',
-    name: 'Club Heritage Paint',
-    shortLabel: 'Club Colors',
-    subtitle: 'Full club-colored 6m goal creases, apron & LED perimeter fascia',
-    floorStops: ['#D79A5E', '#CA8B4E', '#BC7C40'],
-    plankStroke: 'rgba(110, 62, 20, 0.11)',
+    name: 'Classic Maple',
+    shortLabel: 'Maple',
+    subtitle: 'Longitudinal blonde honey-maple strips with full club-colored 6m creases & apron',
+    floorStops: ['#E4BA82', '#D7A86C', '#C99658'],
+    plankStroke: 'rgba(110, 62, 20, 0.16)',
     creasePaintOverride: null,
     centerCircleOverride: null,
     apronOverride: null,
-    lineColor: 'rgba(255, 255, 255, 0.94)',
+    lineColor: 'rgba(255, 255, 255, 0.95)',
     wordmarkColor: 'rgba(24, 28, 42, 0.78)',
     bowlBgStops: ['#1B2234', '#232C43', '#181E2E'],
     riserBaseHex: '#27324C',
@@ -139,35 +204,17 @@ export const ARENA_DESIGN_PRESETS: Record<ArenaDesignId, ArenaDesignPreset> = {
     emptySeatHex: '#384666',
     emptySeatBackHex: '#495A80',
   },
-  championship_taraflex: {
-    id: 'championship_taraflex',
-    name: 'Continental Taraflex',
-    shortLabel: 'Final4 Blue',
-    subtitle: 'EHF championship azure Taraflex floor with terracotta 6m creases',
-    floorStops: ['#2E6BB4', '#255B9E', '#1E4D89'],
-    plankStroke: 'rgba(255, 255, 255, 0.05)',
-    creasePaintOverride: '#DF642A',
-    centerCircleOverride: '#DF642A',
-    apronOverride: '#172544',
-    lineColor: 'rgba(255, 255, 255, 0.96)',
-    wordmarkColor: 'rgba(255, 255, 255, 0.85)',
-    bowlBgStops: ['#131B2E', '#1B2640', '#101728'],
-    riserBaseHex: '#212D48',
-    riserUpperHex: '#172035',
-    emptySeatHex: '#314163',
-    emptySeatBackHex: '#425680',
-  },
   nordic_birch: {
     id: 'nordic_birch',
-    name: 'Scandinavian Birch',
+    name: 'Nordic Birch',
     shortLabel: 'Nordic Birch',
-    subtitle: 'Pale Nordic birch timber court with terracotta 6m creases & slate stands',
-    floorStops: ['#EAD0A8', '#DFC295', '#D2B382'],
-    plankStroke: 'rgba(120, 88, 46, 0.10)',
+    subtitle: 'Pale Scandinavian birch timber court with terracotta 6m creases & slate apron',
+    floorStops: ['#EFE0C2', '#E5D0AB', '#D8BF92'],
+    plankStroke: 'rgba(120, 88, 46, 0.14)',
     creasePaintOverride: '#D45A24',
     centerCircleOverride: '#D45A24',
-    apronOverride: '#262B36',
-    lineColor: 'rgba(255, 255, 255, 0.96)',
+    apronOverride: '#252D3D',
+    lineColor: 'rgba(255, 255, 255, 0.97)',
     wordmarkColor: 'rgba(24, 28, 38, 0.82)',
     bowlBgStops: ['#1D212B', '#262B38', '#181B24'],
     riserBaseHex: '#2B303E',
@@ -175,160 +222,612 @@ export const ARENA_DESIGN_PRESETS: Record<ArenaDesignId, ArenaDesignPreset> = {
     emptySeatHex: '#3D4457',
     emptySeatBackHex: '#50586E',
   },
+  championship_taraflex: {
+    id: 'championship_taraflex',
+    name: 'Continental Blue',
+    shortLabel: 'Final4 Blue',
+    subtitle: 'EHF championship azure Taraflex floor with terracotta 6m creases',
+    floorStops: ['#2F72C4', '#2660AA', '#1E5192'],
+    plankStroke: 'rgba(255, 255, 255, 0.08)',
+    creasePaintOverride: '#DF642A',
+    centerCircleOverride: '#DF642A',
+    apronOverride: '#162444',
+    lineColor: 'rgba(255, 255, 255, 0.97)',
+    wordmarkColor: 'rgba(255, 255, 255, 0.88)',
+    bowlBgStops: ['#131B2E', '#1B2640', '#101728'],
+    riserBaseHex: '#212D48',
+    riserUpperHex: '#172035',
+    emptySeatHex: '#314163',
+    emptySeatBackHex: '#425680',
+  },
+  bundesliga_navy: {
+    id: 'bundesliga_navy',
+    name: 'Bundesliga Taraflex',
+    shortLabel: 'HBL Navy',
+    subtitle: 'Pro German Bundesliga deep navy Taraflex court with amber-gold 6m goal areas',
+    floorStops: ['#1B3A6B', '#152E57', '#102446'],
+    plankStroke: 'rgba(255, 255, 255, 0.08)',
+    creasePaintOverride: '#E09F1F',
+    centerCircleOverride: '#E09F1F',
+    apronOverride: '#0D1B33',
+    lineColor: 'rgba(255, 255, 255, 0.98)',
+    wordmarkColor: 'rgba(255, 255, 255, 0.90)',
+    bowlBgStops: ['#0D1426', '#15203B', '#090F1E'],
+    riserBaseHex: '#1C2947',
+    riserUpperHex: '#131D33',
+    emptySeatHex: '#2A3C63',
+    emptySeatBackHex: '#3B5182',
+  },
+  scandi_mint: {
+    id: 'scandi_mint',
+    name: 'Nordic Taraflex',
+    shortLabel: 'Scandi Mint',
+    subtitle: 'Scandinavian sky-blue & seafoam-mint matte Taraflex floor with crisp white lines',
+    floorStops: ['#3FA3C7', '#3593B8', '#2A82A6'],
+    plankStroke: 'rgba(255, 255, 255, 0.09)',
+    creasePaintOverride: '#2EB89B',
+    centerCircleOverride: '#2EB89B',
+    apronOverride: '#163547',
+    lineColor: 'rgba(255, 255, 255, 0.98)',
+    wordmarkColor: 'rgba(255, 255, 255, 0.92)',
+    bowlBgStops: ['#10212D', '#183040', '#0C1922'],
+    riserBaseHex: '#1D384A',
+    riserUpperHex: '#142734',
+    emptySeatHex: '#2B4E66',
+    emptySeatBackHex: '#3A6785',
+  },
+  obsidian_pro: {
+    id: 'obsidian_pro',
+    name: 'City Dark',
+    shortLabel: 'City Dark',
+    subtitle: 'Matte slate-obsidian hardwood court with high-contrast club 6m creases & stark lines',
+    floorStops: ['#283042', '#1F2636', '#181E2B'],
+    plankStroke: 'rgba(255, 255, 255, 0.07)',
+    creasePaintOverride: null,
+    centerCircleOverride: null,
+    apronOverride: '#0E131F',
+    lineColor: 'rgba(255, 255, 255, 0.97)',
+    wordmarkColor: 'rgba(241, 245, 249, 0.9)',
+    bowlBgStops: ['#0C101A', '#141B2B', '#090D16'],
+    riserBaseHex: '#1C2233',
+    riserUpperHex: '#131826',
+    emptySeatHex: '#2D374E',
+    emptySeatBackHex: '#435274',
+  },
+  championship_gold: {
+    id: 'championship_gold',
+    name: 'Championship Gold',
+    shortLabel: 'Champ Gold',
+    subtitle: 'Gilded championship oak parquet with imperial gold 6m creases & obsidian apron',
+    floorStops: ['#F2D68B', '#E5C169', '#D6AC4F'],
+    plankStroke: 'rgba(130, 88, 18, 0.22)',
+    creasePaintOverride: '#B47B12',
+    centerCircleOverride: '#B47B12',
+    apronOverride: '#161822',
+    lineColor: 'rgba(255, 255, 255, 0.98)',
+    wordmarkColor: 'rgba(20, 22, 29, 0.86)',
+    bowlBgStops: ['#12100B', '#1C1810', '#0C0A07'],
+    riserBaseHex: '#2B261E',
+    riserUpperHex: '#1E1A14',
+    emptySeatHex: '#4A3F2B',
+    emptySeatBackHex: '#6E5B3A',
+  },
+  classic_walnut: {
+    id: 'classic_walnut',
+    name: 'Heritage Walnut',
+    shortLabel: 'Walnut',
+    subtitle: 'Deep smoked European walnut planks with crisp ivory lines & warm brass trim',
+    floorStops: ['#8C603B', '#7A5130', '#694426'],
+    plankStroke: 'rgba(34, 18, 8, 0.24)',
+    creasePaintOverride: null,
+    centerCircleOverride: null,
+    apronOverride: '#231912',
+    lineColor: 'rgba(255, 250, 240, 0.96)',
+    wordmarkColor: 'rgba(255, 248, 232, 0.88)',
+    bowlBgStops: ['#17110D', '#221A14', '#100C09'],
+    riserBaseHex: '#332820',
+    riserUpperHex: '#241C16',
+    emptySeatHex: '#4C3C30',
+    emptySeatBackHex: '#6B5544',
+  },
 };
 
 export const ARENA_DESIGN_LIST: ArenaDesignPreset[] = [
+  ARENA_DESIGN_PRESETS.championship_taraflex,
+  ARENA_DESIGN_PRESETS.bundesliga_navy,
+  ARENA_DESIGN_PRESETS.scandi_mint,
+  ARENA_DESIGN_PRESETS.chevron_parquet,
   ARENA_DESIGN_PRESETS.terracotta_courtside,
   ARENA_DESIGN_PRESETS.club_heritage,
-  ARENA_DESIGN_PRESETS.championship_taraflex,
   ARENA_DESIGN_PRESETS.nordic_birch,
+  ARENA_DESIGN_PRESETS.obsidian_pro,
+  ARENA_DESIGN_PRESETS.championship_gold,
+  ARENA_DESIGN_PRESETS.classic_walnut,
+];
+
+export const ARENA_ROOF_OPTIONS: { id: ArenaRoofOverrideId; label: string; shortLabel: string; subtitle: string }[] = [
+  { id: 'auto', label: 'Auto', shortLabel: 'Auto', subtitle: 'Match selected bowl architecture' },
+  { id: 'led_halo', label: 'Halo Ring', shortLabel: 'Halo Ring', subtitle: 'Floating dual-color LED light halo' },
+  { id: 'steel_truss', label: 'Steel Truss', shortLabel: 'Steel Truss', subtitle: 'Industrial European handball steel rafters' },
+  { id: 'timber_arches', label: 'Timber Beams', shortLabel: 'Timber', subtitle: 'Warm Nordic glulam oak roof beams' },
+  { id: 'coliseum_vault', label: 'Stone Crown', shortLabel: 'Stone Crown', subtitle: 'Grand curved coliseum stone cornice' },
+  { id: 'skylight_grid', label: 'Skylight Grid', shortLabel: 'Skylight', subtitle: 'Frosted panoramic glass skylight canopy' },
+  { id: 'concrete_ribs', label: 'Concrete Ribs', shortLabel: 'Brutalist', subtitle: 'Monolithic brutalist overhang with amber bars' },
+];
+
+export const ARENA_LIGHTING_OPTIONS: {
+  id: ArenaLightingPresetId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  swatch: string;
+  keyHex: string;
+  keyIntensity: number;
+  hemiSkyHex: string;
+  hemiGroundHex: string;
+  spotHex: string;
+  spotIntensity: number;
+}[] = [
+  {
+    id: 'auto',
+    label: 'Auto',
+    shortLabel: 'Auto',
+    subtitle: 'Balanced broadcast arena daylight',
+    swatch: '#FDE9C9',
+    keyHex: '#FFF5E4',
+    keyIntensity: 1.75,
+    hemiSkyHex: '#DCEBFF',
+    hemiGroundHex: '#1C2230',
+    spotHex: '#FFF8EC',
+    spotIntensity: 1.25,
+  },
+  {
+    id: 'broadcast_white',
+    label: 'Broadcast TV',
+    shortLabel: 'Broadcast',
+    subtitle: 'Crisp high-definition 5600K court floodlights',
+    swatch: '#F8FAFC',
+    keyHex: '#FFFFFF',
+    keyIntensity: 1.95,
+    hemiSkyHex: '#E0F2FE',
+    hemiGroundHex: '#1E293B',
+    spotHex: '#F8FAFC',
+    spotIntensity: 1.45,
+  },
+  {
+    id: 'warm_amber',
+    label: 'Golden Gala',
+    shortLabel: 'Golden',
+    subtitle: 'Warm championship amber spotlights',
+    swatch: '#FCD34D',
+    keyHex: '#FDE68A',
+    keyIntensity: 1.85,
+    hemiSkyHex: '#FEF3C7',
+    hemiGroundHex: '#271E17',
+    spotHex: '#FCD34D',
+    spotIntensity: 1.35,
+  },
+  {
+    id: 'club_spotlight',
+    label: 'Showtime Dark',
+    shortLabel: 'Showtime',
+    subtitle: 'Dramatic darkened bowl with bright center spotlight',
+    swatch: '#475569',
+    keyHex: '#FFF7ED',
+    keyIntensity: 1.45,
+    hemiSkyHex: '#64748B',
+    hemiGroundHex: '#0B0F1A',
+    spotHex: '#FFFFFF',
+    spotIntensity: 2.1,
+  },
+  {
+    id: 'cyber_ice',
+    label: 'Nordic Ice',
+    shortLabel: 'Nordic Ice',
+    subtitle: 'Cool glacial cyan rim lighting & crisp floor contrast',
+    swatch: '#7DD3FC',
+    keyHex: '#E0F2FE',
+    keyIntensity: 1.8,
+    hemiSkyHex: '#BAE6FD',
+    hemiGroundHex: '#0F172A',
+    spotHex: '#F0F9FF',
+    spotIntensity: 1.35,
+  },
+];
+
+export const ARENA_BOARD_OPTIONS: { id: ArenaBoardStyleId; label: string; shortLabel: string; subtitle: string }[] = [
+  { id: 'auto', label: 'Auto', shortLabel: 'Auto', subtitle: 'Use bowl default scoreboard setup' },
+  { id: 'jumbotron_cube', label: 'Center Cube', shortLabel: 'Cube', subtitle: 'Suspended 4-sided 3D center jumbotron' },
+  { id: 'halo_ring', label: 'Halo Board', shortLabel: 'Halo Ring', subtitle: '360° circular suspended LED halo display' },
+  { id: 'endzone_wall', label: 'Endzone Wall', shortLabel: 'End Wall', subtitle: 'Wide panoramic HD scoreboard above endzone' },
+  { id: 'classic_board', label: 'Minimal Fascia', shortLabel: 'Minimal', subtitle: 'Clean perimeter LED ribbon without overhead rig' },
 ];
 
 export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset> = {
-  hexenkessel_cauldron: {
-    id: 'hexenkessel_cauldron',
-    name: 'Classic Cauldron',
-    shortLabel: 'Cauldron',
-    subtitle: 'Open industrial corners, concrete vomitories, steel trusses & midfield press desk',
-    architecturalTag: 'Steel Truss · Press Tribune',
-    defaultFeatures: {
-      filledCorners: false,
-      vipSuites: false,
-      pressSeats: true,
-    },
-    bowlBgStops: ['#151C2C', '#1E2840', '#101624'],
-    riserBaseHex: '#25304A',
-    riserUpperHex: '#1B2438',
-    riserEdgeStroke: 'rgba(255, 255, 255, 0.09)',
-    aisleStepHex: '#33415E',
-    emptySeatHex: '#364566',
-    emptySeatBackHex: '#4A5D85',
-    seatStyle: 'molded',
-    spotlightRgba: 'rgba(255, 232, 196, 0.19)',
-    spotlightOuterRgba: 'rgba(16, 22, 36, 0)',
-    roofStyle: 'steel_truss',
-    perimeterWallStyle: 'vomitories',
-    wallPrimaryHex: '#1D263B',
-    wallSecondaryHex: '#111827',
-    wallAccentHex: '#64748B',
-    vipWallHex: 'rgba(20, 26, 42, 0.94)',
-    vipGlassHex: 'rgba(251, 206, 118, 0.34)',
-    vipTrimHex: '#D4AF37',
-    fasciaHex: '#1A2336',
-    fasciaAccentMode: 'club_led',
-    rakeMultiplier: 1.1,
-    previewSwatches: ['#1E2840', '#64748B', '#364566'],
-  },
-  nordic_timber_hall: {
-    id: 'nordic_timber_hall',
-    name: 'Nordic Timber Dome',
-    shortLabel: 'Nordic Timber',
-    subtitle: 'Filled timber-framed corners, glulam oak arches, slatted walls & press gantry',
-    architecturalTag: 'Filled Corners · Oak Arches',
-    defaultFeatures: {
-      filledCorners: true,
-      vipSuites: false,
-      pressSeats: true,
-    },
-    bowlBgStops: ['#2A231D', '#3B3128', '#201A15'],
-    riserBaseHex: '#594D42',
-    riserUpperHex: '#463C33',
-    riserEdgeStroke: 'rgba(245, 222, 188, 0.18)',
-    aisleStepHex: '#7A6A5B',
-    emptySeatHex: '#2F4843',
-    emptySeatBackHex: '#C8A171',
-    seatStyle: 'timber_frame',
-    spotlightRgba: 'rgba(255, 238, 208, 0.24)',
-    spotlightOuterRgba: 'rgba(34, 28, 22, 0)',
-    roofStyle: 'timber_arches',
-    perimeterWallStyle: 'timber_slats',
-    wallPrimaryHex: '#8E6B47',
-    wallSecondaryHex: '#6A4D31',
-    wallAccentHex: '#DFBC8C',
-    vipWallHex: 'rgba(56, 43, 32, 0.95)',
-    vipGlassHex: 'rgba(255, 226, 174, 0.40)',
-    vipTrimHex: '#C99B63',
-    fasciaHex: '#7B5A3A',
-    fasciaAccentMode: 'warm_timber',
-    rakeMultiplier: 0.96,
-    previewSwatches: ['#8E6B47', '#DFBC8C', '#2F4843'],
-  },
-  cyber_obsidian_arena: {
-    id: 'cyber_obsidian_arena',
-    name: 'Modern Glass & LED',
-    shortLabel: 'Glass & LED',
-    subtitle: '360° filled corners, smoked-glass VIP suites, TV press deck & LED light halo',
-    architecturalTag: 'Filled · VIP Suites · Press',
+  alpine_glass_pavilion: {
+    id: 'alpine_glass_pavilion',
+    name: 'Multi-Purpose Bowl',
+    shortLabel: 'Multi Bowl',
+    subtitle: 'Classic pro 360° oval arena with lower, club & upper tiers plus center jumbotron',
+    architecturalTag: '3-Tier Oval · Center Cube',
     defaultFeatures: {
       filledCorners: true,
       vipSuites: true,
       pressSeats: true,
+      centerJumbotron: true,
+      standingTerrace: false,
     },
-    bowlBgStops: ['#0A0E17', '#131A2B', '#070A12'],
-    riserBaseHex: '#181E2E',
-    riserUpperHex: '#111624',
-    riserEdgeStroke: 'rgba(148, 163, 184, 0.16)',
-    aisleStepHex: '#263046',
-    emptySeatHex: '#252C3D',
-    emptySeatBackHex: '#94A3B8',
-    seatStyle: 'sleek_bucket',
-    spotlightRgba: 'rgba(218, 236, 255, 0.22)',
-    spotlightOuterRgba: 'rgba(8, 12, 22, 0)',
-    roofStyle: 'led_halo',
-    perimeterWallStyle: 'glass_led_crown',
-    wallPrimaryHex: '#0F172A',
-    wallSecondaryHex: '#1E293B',
-    wallAccentHex: '#38BDF8',
-    vipWallHex: 'rgba(10, 15, 28, 0.96)',
-    vipGlassHex: 'rgba(186, 230, 253, 0.34)',
-    vipTrimHex: '#CBD5E1',
-    fasciaHex: '#0B1120',
-    fasciaAccentMode: 'dual_neon',
-    rakeMultiplier: 1.04,
-    previewSwatches: ['#0F172A', '#38BDF8', '#94A3B8'],
+    bowlBgStops: ['#121826', '#1B253A', '#0D121E'],
+    riserBaseHex: '#56637A',
+    riserUpperHex: '#434E63',
+    riserEdgeStroke: 'rgba(226, 242, 255, 0.28)',
+    aisleStepHex: '#6F7E99',
+    emptySeatHex: '#2B3A54',
+    emptySeatBackHex: '#60A5FA',
+    seatStyle: 'alpine_ergo',
+    spotlightRgba: 'rgba(224, 245, 255, 0.30)',
+    spotlightOuterRgba: 'rgba(22, 34, 48, 0)',
+    roofStyle: 'skylight_grid',
+    perimeterWallStyle: 'panoramic_glazing',
+    wallPrimaryHex: '#6A7A94',
+    wallSecondaryHex: '#46546B',
+    wallAccentHex: '#93C5FD',
+    vipWallHex: 'rgba(24, 36, 52, 0.94)',
+    vipGlassHex: 'rgba(224, 242, 254, 0.45)',
+    vipTrimHex: '#93C5FD',
+    fasciaHex: '#33415C',
+    fasciaAccentMode: 'alpine_frost',
+    rakeMultiplier: 1.0,
+    bowlGeometry: 'multi_purpose_bowl',
+    previewSwatches: ['#56637A', '#93C5FD', '#33415C'],
+  },
+  continental_brutalist: {
+    id: 'continental_brutalist',
+    name: 'Collegiate Pavilion',
+    shortLabel: 'Pavilion',
+    subtitle: 'Exposed steel-truss roof, mid-stand VIP boxes & twin end-wall scoreboards',
+    architecturalTag: 'Steel Truss · End Walls',
+    defaultFeatures: {
+      filledCorners: false,
+      vipSuites: true,
+      pressSeats: true,
+      centerJumbotron: false,
+      standingTerrace: true,
+    },
+    bowlBgStops: ['#131824', '#1E2738', '#0E121B'],
+    riserBaseHex: '#5D6678',
+    riserUpperHex: '#495163',
+    riserEdgeStroke: 'rgba(255, 214, 153, 0.20)',
+    aisleStepHex: '#7A859C',
+    emptySeatHex: '#364359',
+    emptySeatBackHex: '#F59E0B',
+    seatStyle: 'terrace_bench',
+    spotlightRgba: 'rgba(255, 224, 168, 0.25)',
+    spotlightOuterRgba: 'rgba(18, 19, 22, 0)',
+    roofStyle: 'steel_truss',
+    perimeterWallStyle: 'monolith_buttress',
+    wallPrimaryHex: '#737E94',
+    wallSecondaryHex: '#4A5366',
+    wallAccentHex: '#F59E0B',
+    vipWallHex: 'rgba(34, 38, 48, 0.96)',
+    vipGlassHex: 'rgba(253, 230, 138, 0.40)',
+    vipTrimHex: '#F59E0B',
+    fasciaHex: '#3F485C',
+    fasciaAccentMode: 'brutalist_amber',
+    rakeMultiplier: 1.06,
+    bowlGeometry: 'collegiate_pavilion',
+    previewSwatches: ['#737E94', '#F59E0B', '#3F485C'],
   },
   mediterranean_palau: {
     id: 'mediterranean_palau',
-    name: 'Mediterranean Coliseum',
+    name: 'Civic Coliseum',
     shortLabel: 'Coliseum',
-    subtitle: 'Curved filled corners, vaulted stone arches, royal VIP loggia & crimson seating',
-    architecturalTag: 'Filled Corners · Royal VIP',
+    subtitle: 'Continuous 360° travertine concrete bowl with recessed court pit & stone arcade',
+    architecturalTag: '360° Concrete · Court Pit',
     defaultFeatures: {
       filledCorners: true,
       vipSuites: true,
       pressSeats: false,
+      centerJumbotron: false,
+      standingTerrace: false,
     },
-    bowlBgStops: ['#28201E', '#3A2E2A', '#1E1715'],
-    riserBaseHex: '#63564C',
-    riserUpperHex: '#4E433B',
-    riserEdgeStroke: 'rgba(255, 236, 210, 0.16)',
-    aisleStepHex: '#847467',
-    emptySeatHex: '#7A2E28',
-    emptySeatBackHex: '#A64137',
+    bowlBgStops: ['#1E1B18', '#2E2924', '#141210'],
+    riserBaseHex: '#9C9082',
+    riserUpperHex: '#7E7468',
+    riserEdgeStroke: 'rgba(255, 236, 210, 0.22)',
+    aisleStepHex: '#B8AB9B',
+    emptySeatHex: '#7A3B32',
+    emptySeatBackHex: '#C2594B',
     seatStyle: 'classic_shell',
-    spotlightRgba: 'rgba(255, 222, 168, 0.24)',
+    spotlightRgba: 'rgba(255, 228, 180, 0.26)',
     spotlightOuterRgba: 'rgba(32, 24, 20, 0)',
     roofStyle: 'coliseum_vault',
     perimeterWallStyle: 'colonnade_arches',
-    wallPrimaryHex: '#8B7968',
-    wallSecondaryHex: '#5C4E43',
-    wallAccentHex: '#E3C79E',
-    vipWallHex: 'rgba(58, 46, 38, 0.95)',
-    vipGlassHex: 'rgba(255, 218, 148, 0.38)',
-    vipTrimHex: '#D4A553',
-    fasciaHex: '#726255',
+    wallPrimaryHex: '#C9BBA8',
+    wallSecondaryHex: '#8E8273',
+    wallAccentHex: '#F2DCBA',
+    vipWallHex: 'rgba(66, 56, 46, 0.95)',
+    vipGlassHex: 'rgba(255, 224, 160, 0.44)',
+    vipTrimHex: '#E0B05C',
+    fasciaHex: '#9B8C7A',
     fasciaAccentMode: 'brass_stone',
-    rakeMultiplier: 0.94,
-    previewSwatches: ['#8B7968', '#E3C79E', '#7A2E28'],
+    rakeMultiplier: 0.96,
+    bowlGeometry: 'civic_coliseum',
+    previewSwatches: ['#C9BBA8', '#E0B05C', '#7A3B32'],
+  },
+  nordic_timber_hall: {
+    id: 'nordic_timber_hall',
+    name: 'Historic Fieldhouse',
+    shortLabel: 'Fieldhouse',
+    subtitle: 'Warm red-brick walls, arched clerestory windows & sweeping timber barrel-vault ribs',
+    architecturalTag: 'Brick · Barrel Vault',
+    defaultFeatures: {
+      filledCorners: true,
+      vipSuites: false,
+      pressSeats: true,
+      centerJumbotron: false,
+      standingTerrace: false,
+    },
+    bowlBgStops: ['#1F1714', '#2F221D', '#140F0D'],
+    riserBaseHex: '#7C6555',
+    riserUpperHex: '#635043',
+    riserEdgeStroke: 'rgba(245, 222, 188, 0.22)',
+    aisleStepHex: '#967D6B',
+    emptySeatHex: '#2F574D',
+    emptySeatBackHex: '#DFB67E',
+    seatStyle: 'timber_frame',
+    spotlightRgba: 'rgba(255, 238, 208, 0.28)',
+    spotlightOuterRgba: 'rgba(34, 28, 22, 0)',
+    roofStyle: 'timber_arches',
+    perimeterWallStyle: 'timber_slats',
+    wallPrimaryHex: '#AD5340',
+    wallSecondaryHex: '#7C392B',
+    wallAccentHex: '#FBE2B4',
+    vipWallHex: 'rgba(62, 42, 32, 0.95)',
+    vipGlassHex: 'rgba(255, 226, 174, 0.45)',
+    vipTrimHex: '#DFAC6E',
+    fasciaHex: '#8C5941',
+    fasciaAccentMode: 'warm_timber',
+    rakeMultiplier: 0.96,
+    bowlGeometry: 'historic_fieldhouse',
+    previewSwatches: ['#AD5340', '#FBE2B4', '#2F574D'],
+  },
+  hexenkessel_cauldron: {
+    id: 'hexenkessel_cauldron',
+    name: 'Euro Cauldron',
+    shortLabel: 'Cauldron',
+    subtitle: 'Ultra-steep orthogonal stands, dark acoustic steel, corner floodlights & tifo walls',
+    architecturalTag: 'Steep · Floodlights · Tifo',
+    defaultFeatures: {
+      filledCorners: false,
+      vipSuites: false,
+      pressSeats: true,
+      centerJumbotron: true,
+      standingTerrace: true,
+    },
+    bowlBgStops: ['#101522', '#192236', '#0B0F1A'],
+    riserBaseHex: '#4B556B',
+    riserUpperHex: '#394256',
+    riserEdgeStroke: 'rgba(255, 255, 255, 0.18)',
+    aisleStepHex: '#64718C',
+    emptySeatHex: '#2D3A54',
+    emptySeatBackHex: '#64748B',
+    seatStyle: 'molded',
+    spotlightRgba: 'rgba(255, 232, 196, 0.24)',
+    spotlightOuterRgba: 'rgba(16, 22, 36, 0)',
+    roofStyle: 'concrete_ribs',
+    perimeterWallStyle: 'vomitories',
+    wallPrimaryHex: '#3B465E',
+    wallSecondaryHex: '#252E42',
+    wallAccentHex: '#94A3B8',
+    vipWallHex: 'rgba(26, 34, 52, 0.94)',
+    vipGlassHex: 'rgba(251, 206, 118, 0.40)',
+    vipTrimHex: '#F59E0B',
+    fasciaHex: '#2C364D',
+    fasciaAccentMode: 'club_led',
+    rakeMultiplier: 1.24,
+    bowlGeometry: 'euro_cauldron',
+    previewSwatches: ['#4B556B', '#F59E0B', '#252E42'],
+  },
+  cyber_obsidian_arena: {
+    id: 'cyber_obsidian_arena',
+    name: 'Halo Dome',
+    shortLabel: 'Halo Dome',
+    subtitle: 'Sleek metallic octagonal shell, glass atrium light-blades & 360° LED halo crown',
+    architecturalTag: 'Light Blades · 360° Halo',
+    defaultFeatures: {
+      filledCorners: true,
+      vipSuites: true,
+      pressSeats: false,
+      centerJumbotron: true,
+      standingTerrace: false,
+    },
+    bowlBgStops: ['#0D1322', '#172238', '#090E1A'],
+    riserBaseHex: '#3F4B66',
+    riserUpperHex: '#2F394F',
+    riserEdgeStroke: 'rgba(148, 163, 184, 0.24)',
+    aisleStepHex: '#57678A',
+    emptySeatHex: '#27344E',
+    emptySeatBackHex: '#38BDF8',
+    seatStyle: 'sleek_bucket',
+    spotlightRgba: 'rgba(218, 236, 255, 0.28)',
+    spotlightOuterRgba: 'rgba(8, 12, 22, 0)',
+    roofStyle: 'led_halo',
+    perimeterWallStyle: 'glass_led_crown',
+    wallPrimaryHex: '#35435E',
+    wallSecondaryHex: '#242F45',
+    wallAccentHex: '#38BDF8',
+    vipWallHex: 'rgba(18, 26, 44, 0.96)',
+    vipGlassHex: 'rgba(186, 230, 253, 0.44)',
+    vipTrimHex: '#38BDF8',
+    fasciaHex: '#253149',
+    fasciaAccentMode: 'dual_neon',
+    rakeMultiplier: 1.05,
+    bowlGeometry: 'halo_dome',
+    previewSwatches: ['#3F4B66', '#38BDF8', '#242F45'],
   },
 };
 
 export const ARENA_INTERIOR_LIST: ArenaInteriorPreset[] = [
-  ARENA_INTERIOR_PRESETS.hexenkessel_cauldron,
-  ARENA_INTERIOR_PRESETS.nordic_timber_hall,
-  ARENA_INTERIOR_PRESETS.cyber_obsidian_arena,
+  ARENA_INTERIOR_PRESETS.alpine_glass_pavilion,
+  ARENA_INTERIOR_PRESETS.continental_brutalist,
   ARENA_INTERIOR_PRESETS.mediterranean_palau,
+  ARENA_INTERIOR_PRESETS.nordic_timber_hall,
+  ARENA_INTERIOR_PRESETS.hexenkessel_cauldron,
+  ARENA_INTERIOR_PRESETS.cyber_obsidian_arena,
 ];
+
+/**
+ * Curated signature architecture & court pairings for iconic European handball clubs
+ * so flagship arenas immediately look authentic and distinct out of the box.
+ */
+const ICONIC_CLUB_ARENA_SIGNATURES: Array<{
+  pattern: RegExp;
+  interiorId: ArenaInteriorId;
+  designId: ArenaDesignId;
+}> = [
+  { pattern: /magdeburg/i, interiorId: 'hexenkessel_cauldron', designId: 'club_heritage' },
+  { pattern: /kiel(?!ce)/i, interiorId: 'alpine_glass_pavilion', designId: 'championship_taraflex' },
+  { pattern: /berlin|füchse|fuchse/i, interiorId: 'cyber_obsidian_arena', designId: 'obsidian_pro' },
+  { pattern: /flensburg/i, interiorId: 'nordic_timber_hall', designId: 'nordic_birch' },
+  { pattern: /barça|barca|barcelona/i, interiorId: 'mediterranean_palau', designId: 'championship_taraflex' },
+  { pattern: /paris|psg/i, interiorId: 'cyber_obsidian_arena', designId: 'chevron_parquet' },
+  { pattern: /veszpr/i, interiorId: 'hexenkessel_cauldron', designId: 'terracotta_courtside' },
+  { pattern: /szeged/i, interiorId: 'alpine_glass_pavilion', designId: 'championship_taraflex' },
+  { pattern: /kielce/i, interiorId: 'alpine_glass_pavilion', designId: 'championship_gold' },
+  { pattern: /aalborg/i, interiorId: 'nordic_timber_hall', designId: 'nordic_birch' },
+  { pattern: /gog|gudme/i, interiorId: 'nordic_timber_hall', designId: 'classic_walnut' },
+  { pattern: /nantes|montpellier/i, interiorId: 'mediterranean_palau', designId: 'chevron_parquet' },
+  { pattern: /löwen|lowen|mannheim/i, interiorId: 'cyber_obsidian_arena', designId: 'championship_gold' },
+  { pattern: /melsungen|hannover|hamburg/i, interiorId: 'alpine_glass_pavilion', designId: 'terracotta_courtside' },
+  { pattern: /gummersbach|lemgo|göppingen|goppingen|eisenach/i, interiorId: 'nordic_timber_hall', designId: 'classic_walnut' },
+  { pattern: /zagreb|celje|plock|płock|wisla|wisła/i, interiorId: 'continental_brutalist', designId: 'championship_taraflex' },
+  { pattern: /porto|sporting|benfica|bidasoa|granollers|irun/i, interiorId: 'mediterranean_palau', designId: 'terracotta_courtside' },
+  { pattern: /kolstad|elverum|kristianstad|savehof|sävehof/i, interiorId: 'nordic_timber_hall', designId: 'nordic_birch' },
+];
+
+/**
+ * Deterministically maps any handball club to one of the 6 arena archetypes
+ * based on iconic club identity, country, and capacity when no user override is saved.
+ */
+export function resolveDefaultArenaInterior(club?: {
+  id?: number | string;
+  name?: string;
+  country?: string;
+  stadium?: number;
+  tier?: number;
+  arenaInterior?: ArenaInteriorId;
+} | null): ArenaInteriorId {
+  if (club?.arenaInterior && club.arenaInterior in ARENA_INTERIOR_PRESETS) {
+    return club.arenaInterior;
+  }
+  const name = club?.name || '';
+  if (name) {
+    const original = getOriginalClubArenaProfile(name);
+    if (original) return original.interiorId;
+    const matched = ICONIC_CLUB_ARENA_SIGNATURES.find((sig) => sig.pattern.test(name));
+    if (matched) return matched.interiorId;
+  }
+
+  const cap = club?.stadium ?? 4500;
+  const country = (club?.country || 'GER').toUpperCase();
+  const seed = hashVenueSeed(`${club?.id ?? ''}:${name || 'club'}`);
+
+  if (cap >= 12000) {
+    const megaPool: ArenaInteriorId[] = ['cyber_obsidian_arena', 'alpine_glass_pavilion', 'mediterranean_palau'];
+    return megaPool[seed % megaPool.length];
+  }
+  if (cap <= 2600) {
+    const smallPool: ArenaInteriorId[] = ['nordic_timber_hall', 'continental_brutalist', 'hexenkessel_cauldron'];
+    return smallPool[seed % smallPool.length];
+  }
+  if (country === 'ESP' || country === 'POR' || country === 'ITA' || country === 'FRA') {
+    const pool: ArenaInteriorId[] = ['mediterranean_palau', 'alpine_glass_pavilion', 'cyber_obsidian_arena', 'continental_brutalist'];
+    return pool[seed % pool.length];
+  }
+  if (country === 'DEN' || country === 'SWE' || country === 'NOR' || country === 'ISL') {
+    const pool: ArenaInteriorId[] = ['nordic_timber_hall', 'alpine_glass_pavilion', 'continental_brutalist', 'hexenkessel_cauldron'];
+    return pool[seed % pool.length];
+  }
+  const pool: ArenaInteriorId[] = [
+    'alpine_glass_pavilion',
+    'continental_brutalist',
+    'mediterranean_palau',
+    'nordic_timber_hall',
+    'hexenkessel_cauldron',
+    'cyber_obsidian_arena',
+  ];
+  return pool[seed % pool.length];
+}
+
+/**
+ * Deterministically assigns a distinctive court surface style across all 10 presets
+ * so clubs do not all share the same default hardwood court.
+ */
+export function resolveDefaultArenaDesign(club?: {
+  id?: number | string;
+  name?: string;
+  country?: string;
+  arenaDesign?: ArenaDesignId;
+} | null): ArenaDesignId {
+  if (club?.arenaDesign && club.arenaDesign in ARENA_DESIGN_PRESETS) {
+    return club.arenaDesign;
+  }
+  const name = club?.name || '';
+  if (name) {
+    const original = getOriginalClubArenaProfile(name);
+    if (original) return original.designId;
+    const matched = ICONIC_CLUB_ARENA_SIGNATURES.find((sig) => sig.pattern.test(name));
+    if (matched) return matched.designId;
+  }
+  const seed = hashVenueSeed(`court:${club?.id ?? ''}:${name || 'club'}`);
+  const pool: ArenaDesignId[] = [
+    'chevron_parquet',
+    'terracotta_courtside',
+    'club_heritage',
+    'nordic_birch',
+    'championship_taraflex',
+    'bundesliga_navy',
+    'scandi_mint',
+    'obsidian_pro',
+    'championship_gold',
+    'classic_walnut',
+  ];
+  return pool[seed % pool.length];
+}
+
+/**
+ * Resolves any authentic club-specific roof, lighting, or scoreboard custom signature
+ * for Tier 1 & Tier 2 clubs when no user customization overrides it.
+ */
+export function resolveDefaultArenaCustomConfig(club?: {
+  name?: string;
+  arenaCustom?: ArenaVenueCustomConfig;
+} | null): ArenaVenueCustomConfig {
+  const original = getOriginalClubArenaProfile(club?.name);
+  const base: ArenaVenueCustomConfig = {};
+  if (original?.roofOverride) base.roofOverride = original.roofOverride;
+  if (original?.lightingPreset) base.lightingPreset = original.lightingPreset;
+  if (original?.boardStyle) base.boardStyle = original.boardStyle;
+  if (original?.seatColorOverride) base.seatColorOverride = original.seatColorOverride;
+  if (original?.apronColorOverride) base.apronColorOverride = original.apronColorOverride;
+  if (original?.creaseColorOverride) base.creaseColorOverride = original.creaseColorOverride;
+  return {
+    ...base,
+    ...(club?.arenaCustom || {}),
+  };
+}
+
+export function resolveDefaultArenaFeatures(club?: {
+  name?: string;
+  arenaInteriorFeatures?: Partial<ArenaInteriorFeatures>;
+} | null): Partial<ArenaInteriorFeatures> {
+  const original = getOriginalClubArenaProfile(club?.name);
+  return {
+    ...(original?.features || {}),
+    ...(club?.arenaInteriorFeatures || {}),
+  };
+}
 
 export interface ArenaTierOptions {
   vipEnabled?: boolean;
@@ -528,6 +1027,80 @@ export function resolveArenaScaleTier(
   };
 }
 
+export interface SymmetricalArenaDimensions {
+  lowerRows: number;
+  upperRows: number;
+  northLowerRows: number;
+  southLowerRows: number;
+  westLowerRows: number;
+  eastLowerRows: number;
+  northUpperRows: number;
+  southUpperRows: number;
+  westUpperRows: number;
+  eastUpperRows: number;
+  cornerLowerRows: number;
+  cornerUpperRows: number;
+  rowStepD: number;
+  rowStepH: number;
+  concourseDepth: number;
+  concourseRise: number;
+  radialStandDepth: number;
+  crownHeight: number;
+  perimeterWallHeight: number;
+  octApronClearanceX: number;
+  octApronClearanceZ: number;
+}
+
+/**
+ * Computes equal, symmetrical 3D bowl stand dimensions for all 4 sides (North, South, East, West)
+ * and all 4 corners so capacity growth scales identically in every direction when orbiting 360°.
+ */
+export function resolveSymmetricalArenaDimensions(params: {
+  tier: Pick<ArenaTierSpec, 'lowerRows' | 'upperRows'>;
+  rakeMultiplier: number;
+  hasVipBand: boolean;
+  isFieldhouse?: boolean;
+  rowStepD?: number;
+}): SymmetricalArenaDimensions {
+  const lowerRows = Math.min(8, Math.max(4, params.tier.lowerRows));
+  const upperRows = Math.min(6, Math.max(2, params.tier.upperRows));
+  const rowStepD = params.rowStepD ?? 1.05;
+  const rowStepH = 0.64 * params.rakeMultiplier;
+  const concourseDepth = params.hasVipBand ? 2.65 : 0.9;
+  const concourseRise = params.hasVipBand ? 2.45 : 0.95;
+  const radialStandDepth = Number(
+    (lowerRows * rowStepD + concourseDepth + upperRows * rowStepD + 0.8).toFixed(3)
+  );
+  const crownHeight = Number(
+    (lowerRows * rowStepH + concourseRise + upperRows * (rowStepH * 1.15)).toFixed(3)
+  );
+  const perimeterWallHeight = params.isFieldhouse ? 3.1 : 2.35;
+
+  return {
+    lowerRows,
+    upperRows,
+    northLowerRows: lowerRows,
+    southLowerRows: lowerRows,
+    westLowerRows: lowerRows,
+    eastLowerRows: lowerRows,
+    northUpperRows: upperRows,
+    southUpperRows: upperRows,
+    westUpperRows: upperRows,
+    eastUpperRows: upperRows,
+    cornerLowerRows: lowerRows,
+    cornerUpperRows: upperRows,
+    rowStepD,
+    rowStepH,
+    concourseDepth,
+    concourseRise,
+    radialStandDepth,
+    crownHeight,
+    perimeterWallHeight,
+    octApronClearanceX: 2.5,
+    octApronClearanceZ: 2.5,
+  };
+}
+
 export type SeatOccupantKind = 'empty' | 'home_primary' | 'home_secondary' | 'away_fan';
 
 export interface SeatEvaluationInput {
@@ -606,9 +1179,18 @@ export interface ArenaArchitectureModel {
   emptySeats: number;
   occupancyRatio: number;
   utilizationPct: number;
+  fanStrategy: FanStrategy;
   resolvedCreaseHex: string;
   resolvedCenterCircleHex: string;
   resolvedApronHex: string;
+  resolvedSeatHex: string | null;
+  showBroadcastCrew: boolean;
+  showRafterBanners: boolean;
+  showCrowdFlags: boolean;
+  showTierRibbons: boolean;
+  effectiveRoofStyle: ArenaInteriorRoofStyle;
+  effectiveLightingPreset: ArenaLightingPresetId;
+  effectiveBoardStyle: Exclude<ArenaBoardStyleId, 'auto'>;
   totalVisualSeats: number;
   occupiedVisualSeats: number;
 }
@@ -619,19 +1201,30 @@ export function buildArenaArchitectureModel(params: {
   designId?: ArenaDesignId | string | null;
   interiorId?: ArenaInteriorId | string | null;
   interiorFeatures?: Partial<ArenaInteriorFeatures> | null;
+  customConfig?: ArenaVenueCustomConfig | null;
   clubColors: ArenaColorScheme;
   vipEnabled?: boolean;
+  fanStrategy?: FanStrategy | string;
   seed?: number;
 }): ArenaArchitectureModel {
   const safeCap = Math.max(500, Math.round(params.capacity || 4500));
   const safeAtt = Math.max(0, Math.min(safeCap, Math.round(params.attendance ?? safeCap * 0.85)));
   const occupancyRatio = safeCap > 0 ? Math.max(0, Math.min(1, safeAtt / safeCap)) : 0;
   const utilizationPct = Math.round(occupancyRatio * 100);
+  const fanStrategy: FanStrategy =
+    params.fanStrategy === 'ultras' ||
+    params.fanStrategy === 'community' ||
+    params.fanStrategy === 'corporate' ||
+    params.fanStrategy === 'balanced'
+      ? params.fanStrategy
+      : params.vipEnabled
+      ? 'corporate'
+      : 'balanced';
 
   const designKey: ArenaDesignId =
     params.designId && params.designId in ARENA_DESIGN_PRESETS
       ? (params.designId as ArenaDesignId)
-      : 'terracotta_courtside';
+      : 'chevron_parquet';
   const design = ARENA_DESIGN_PRESETS[designKey];
 
   const interiorKey: ArenaInteriorId =
@@ -640,27 +1233,75 @@ export function buildArenaArchitectureModel(params: {
       : 'hexenkessel_cauldron';
   const interior = ARENA_INTERIOR_PRESETS[interiorKey];
 
-  const tier = resolveArenaScaleTier(safeCap, { vipEnabled: params.vipEnabled });
+  const tier = resolveArenaScaleTier(safeCap, { vipEnabled: params.vipEnabled || fanStrategy === 'corporate' });
+
+  const is360Bowl =
+    interior.bowlGeometry === 'multi_purpose_bowl' ||
+    interior.bowlGeometry === 'civic_coliseum' ||
+    interior.bowlGeometry === 'halo_dome';
 
   const features: ArenaInteriorFeatures = {
-    filledCorners:
-      params.interiorFeatures?.filledCorners !== undefined
-        ? Boolean(params.interiorFeatures.filledCorners)
-        : interior.defaultFeatures.filledCorners,
+    filledCorners: is360Bowl
+      ? true
+      : params.interiorFeatures?.filledCorners !== undefined
+      ? Boolean(params.interiorFeatures.filledCorners)
+      : interior.defaultFeatures.filledCorners,
     vipSuites:
       params.interiorFeatures?.vipSuites !== undefined
-        ? Boolean(params.interiorFeatures.vipSuites) || Boolean(params.vipEnabled)
-        : Boolean(interior.defaultFeatures.vipSuites || tier.hasVipBoxes),
+        ? Boolean(params.interiorFeatures.vipSuites)
+        : Boolean(
+            interior.defaultFeatures.vipSuites ||
+              tier.hasVipBoxes ||
+              params.vipEnabled ||
+              fanStrategy === 'corporate'
+          ),
     pressSeats:
       params.interiorFeatures?.pressSeats !== undefined
         ? Boolean(params.interiorFeatures.pressSeats)
         : interior.defaultFeatures.pressSeats,
+    centerJumbotron:
+      params.interiorFeatures?.centerJumbotron !== undefined
+        ? Boolean(params.interiorFeatures.centerJumbotron)
+        : interior.defaultFeatures.centerJumbotron,
+    standingTerrace:
+      params.interiorFeatures?.standingTerrace !== undefined
+        ? Boolean(params.interiorFeatures.standingTerrace)
+        : interior.defaultFeatures.standingTerrace,
   };
 
-  const resolvedCreaseHex = design.creasePaintOverride || params.clubColors.courtPaintColor;
+  const custom = params.customConfig || {};
+  const resolvedCreaseHex =
+    custom.creaseColorOverride ||
+    custom.apronColorOverride ||
+    design.creasePaintOverride ||
+    params.clubColors.courtPaintColor;
   const resolvedCenterCircleHex =
-    design.centerCircleOverride || params.clubColors.courtPaintColor;
-  const resolvedApronHex = design.apronOverride || params.clubColors.courtApronColor;
+    custom.creaseColorOverride ||
+    custom.apronColorOverride ||
+    design.centerCircleOverride ||
+    params.clubColors.courtPaintColor;
+  const resolvedApronHex =
+    custom.apronColorOverride || design.apronOverride || params.clubColors.courtApronColor;
+  const resolvedSeatHex = custom.seatColorOverride || null;
+  const showBroadcastCrew = custom.showBroadcastCrew !== false;
+  const showRafterBanners = custom.showRafterBanners !== false;
+  const showCrowdFlags = custom.showCrowdFlags !== false;
+  const showTierRibbons = custom.showTierRibbons !== false;
+  const effectiveRoofStyle: ArenaInteriorRoofStyle =
+    custom.roofOverride && custom.roofOverride !== 'auto'
+      ? custom.roofOverride
+      : interior.roofStyle;
+  const effectiveLightingPreset: ArenaLightingPresetId = custom.lightingPreset || 'auto';
+  const effectiveBoardStyle: Exclude<ArenaBoardStyleId, 'auto'> =
+    custom.boardStyle && custom.boardStyle !== 'auto'
+      ? custom.boardStyle
+      : interior.bowlGeometry === 'collegiate_pavilion'
+      ? 'endzone_wall'
+      : features.centerJumbotron
+      ? interior.bowlGeometry === 'halo_dome'
+        ? 'halo_ring'
+        : 'jumbotron_cube'
+      : 'classic_board';
 
   let totalVisualSeats = 0;
   let occupiedVisualSeats = 0;
@@ -737,10 +1378,645 @@ export function buildArenaArchitectureModel(params: {
     emptySeats: Math.max(0, safeCap - safeAtt),
     occupancyRatio,
     utilizationPct,
+    fanStrategy,
     resolvedCreaseHex,
     resolvedCenterCircleHex,
     resolvedApronHex,
+    resolvedSeatHex,
+    showBroadcastCrew,
+    showRafterBanners,
+    showCrowdFlags,
+    showTierRibbons,
+    effectiveRoofStyle,
+    effectiveLightingPreset,
+    effectiveBoardStyle,
     totalVisualSeats,
     occupiedVisualSeats,
   };
 }
+
+export interface OpponentArenaProfile {
+  arenaName: string;
+  capacity: number;
+  interiorId: ArenaInteriorId;
+  designId: ArenaDesignId;
+  features: ArenaInteriorFeatures;
+  customConfig?: ArenaVenueCustomConfig;
+}
+
+function hashVenueSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministically assigns a distinctive architectural profile to any rival opponent's home venue
+ * so Away games in the 3D viewport rotate into an authentic, recognizable opponent arena.
+ */
+export function deriveOpponentArenaProfile(opponent: {
+  id?: number | string;
+  name: string;
+  country?: string;
+  stadium?: number;
+  arenaDesign?: ArenaDesignId;
+  arenaInterior?: ArenaInteriorId;
+  arenaInteriorFeatures?: Partial<ArenaInteriorFeatures>;
+  customArenaName?: string;
+}): OpponentArenaProfile {
+  const seed = hashVenueSeed(`${opponent.id ?? ''}:${opponent.name}`);
+  const country = (opponent.country || 'GER').toUpperCase();
+
+  const interiorId: ArenaInteriorId = resolveDefaultArenaInterior({
+    id: opponent.id,
+    name: opponent.name,
+    country,
+    stadium: opponent.stadium,
+    arenaInterior: opponent.arenaInterior,
+  });
+  const designId: ArenaDesignId = resolveDefaultArenaDesign({
+    id: opponent.id,
+    name: opponent.name,
+    country,
+    arenaDesign: opponent.arenaDesign,
+  });
+
+  const original = getOriginalClubArenaProfile(opponent.name);
+  const preset = ARENA_INTERIOR_PRESETS[interiorId];
+  const capacity = Math.max(1800, Math.round(opponent.stadium || 3500 + ((seed % 11) * 850)));
+  const features: ArenaInteriorFeatures = {
+    filledCorners:
+      opponent.arenaInteriorFeatures?.filledCorners ??
+      original?.features?.filledCorners ??
+      preset.defaultFeatures.filledCorners,
+    vipSuites:
+      opponent.arenaInteriorFeatures?.vipSuites ??
+      original?.features?.vipSuites ??
+      (preset.defaultFeatures.vipSuites || capacity >= 8000),
+    pressSeats:
+      opponent.arenaInteriorFeatures?.pressSeats ??
+      original?.features?.pressSeats ??
+      preset.defaultFeatures.pressSeats,
+    centerJumbotron:
+      opponent.arenaInteriorFeatures?.centerJumbotron ??
+      original?.features?.centerJumbotron ??
+      (preset.defaultFeatures.centerJumbotron || capacity >= 7500),
+    standingTerrace:
+      opponent.arenaInteriorFeatures?.standingTerrace ??
+      original?.features?.standingTerrace ??
+      preset.defaultFeatures.standingTerrace,
+  };
+  const customConfig: ArenaVenueCustomConfig | undefined =
+    original?.roofOverride ||
+    original?.lightingPreset ||
+    original?.boardStyle ||
+    original?.seatColorOverride ||
+    original?.apronColorOverride ||
+    original?.creaseColorOverride
+      ? {
+          roofOverride: original.roofOverride,
+          lightingPreset: original.lightingPreset,
+          boardStyle: original.boardStyle,
+          seatColorOverride: original.seatColorOverride,
+          apronColorOverride: original.apronColorOverride,
+          creaseColorOverride: original.creaseColorOverride,
+        }
+      : undefined;
+
+  const cleanCity = opponent.name
+    .replace(/^(THW|SG|SC|HC|HSV|MT|TVB|TBV|TSV|Füchse|VfL|Rhein-Neckar|HSG|HBW|GWD|RK|BM|FC|PSG|IK|IFK|HBC|USAM|MOL-Pick|OTP Bank-Pick|Telekom)\s+/i, '')
+    .trim();
+  const suffixList =
+    country === 'ESP' || country === 'POR'
+      ? ['Palau', 'Pabellón', 'Arena']
+      : country === 'FRA'
+      ? ['Palais des Sports', 'Aréna', 'Hall']
+      : country === 'DEN' || country === 'SWE' || country === 'NOR'
+      ? ['Hallen', 'Arena', 'Forum']
+      : ['Arena', 'Halle', 'Sportpark'];
+  const arenaName =
+    opponent.customArenaName ||
+    original?.arenaName ||
+    `${cleanCity || opponent.name} ${suffixList[seed % suffixList.length]}`;
+
+  return {
+    arenaName,
+    capacity,
+    interiorId,
+    designId,
+    features,
+    customConfig,
+  };
+}
+
+export interface MatchdayVenueContext {
+  isHomeGame: boolean;
+  venueName: string;
+  hostClubName: string;
+  visitorClubName: string;
+  hostClubCode: string;
+  visitorClubCode: string;
+  hostPrimaryHex: string;
+  hostSecondaryHex: string;
+  visitorPrimaryHex: string;
+  visitorSecondaryHex: string;
+  interiorId: ArenaInteriorId;
+  designId: ArenaDesignId;
+  features: Partial<ArenaInteriorFeatures>;
+  customConfig?: ArenaVenueCustomConfig;
+  capacity: number;
+  attendance: number;
+  /** Kit worn by the team on the left / home side of the 3D court (the user's squad when Home, opponent when Away) */
+  hostKit: ClubKitDesign;
+  /** Kit worn by the visiting team */
+  visitorKit: ClubKitDesign;
+  /** User squad's active kit (Home kit at home, Away kit on the road) */
+  userKit: ClubKitDesign;
+  /** Opponent squad's active kit */
+  opponentKit: ClubKitDesign;
+  /** Camera azimuth offset in radians: 0 for Home, Math.PI for Away so the 3D arena physically rotates 180° */
+  cameraAzimuthOffsetRad: number;
+}
+
+export function resolveMatchdayVenueContext(params: {
+  isHomeGame: boolean;
+  userClub: Partial<Club> & { name: string };
+  userArenaName: string;
+  userCapacity: number;
+  userAttendance: number;
+  userInteriorId: ArenaInteriorId;
+  userDesignId: ArenaDesignId;
+  userFeatures?: Partial<ArenaInteriorFeatures>;
+  userCustomConfig?: ArenaVenueCustomConfig;
+  opponent: {
+    id?: number | string;
+    name: string;
+    code: string;
+    color: string;
+    color2?: string;
+    country?: string;
+    stadium?: number;
+    arenaName?: string;
+    tier?: number;
+    baseOvr?: number;
+  };
+  userCode: string;
+}): MatchdayVenueContext {
+  const oppClubStub: Partial<Club> & { name: string } = {
+    id: params.opponent.id ?? 999,
+    name: params.opponent.name,
+    color: params.opponent.color || '#1E293B',
+    color2: params.opponent.color2 || '#FFFFFF',
+    country: params.opponent.country || params.userClub.country || 'GER',
+  };
+
+  const kits = resolveMatchupKits({
+    userClub: params.userClub,
+    opponentClub: oppClubStub,
+    isUserHome: params.isHomeGame,
+  });
+
+  if (params.isHomeGame) {
+    const mergedHomeFeatures = {
+      ...resolveDefaultArenaFeatures(params.userClub),
+      ...(params.userFeatures || {}),
+    };
+    const mergedHomeCustom = {
+      ...resolveDefaultArenaCustomConfig(params.userClub),
+      ...(params.userCustomConfig || {}),
+    };
+    return {
+      isHomeGame: true,
+      venueName: params.userArenaName,
+      hostClubName: params.userClub.name,
+      visitorClubName: params.opponent.name,
+      hostClubCode: params.userCode,
+      visitorClubCode: params.opponent.code,
+      hostPrimaryHex: kits.hostKit.primary,
+      hostSecondaryHex: kits.hostKit.secondary,
+      visitorPrimaryHex: kits.visitorKit.primary,
+      visitorSecondaryHex: kits.visitorKit.secondary,
+      interiorId: params.userInteriorId,
+      designId: params.userDesignId,
+      features: mergedHomeFeatures,
+      customConfig: Object.keys(mergedHomeCustom).length > 0 ? mergedHomeCustom : undefined,
+      capacity: params.userCapacity,
+      attendance: params.userAttendance,
+      hostKit: kits.hostKit,
+      visitorKit: kits.visitorKit,
+      userKit: kits.userKit,
+      opponentKit: kits.opponentKit,
+      cameraAzimuthOffsetRad: 0,
+    };
+  }
+
+  const oppProfile = deriveOpponentArenaProfile({
+    id: params.opponent.id,
+    name: params.opponent.name,
+    country: params.opponent.country || params.userClub.country,
+    stadium: params.opponent.stadium,
+    customArenaName: params.opponent.arenaName,
+  });
+  const oppTier = params.opponent.tier ?? params.userClub.tier ?? 1;
+  const oppBaselineAtt = getClubStartingAttendance({
+    id: params.opponent.id,
+    name: params.opponent.name,
+    tier: oppTier,
+    stadium: oppProfile.capacity,
+    baseOvr: params.opponent.baseOvr,
+    country: params.opponent.country || params.userClub.country,
+  });
+  const oppStageA = calculateMatchdayAttendance({
+    tier: oppTier,
+    capacity: oppProfile.capacity,
+    fanBase: Math.round(oppBaselineAtt * 1.05),
+    baselineAttendance: oppBaselineAtt,
+    opponentOvr: params.userClub.baseOvr ?? 76,
+    avgLeagueOvr: params.opponent.baseOvr ?? 76,
+    seed: hashVenueSeed(`${params.opponent.name}:${params.userClub.name}`) % 9973,
+  });
+  const oppAttendance = oppStageA.attendance;
+
+  return {
+    isHomeGame: false,
+    venueName: oppProfile.arenaName,
+    hostClubName: params.opponent.name,
+    visitorClubName: params.userClub.name,
+    hostClubCode: params.opponent.code,
+    visitorClubCode: params.userCode,
+    hostPrimaryHex: kits.hostKit.primary,
+    hostSecondaryHex: kits.hostKit.secondary,
+    visitorPrimaryHex: kits.visitorKit.primary,
+    visitorSecondaryHex: kits.visitorKit.secondary,
+    interiorId: oppProfile.interiorId,
+    designId: oppProfile.designId,
+    features: oppProfile.features,
+    customConfig: oppProfile.customConfig,
+    capacity: oppProfile.capacity,
+    attendance: oppAttendance,
+    hostKit: kits.hostKit,
+    visitorKit: kits.visitorKit,
+    userKit: kits.userKit,
+    opponentKit: kits.opponentKit,
+    cameraAzimuthOffsetRad: Math.PI,
+  };
+}
+
+export interface ArenaSizePreviewPreset {
+  capacity: number;
+  shortLabel: string;
+  label: string;
+  tierLabel: string;
+}
+
+export const ARENA_SIZE_PREVIEW_PRESETS: ArenaSizePreviewPreset[] = [
+  { capacity: 1800, shortLabel: '1.8K', label: '1,800 seats', tierLabel: 'Regional Sportshalle' },
+  { capacity: 4500, shortLabel: '4.5K', label: '4,500 seats', tierLabel: 'Municipal Bowl' },
+  { capacity: 8500, shortLabel: '8.5K', label: '8,500 seats', tierLabel: 'Twin-Tier Cauldron' },
+  { capacity: 13500, shortLabel: '13.5K', label: '13,500 seats', tierLabel: 'Championship Arena' },
+  { capacity: 18500, shortLabel: '18.5K', label: '18,500 seats', tierLabel: 'Continental Super-Dome' },
+  { capacity: 28000, shortLabel: '28K', label: '28,000 seats', tierLabel: 'World Cathedral' },
+];
+
+export interface BowlCustomizationCompatibility {
+  interiorId: ArenaInteriorId;
+  bowlGeometry: ArenaBowlGeometryStyle;
+  is360Bowl: boolean;
+  filledCornersLocked: boolean;
+  hasOvalCourtsideSeating: boolean;
+  supportsVipSuites: boolean;
+  supportsPressSeats: boolean;
+  supportsStandingTerrace: boolean;
+  defaultBoardStyle: Exclude<ArenaBoardStyleId, 'auto'>;
+  defaultRoofStyle: ArenaInteriorRoofStyle;
+}
+
+export function getBowlCustomizationCompatibility(
+  interiorId: ArenaInteriorId
+): BowlCustomizationCompatibility {
+  const preset = ARENA_INTERIOR_PRESETS[interiorId] || ARENA_INTERIOR_PRESETS.hexenkessel_cauldron;
+  const geom = preset.bowlGeometry;
+  const is360Bowl =
+    geom === 'multi_purpose_bowl' || geom === 'civic_coliseum' || geom === 'halo_dome';
+  const defaultBoardStyle: Exclude<ArenaBoardStyleId, 'auto'> =
+    geom === 'collegiate_pavilion'
+      ? 'endzone_wall'
+      : preset.defaultFeatures.centerJumbotron
+      ? geom === 'halo_dome'
+        ? 'halo_ring'
+        : 'jumbotron_cube'
+      : 'classic_board';
+
+  return {
+    interiorId: preset.id,
+    bowlGeometry: geom,
+    is360Bowl,
+    filledCornersLocked: is360Bowl,
+    hasOvalCourtsideSeating: geom === 'multi_purpose_bowl' || geom === 'civic_coliseum',
+    supportsVipSuites: true,
+    supportsPressSeats: true,
+    supportsStandingTerrace: true,
+    defaultBoardStyle,
+    defaultRoofStyle: preset.roofStyle,
+  };
+}
+
+export interface VenueCustomizationDraftState {
+  interiorId: ArenaInteriorId;
+  features: ArenaInteriorFeatures;
+  custom: ArenaVenueCustomConfig;
+}
+
+export type VenueCustomizationAction =
+  | { type: 'select_bowl'; interiorId: ArenaInteriorId }
+  | { type: 'toggle_feature'; key: keyof ArenaInteriorFeatures }
+  | { type: 'patch_custom'; patch: Partial<ArenaVenueCustomConfig> };
+
+/**
+ * Pure compatibility reconciler ensuring Bowl silhouettes, Roofs, Boards, and
+ * Interior Feature toggles never enter contradictory or inert states.
+ */
+export function reconcileVenueCustomization(
+  current: VenueCustomizationDraftState,
+  action: VenueCustomizationAction
+): VenueCustomizationDraftState {
+  if (action.type === 'select_bowl') {
+    const nextCompat = getBowlCustomizationCompatibility(action.interiorId);
+    const prevCompat = getBowlCustomizationCompatibility(current.interiorId);
+    const nextPreset =
+      ARENA_INTERIOR_PRESETS[action.interiorId] || ARENA_INTERIOR_PRESETS.hexenkessel_cauldron;
+
+    const boardStyle = current.custom.boardStyle || 'auto';
+    const nextCenterJumbotron =
+      boardStyle === 'jumbotron_cube' || boardStyle === 'halo_ring'
+        ? true
+        : boardStyle === 'endzone_wall' || boardStyle === 'classic_board'
+        ? false
+        : nextPreset.defaultFeatures.centerJumbotron;
+
+    const nextFilledCorners = nextCompat.filledCornersLocked
+      ? true
+      : prevCompat.filledCornersLocked
+      ? nextPreset.defaultFeatures.filledCorners
+      : current.features.filledCorners;
+
+    return {
+      interiorId: nextPreset.id,
+      features: {
+        ...current.features,
+        filledCorners: nextFilledCorners,
+        centerJumbotron: nextCenterJumbotron,
+      },
+      custom: { ...current.custom },
+    };
+  }
+
+  if (action.type === 'toggle_feature') {
+    const compat = getBowlCustomizationCompatibility(current.interiorId);
+    if (action.key === 'filledCorners' && compat.filledCornersLocked) {
+      return {
+        ...current,
+        features: { ...current.features, filledCorners: true },
+      };
+    }
+
+    const nextVal = !current.features[action.key];
+    const nextFeatures: ArenaInteriorFeatures = {
+      ...current.features,
+      [action.key]: nextVal,
+    };
+    const nextCustom: ArenaVenueCustomConfig = { ...current.custom };
+
+    if (action.key === 'centerJumbotron') {
+      const currentBoard = nextCustom.boardStyle || 'auto';
+      if (nextVal) {
+        if (
+          currentBoard === 'endzone_wall' ||
+          currentBoard === 'classic_board' ||
+          (currentBoard === 'auto' &&
+            (compat.defaultBoardStyle === 'endzone_wall' ||
+              compat.defaultBoardStyle === 'classic_board'))
+        ) {
+          nextCustom.boardStyle =
+            compat.bowlGeometry === 'halo_dome' ? 'halo_ring' : 'jumbotron_cube';
+        }
+      } else {
+        if (
+          currentBoard === 'jumbotron_cube' ||
+          currentBoard === 'halo_ring' ||
+          (currentBoard === 'auto' &&
+            (compat.defaultBoardStyle === 'jumbotron_cube' ||
+              compat.defaultBoardStyle === 'halo_ring'))
+        ) {
+          nextCustom.boardStyle = 'classic_board';
+        }
+      }
+    }
+
+    return {
+      interiorId: current.interiorId,
+      features: nextFeatures,
+      custom: nextCustom,
+    };
+  }
+
+  const nextCustom: ArenaVenueCustomConfig = {
+    ...current.custom,
+    ...action.patch,
+  };
+  const nextFeatures: ArenaInteriorFeatures = { ...current.features };
+
+  if (action.patch.boardStyle !== undefined) {
+    const nextBoard = action.patch.boardStyle;
+    if (nextBoard === 'jumbotron_cube' || nextBoard === 'halo_ring') {
+      nextFeatures.centerJumbotron = true;
+    } else if (nextBoard === 'endzone_wall' || nextBoard === 'classic_board') {
+      nextFeatures.centerJumbotron = false;
+    } else if (nextBoard === 'auto') {
+      const preset =
+        ARENA_INTERIOR_PRESETS[current.interiorId] || ARENA_INTERIOR_PRESETS.hexenkessel_cauldron;
+      nextFeatures.centerJumbotron = preset.defaultFeatures.centerJumbotron;
+    }
+  }
+
+  return {
+    interiorId: current.interiorId,
+    features: nextFeatures,
+    custom: nextCustom,
+  };
+}
+
+export interface OvalCourtsideDeck {
+  side: 'north' | 'south' | 'west' | 'east';
+  rowIndex: number;
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  depth: number;
+}
+
+export interface OvalCourtsideSeat {
+  side: 'north' | 'south' | 'west' | 'east';
+  rowIndex: number;
+  colIndex: number;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  edgeFrac: number;
+  sectionIndex: number;
+  isHomeUltrasEnd: boolean;
+}
+
+export interface OvalCourtsideSeatingLayout {
+  decks: OvalCourtsideDeck[];
+  seats: OvalCourtsideSeat[];
+  rowCount: number;
+}
+
+/**
+ * Generates stepped 4-sided courtside seating inside the elliptical floor pit
+ * of Multi-Purpose Bowl (Oval) and Civic Coliseum arenas. All decks and seats
+ * are guaranteed to stay strictly clear of the court apron, LED boards,
+ * broadcast desk, and inner elliptical retaining wall.
+ */
+export function buildOvalCourtsideSeatingLayout(params: {
+  apronLength: number;
+  apronWidth: number;
+  innerPitRx: number;
+  innerPitRz: number;
+  capacity: number;
+  isColiseum?: boolean;
+}): OvalCourtsideSeatingLayout {
+  const halfLen = params.apronLength * 0.5;
+  const halfWid = params.apronWidth * 0.5;
+  const safeRx = Math.max(halfLen + 3.2, params.innerPitRx - 0.55);
+  const safeRz = Math.max(halfWid + 3.2, params.innerPitRz - 0.55);
+
+  // 2 sleek VIP courtside rows for compact arenas, 3 stepped rows for 4,500+ venues
+  const rowCount = params.capacity >= 4500 ? 3 : 2;
+  const stepD = 1.18;
+  const stepH = 0.36;
+  const baseStartOffset = 0.92; // starts cleanly outside the apron edge & 0.92m LED boards
+  const seatPitch = 0.88;
+
+  const decks: OvalCourtsideDeck[] = [];
+  const seats: OvalCourtsideSeat[] = [];
+
+  // North (-Z) and South (+Z) Sideline Courtside Risers
+  for (const side of ['north', 'south'] as const) {
+    const dir = side === 'north' ? -1 : 1;
+    const sectionIndex = side === 'north' ? 91 : 92;
+    const rotY = side === 'north' ? 0 : Math.PI;
+
+    for (let r = 0; r < rowCount; r++) {
+      const centerDist = halfWid + baseStartOffset + r * stepD;
+      const outerEdgeDist = centerDist + stepD * 0.52;
+      if (outerEdgeDist >= safeRz - 0.35) break;
+
+      const ellipseMaxHalfX = safeRx * Math.sqrt(Math.max(0, 1 - (outerEdgeDist / safeRz) ** 2));
+      const spanHalfX = Math.min(halfLen - 4.8, Math.max(0, ellipseMaxHalfX - 1.15));
+      const spanLen = spanHalfX * 2;
+      if (spanLen < 6.0) continue;
+
+      const deckTopY = (r + 1) * stepH;
+      const deckHeight = deckTopY + 0.24; // grounded solidly into the pit floor at y = -0.24
+      decks.push({
+        side,
+        rowIndex: r,
+        x: 0,
+        y: deckTopY - deckHeight * 0.5,
+        z: dir * centerDist,
+        width: spanLen,
+        height: deckHeight,
+        depth: stepD + 0.06,
+      });
+
+      const usableSpan = spanLen - 1.2;
+      const colCount = Math.max(6, Math.floor(usableSpan / seatPitch));
+      const actualPitch = usableSpan / colCount;
+      for (let c = 0; c < colCount; c++) {
+        // Leave a crisp central courtside aisle on row 2+ for realistic VIP ingress
+        if (r >= 1 && Math.abs(c - (colCount - 1) * 0.5) < 0.65) continue;
+        const frac = (c + 0.5) / colCount;
+        const sx = -usableSpan * 0.5 + (c + 0.5) * actualPitch;
+        seats.push({
+          side,
+          rowIndex: r,
+          colIndex: c,
+          x: sx,
+          y: deckTopY + 0.22,
+          z: dir * centerDist,
+          rotY,
+          edgeFrac: Math.abs(frac - 0.5) * 2,
+          sectionIndex,
+          isHomeUltrasEnd: false,
+        });
+      }
+    }
+  }
+
+  // West (-X) and East (+X) Baseline Courtside Risers behind both goals
+  for (const side of ['west', 'east'] as const) {
+    const dir = side === 'west' ? -1 : 1;
+    const sectionIndex = side === 'west' ? 93 : 94;
+    const rotY = side === 'west' ? Math.PI / 2 : -Math.PI / 2;
+
+    for (let r = 0; r < rowCount; r++) {
+      const centerDist = halfLen + baseStartOffset + r * stepD;
+      const outerEdgeDist = centerDist + stepD * 0.52;
+      if (outerEdgeDist >= safeRx - 0.35) break;
+
+      const ellipseMaxHalfZ = safeRz * Math.sqrt(Math.max(0, 1 - (outerEdgeDist / safeRx) ** 2));
+      const spanHalfZ = Math.min(halfWid - 3.6, Math.max(0, ellipseMaxHalfZ - 1.1));
+      const spanLen = spanHalfZ * 2;
+      if (spanLen < 5.0) continue;
+
+      const deckTopY = (r + 1) * stepH;
+      const deckHeight = deckTopY + 0.24;
+      decks.push({
+        side,
+        rowIndex: r,
+        x: dir * centerDist,
+        y: deckTopY - deckHeight * 0.5,
+        z: 0,
+        width: stepD + 0.06,
+        height: deckHeight,
+        depth: spanLen,
+      });
+
+      const usableSpan = spanLen - 1.0;
+      const colCount = Math.max(5, Math.floor(usableSpan / seatPitch));
+      const actualPitch = usableSpan / colCount;
+      for (let c = 0; c < colCount; c++) {
+        const frac = (c + 0.5) / colCount;
+        const sz = -usableSpan * 0.5 + (c + 0.5) * actualPitch;
+        seats.push({
+          side,
+          rowIndex: r,
+          colIndex: c,
+          x: dir * centerDist,
+          y: deckTopY + 0.22,
+          z: sz,
+          rotY,
+          edgeFrac: Math.abs(frac - 0.5) * 2,
+          sectionIndex,
+          isHomeUltrasEnd: side === 'west',
+        });
+      }
+    }
+  }
+
+  return {
+    decks,
+    seats,
+    rowCount,
+  };
+}
+
+

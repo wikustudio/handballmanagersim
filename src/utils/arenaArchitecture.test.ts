@@ -4,7 +4,11 @@ import {
   ARENA_DESIGN_LIST,
   ARENA_INTERIOR_LIST,
   buildArenaArchitectureModel,
+  deriveOpponentArenaProfile,
   resolveArenaScaleTier,
+  resolveDefaultArenaDesign,
+  resolveDefaultArenaInterior,
+  resolveMatchdayVenueContext,
 } from './arenaArchitecture';
 import { resolveArenaColorScheme } from './courtsideStats';
 
@@ -72,8 +76,14 @@ test('buildArenaArchitectureModel scales empty vs occupied seats accurately with
   assert.equal(selloutModel.utilizationPct, 100);
 });
 
-test('all 4 arena design presets resolve valid painted 6m goal creases including terracotta default', () => {
-  assert.equal(ARENA_DESIGN_LIST.length, 4);
+test('all 10 arena design presets resolve valid painted 6m goal creases including EHF/HBL/Scandi Taraflex, herringbone, championship_gold, classic_walnut, and obsidian_pro', () => {
+  assert.equal(ARENA_DESIGN_LIST.length, 10);
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'championship_taraflex'));
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'bundesliga_navy'));
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'scandi_mint'));
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'chevron_parquet'));
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'championship_gold'));
+  assert.ok(ARENA_DESIGN_LIST.some((d) => d.id === 'classic_walnut'));
 
   const terracotta = buildArenaArchitectureModel({
     capacity: 6600,
@@ -225,20 +235,20 @@ test('attendance scales to center line and directly behind goal first, leaving c
   }
 });
 
-test('all 4 arena interior architecture presets are distinct and independent from court surface design', () => {
-  assert.equal(ARENA_INTERIOR_LIST.length, 4);
+test('all 6 arena interior architecture presets are distinct and independent from court surface design', () => {
+  assert.equal(ARENA_INTERIOR_LIST.length, 6);
 
   const roofStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.roofStyle));
   const wallStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.perimeterWallStyle));
   const seatStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.seatStyle));
   const riserBases = new Set(ARENA_INTERIOR_LIST.map((p) => p.riserBaseHex));
 
-  assert.equal(roofStyles.size, 4, 'Each interior option must have a distinct roof architecture');
-  assert.equal(wallStyles.size, 4, 'Each interior option must have a distinct perimeter wall architecture');
-  assert.equal(seatStyles.size, 4, 'Each interior option must have a distinct seat shell style');
-  assert.equal(riserBases.size, 4, 'Each interior option must have a distinct riser material palette');
+  assert.equal(roofStyles.size, 6, 'Each interior option must have a distinct roof architecture');
+  assert.equal(wallStyles.size, 6, 'Each interior option must have a distinct perimeter wall architecture');
+  assert.equal(seatStyles.size, 6, 'Each interior option must have a distinct seat shell style');
+  assert.equal(riserBases.size, 6, 'Each interior option must have a distinct riser material palette');
 
-  // Verify interior selection combines cleanly with any court surface design (4x4 = 16 combos)
+  // Verify interior selection combines cleanly with any court surface design (6x5 = 30 combos)
   for (const interiorPreset of ARENA_INTERIOR_LIST) {
     for (const courtPreset of ARENA_DESIGN_LIST) {
       const model = buildArenaArchitectureModel({
@@ -269,16 +279,16 @@ test('all 4 arena interior architecture presets are distinct and independent fro
   assert.equal(fallbackModel.design.id, 'nordic_birch');
 });
 
-test('interior features (filledCorners, vipSuites, pressSeats) have distinct defaults per interior and support explicit overrides', () => {
+test('interior features (filledCorners, vipSuites, pressSeats, centerJumbotron, standingTerrace) have distinct defaults per interior and support explicit overrides', () => {
   const defaultCombos = new Set(
     ARENA_INTERIOR_LIST.map((p) =>
-      `${p.defaultFeatures.filledCorners}-${p.defaultFeatures.vipSuites}-${p.defaultFeatures.pressSeats}`
+      `${p.defaultFeatures.filledCorners}-${p.defaultFeatures.vipSuites}-${p.defaultFeatures.pressSeats}-${p.defaultFeatures.centerJumbotron}-${p.defaultFeatures.standingTerrace}`
     )
   );
   assert.equal(
     defaultCombos.size,
-    4,
-    'Each of the 4 interior presets should showcase a unique default feature combination'
+    6,
+    'Each of the 6 interior presets should showcase a unique default feature combination'
   );
 
   // Classic Cauldron defaults: open corners, no VIP on 6,600 arena, press seats ON
@@ -327,3 +337,243 @@ test('interior features (filledCorners, vipSuites, pressSeats) have distinct def
   assert.equal(cauldronVipStrategy.features.vipSuites, true);
 });
 
+test('Home vs Away matchday venue rotation swaps to opponent arena, rotates 3D azimuth by 180 deg, and equips Away kit', () => {
+  const oppProfile = deriveOpponentArenaProfile({
+    id: 42,
+    name: 'THW Kiel',
+    country: 'GER',
+    stadium: 10285,
+  });
+  assert.equal(oppProfile.capacity, 10285);
+  assert.ok(oppProfile.arenaName.length > 3);
+
+  const homeCtx = resolveMatchdayVenueContext({
+    isHomeGame: true,
+    userClub: { id: 1, name: 'SC Magdeburg', color: '#007A3D', color2: '#E30613', country: 'GER' },
+    userArenaName: 'GETEC Arena',
+    userCapacity: 6600,
+    userAttendance: 6400,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'terracotta_courtside',
+    opponent: { id: 42, name: 'THW Kiel', code: 'KIE', color: '#111827', color2: '#FFFFFF', stadium: 10285 },
+    userCode: 'SCM',
+  });
+
+  const awayCtx = resolveMatchdayVenueContext({
+    isHomeGame: false,
+    userClub: { id: 1, name: 'SC Magdeburg', color: '#007A3D', color2: '#E30613', country: 'GER' },
+    userArenaName: 'GETEC Arena',
+    userCapacity: 6600,
+    userAttendance: 6400,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'terracotta_courtside',
+    opponent: { id: 42, name: 'THW Kiel', code: 'KIE', color: '#111827', color2: '#FFFFFF', stadium: 10285 },
+    userCode: 'SCM',
+  });
+
+  assert.equal(homeCtx.isHomeGame, true);
+  assert.equal(homeCtx.venueName, 'GETEC Arena');
+  assert.equal(homeCtx.cameraAzimuthOffsetRad, 0);
+  assert.equal(homeCtx.hostClubName, 'SC Magdeburg');
+
+  assert.equal(awayCtx.isHomeGame, false);
+  assert.equal(awayCtx.venueName, oppProfile.arenaName);
+  assert.equal(awayCtx.cameraAzimuthOffsetRad, Math.PI);
+  assert.equal(awayCtx.hostClubName, 'THW Kiel');
+  assert.equal(awayCtx.visitorClubName, 'SC Magdeburg');
+  assert.notEqual(awayCtx.userKit.primary, homeCtx.userKit.primary);
+});
+
+test('venue customization overrides roof, lighting, scoreboard, apron color, and 6 distinct 3D arena archetypes', () => {
+  const bowlStyles = new Set(ARENA_INTERIOR_LIST.map((p) => p.bowlGeometry));
+  assert.equal(
+    bowlStyles.size,
+    6,
+    'Arena interiors must span all 6 distinct 3D archetypes (multi_purpose_bowl, collegiate_pavilion, civic_coliseum, historic_fieldhouse, euro_cauldron, halo_dome)'
+  );
+
+  // Franchise mapping resolves valid archetypes across tiers & capacities
+  const megaDefault = resolveDefaultArenaInterior({ id: 1, name: 'THW Kiel', country: 'GER', stadium: 14000 });
+  const smallDefault = resolveDefaultArenaInterior({ id: 2, name: 'Small Hall HC', country: 'DEN', stadium: 2100 });
+  assert.ok(megaDefault === 'cyber_obsidian_arena' || megaDefault === 'alpine_glass_pavilion');
+  assert.ok(smallDefault === 'nordic_timber_hall' || smallDefault === 'continental_brutalist');
+
+  const customized = buildArenaArchitectureModel({
+    capacity: 9500,
+    attendance: 8200,
+    designId: 'championship_gold',
+    interiorId: 'alpine_glass_pavilion',
+    clubColors: sampleColors,
+    fanStrategy: 'ultras',
+    customConfig: {
+      roofOverride: 'led_halo',
+      lightingPreset: 'warm_amber',
+      boardStyle: 'halo_ring',
+      apronColorOverride: '#1E3A8A',
+    },
+  });
+
+  assert.equal(customized.interior.bowlGeometry, 'multi_purpose_bowl');
+  assert.equal(customized.fanStrategy, 'ultras');
+  assert.equal(customized.effectiveRoofStyle, 'led_halo');
+  assert.equal(customized.effectiveLightingPreset, 'warm_amber');
+  assert.equal(customized.effectiveBoardStyle, 'halo_ring');
+  assert.equal(customized.resolvedApronHex, '#1E3A8A');
+  assert.equal(customized.resolvedCreaseHex, '#1E3A8A');
+  assert.equal(customized.showBroadcastCrew, true);
+  assert.equal(customized.showRafterBanners, true);
+  assert.equal(customized.showCrowdFlags, true);
+  assert.equal(customized.showTierRibbons, true);
+});
+
+test('iconic European clubs resolve distinct arena archetypes & court surfaces, and custom crease/seat/broadcast toggles override independently', () => {
+  assert.equal(resolveDefaultArenaInterior({ name: 'SC Magdeburg', country: 'GER' }), 'hexenkessel_cauldron');
+  assert.equal(resolveDefaultArenaDesign({ name: 'SC Magdeburg', country: 'GER' }), 'club_heritage');
+
+  assert.equal(resolveDefaultArenaInterior({ name: 'Barça', country: 'ESP' }), 'mediterranean_palau');
+  assert.equal(resolveDefaultArenaDesign({ name: 'Barça', country: 'ESP' }), 'championship_taraflex');
+
+  assert.equal(resolveDefaultArenaInterior({ name: 'Füchse Berlin', country: 'GER' }), 'cyber_obsidian_arena');
+  assert.equal(resolveDefaultArenaDesign({ name: 'Füchse Berlin', country: 'GER' }), 'obsidian_pro');
+
+  assert.equal(resolveDefaultArenaInterior({ name: 'SG Flensburg-Handewitt', country: 'GER' }), 'nordic_timber_hall');
+  assert.equal(resolveDefaultArenaDesign({ name: 'SG Flensburg-Handewitt', country: 'GER' }), 'nordic_birch');
+
+  const customArena = buildArenaArchitectureModel({
+    capacity: 11200,
+    attendance: 9400,
+    designId: 'chevron_parquet',
+    interiorId: 'mediterranean_palau',
+    clubColors: sampleColors,
+    customConfig: {
+      apronColorOverride: '#0F172A',
+      creaseColorOverride: '#DC2626',
+      seatColorOverride: '#1E3A8A',
+      showBroadcastCrew: false,
+      showRafterBanners: false,
+      showCrowdFlags: false,
+      showTierRibbons: false,
+    },
+  });
+
+  assert.equal(customArena.resolvedApronHex, '#0F172A');
+  assert.equal(customArena.resolvedCreaseHex, '#DC2626');
+  assert.equal(customArena.resolvedCenterCircleHex, '#DC2626');
+  assert.equal(customArena.resolvedSeatHex, '#1E3A8A');
+  assert.equal(customArena.showBroadcastCrew, false);
+  assert.equal(customArena.showRafterBanners, false);
+  assert.equal(customArena.showCrowdFlags, false);
+  assert.equal(customArena.showTierRibbons, false);
+
+  const awayWithAuthenticVenue = resolveMatchdayVenueContext({
+    isHomeGame: false,
+    userClub: { id: 1, name: 'SC Magdeburg', color: '#007A3D', color2: '#E30613', country: 'GER' },
+    userArenaName: 'GETEC Arena',
+    userCapacity: 6600,
+    userAttendance: 6400,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'club_heritage',
+    opponent: {
+      id: 2,
+      name: 'Füchse Berlin',
+      code: 'BER',
+      color: '#15803D',
+      color2: '#FFFFFF',
+      stadium: 9000,
+      arenaName: 'Max-Schmeling-Halle',
+    },
+    userCode: 'SCM',
+  });
+  assert.equal(awayWithAuthenticVenue.venueName, 'Max-Schmeling-Halle');
+  assert.equal(awayWithAuthenticVenue.interiorId, 'cyber_obsidian_arena');
+  assert.equal(awayWithAuthenticVenue.designId, 'obsidian_pro');
+});
+
+test('all 326 Tier 1 & Tier 2 clubs across all 13 countries have curated real-world arena names and original 3D designs', async () => {
+  const { ALL_CLUBS } = await import('../data/clubsData');
+  const { getClubHomeArena } = await import('../data/gameConstants');
+  const { getOriginalClubArenaProfile } = await import('../data/tier12OriginalArenas');
+
+  const tier12Clubs = ALL_CLUBS.filter(
+    (c) => (c.tier === 1 || c.tier === 2) && !/\bII$|\b2$|\bB$/.test(c.name.trim())
+  );
+  assert.ok(tier12Clubs.length >= 320, `Expected >= 320 Tier 1/2 clubs, got ${tier12Clubs.length}`);
+
+  const interiorsUsed = new Set<string>();
+  const designsUsed = new Set<string>();
+
+  for (const club of tier12Clubs) {
+    const profile = getOriginalClubArenaProfile(club.name);
+    assert.ok(profile, `Missing original Tier 1/2 arena profile for ${club.country} T${club.tier} "${club.name}"`);
+
+    const arenaName = getClubHomeArena(club);
+    assert.equal(arenaName, profile.arenaName);
+    assert.notEqual(
+      arenaName,
+      `${club.name} Arena`,
+      `Club "${club.name}" should not fall back to generic "{Club} Arena"`
+    );
+
+    const interiorId = resolveDefaultArenaInterior(club);
+    const designId = resolveDefaultArenaDesign(club);
+    assert.equal(interiorId, profile.interiorId);
+    assert.equal(designId, profile.designId);
+
+    interiorsUsed.add(interiorId);
+    designsUsed.add(designId);
+  }
+
+  assert.equal(interiorsUsed.size, 6, 'Tier 1/2 original arenas must span all 6 bowl archetypes');
+  assert.equal(designsUsed.size, 10, 'Tier 1/2 original arenas must span all 10 court surfaces');
+});
+
+test('original Tier 1/2 arenas resolve diacritic/alias names and propagate seat & apron colors', async () => {
+  const { getOriginalClubArenaProfile } = await import('../data/tier12OriginalArenas');
+  const { resolveDefaultArenaCustomConfig } = await import('./arenaArchitecture');
+
+  const leipzig = getOriginalClubArenaProfile('DHfK Leipzig');
+  assert.ok(leipzig);
+  assert.equal(leipzig.arenaName, 'QUARTERBACK Immobilien ARENA, Leipzig');
+  assert.equal(leipzig.designId, 'championship_taraflex');
+  assert.equal(leipzig.apronColorOverride, '#007A3D');
+
+  const barcaCustom = resolveDefaultArenaCustomConfig({ name: 'Barca' });
+  assert.equal(barcaCustom.seatColorOverride, '#1D4ED8');
+  assert.equal(barcaCustom.apronColorOverride, '#132248');
+
+  const erlangen = getOriginalClubArenaProfile('HC Erlangen');
+  assert.ok(erlangen);
+  assert.equal(erlangen.designId, 'championship_taraflex');
+});
+
+test('resolveSymmetricalArenaDimensions scales all four sides and all four corners equally across every arena tier', async () => {
+  const { resolveSymmetricalArenaDimensions } = await import('./arenaArchitecture');
+  const capacities = [1800, 4800, 9200, 14500, 22000];
+  let prevDepth = 0;
+  let prevCrownH = 0;
+
+  for (const cap of capacities) {
+    const tier = resolveArenaScaleTier(cap);
+    const dims = resolveSymmetricalArenaDimensions({
+      tier,
+      rakeMultiplier: 1.05,
+      hasVipBand: cap >= 9000,
+    });
+
+    assert.equal(dims.northLowerRows, dims.southLowerRows);
+    assert.equal(dims.northLowerRows, dims.westLowerRows);
+    assert.equal(dims.northLowerRows, dims.eastLowerRows);
+    assert.equal(dims.northLowerRows, dims.cornerLowerRows);
+
+    assert.equal(dims.northUpperRows, dims.southUpperRows);
+    assert.equal(dims.northUpperRows, dims.westUpperRows);
+    assert.equal(dims.northUpperRows, dims.eastUpperRows);
+    assert.equal(dims.northUpperRows, dims.cornerUpperRows);
+
+    assert.equal(dims.octApronClearanceX, dims.octApronClearanceZ);
+    assert.ok(dims.radialStandDepth >= prevDepth);
+    assert.ok(dims.crownHeight >= prevCrownH);
+    prevDepth = dims.radialStandDepth;
+    prevCrownH = dims.crownHeight;
+  }
+});

@@ -103,6 +103,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [step]);
+
   const t = (en: string, _de?: string) => en;
 
   const handleSearchChange = (query: string) => {
@@ -382,7 +386,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
   };
 
   return (
-    <div className="w-full max-w-5xl px-2 sm:px-6 mx-auto text-[#14161D]">
+    <div className="w-full max-w-5xl mx-auto text-[#14161D]">
       {/* Mod Selection Modal */}
       {showModModal && (
         <ModSelectionModal
@@ -400,8 +404,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
 
       {/* Global Courtside Progress Stepper (Hidden on Step 1, visible from Step 2 onwards) */}
       {step > 1 && (
-        <div className="w-full max-w-lg mx-auto mb-6 sm:mb-8 pt-1">
-          <div className="flex items-center justify-between">
+        <div className="w-full max-w-xl mx-auto mb-4 sm:mb-6">
+          <div className="flex items-center justify-between gap-0.5 sm:gap-1">
             {stepsConfig.map((s, idx) => {
               const isCurrent = step === s.num;
               const isCompleted = step > s.num;
@@ -411,15 +415,15 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                   <button
                     type="button"
                     onClick={() => handleStepClick(s.num)}
-                    className="flex flex-col items-center gap-1.5 group cursor-pointer focus:outline-none transition-transform active:scale-95"
+                    className="flex flex-col items-center justify-center gap-1 min-w-[44px] min-h-[44px] group cursor-pointer focus:outline-none transition-transform active:scale-95"
                   >
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] transition-all duration-200 ${
                         isCurrent
-                          ? 'bg-[#18191F] text-white font-semibold shadow-[0_4px_12px_rgba(24,25,31,0.2)]'
+                          ? 'bg-[#18191F] text-white font-semibold shadow-[0_4px_12px_rgba(24,25,31,0.22)] ring-4 ring-black/[0.06]'
                           : isCompleted
-                          ? 'bg-[#E2F5EA] border border-emerald-600/25 text-[#15803D] font-semibold'
-                          : 'bg-white border border-black/[0.08] text-[#525866] font-medium'
+                          ? 'bg-[#E2F5EA] border border-emerald-600/30 text-[#15803D] font-semibold'
+                          : 'bg-white border border-black/[0.09] text-[#525866] font-medium'
                       }`}
                     >
                       {isCompleted ? (
@@ -429,11 +433,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       )}
                     </div>
                     <span
-                      className={`text-[11px] transition-colors ${
+                      className={`text-[11px] leading-none transition-colors ${
                         isCurrent
                           ? 'text-[#14161D] font-semibold'
-                          : isCompleted
-                          ? 'text-[#525866] font-medium group-hover:text-[#14161D]'
                           : 'text-[#525866] font-medium group-hover:text-[#14161D]'
                       }`}
                     >
@@ -443,8 +445,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
 
                   {idx < stepsConfig.length - 1 && (
                     <div
-                      className={`h-[1px] flex-1 max-w-[44px] mx-1 sm:mx-1.5 transition-all duration-300 ${
-                        step > idx + 1 ? 'bg-emerald-600/40' : 'bg-black/[0.08]'
+                      className={`h-[1.5px] flex-1 max-w-[52px] -mt-4 transition-all duration-300 ${
+                        step > idx + 1 ? 'bg-emerald-600/45' : 'bg-black/[0.08]'
                       }`}
                     />
                   )}
@@ -465,7 +467,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-lg md:max-w-3xl mx-auto flex flex-col items-center pt-3 sm:pt-5 pb-6 font-sans text-[#14161D]"
+          className="relative w-full max-w-lg md:max-w-3xl mx-auto flex flex-col items-center pt-1 sm:pt-4 pb-4 font-sans text-[#14161D]"
         >
           {/* Top Release / Changelog Button */}
           <button
@@ -474,50 +476,68 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               setModModalTab('changelog');
               setShowModModal(true);
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.06] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-xs text-[#525866] transition mx-auto mb-5 cursor-pointer active:scale-95"
+            className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[36px] rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.07] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-xs text-[#525866] transition mx-auto mb-4 cursor-pointer active:scale-95 max-w-full"
           >
-            <span className="text-[#DF642A] font-bold text-xs tracking-tight tabular-nums">
-              v 3.0
+            <span className="text-[#DF642A] font-bold text-xs tracking-tight tabular-nums shrink-0">
+              v 3.1
             </span>
             <span aria-hidden="true" className="text-[#686D7B]">·</span>
-            <span className="text-[#14161D] font-medium text-xs">
-              Courtside Edition · 3D Arenas, Squad Gym &amp; Boardroom
+            <span className="text-[#14161D] font-medium text-xs truncate">
+              Courtside Edition · Matchday Tactics &amp; 3D Arenas
             </span>
-            <i className="fas fa-chevron-right text-[10px] text-[#5C6270]" />
+            <i className="fas fa-chevron-right text-[10px] text-[#5C6270] shrink-0" />
           </button>
 
           {/* Main Title & Subtitle */}
-          <h1 className="text-3xl sm:text-4xl md:text-[42px] font-bold text-[#14161D] tracking-tight text-center text-balance leading-[1.1] mb-3">
+          <h1 className="text-3xl sm:text-4xl md:text-[44px] font-bold text-[#14161D] tracking-tight text-center text-balance leading-[1.08] mb-2.5">
             Handball Manager Sim
           </h1>
-          <p className="text-[#525866] text-sm sm:text-base font-normal text-center max-w-md mx-auto leading-relaxed mb-7 px-2">
+          <p className="text-[#525866] text-sm sm:text-base font-normal text-center max-w-lg mx-auto leading-relaxed mb-4 px-2">
             Lead a club over 35 seasons. Master tactics, scout talent, and build a European dynasty.
           </p>
 
+          {/* Compact World Summary Line */}
+          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 text-[11px] font-medium text-[#525866] mb-6 px-2">
+            <span className="inline-flex items-center gap-1.5">
+              <i className="fas fa-building-columns text-[#14161D] text-[10px]" />
+              <span className="tabular-nums">326+ Original Tier 1–2 Arenas</span>
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline text-black/20">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <i className="fas fa-cube text-[#14161D] text-[10px]" />
+              <span>Live 3D Match Engine</span>
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline text-black/20">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <i className="fas fa-trophy text-[#B45309] text-[10px]" />
+              <span>35-Season Dynasty</span>
+            </span>
+          </div>
+
           {/* Mode Selection Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 w-full max-w-sm md:max-w-2xl mx-auto mb-7 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5 w-full max-w-md md:max-w-2xl mx-auto mb-6 items-stretch">
             {/* Card 1: Pick Any Club */}
             <button
               type="button"
               onClick={() => setMode('standard')}
               aria-pressed={mode === 'standard'}
-              className={`rounded-[24px] p-6 sm:p-7 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
+              className={`rounded-[24px] p-5 sm:p-6 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
                 mode === 'standard'
-                  ? 'border-[#DF642A] ring-1 ring-[#DF642A] shadow-[0_14px_34px_rgba(223,100,42,0.12)]'
-                  : 'border-black/[0.06] shadow-[0_6px_24px_rgba(15,23,42,0.05)] hover:border-black/[0.14]'
+                  ? 'border-[#18191F] ring-1 ring-[#18191F] shadow-[0_14px_34px_rgba(24,25,31,0.12)]'
+                  : 'border-black/[0.07] shadow-[0_6px_24px_rgba(15,23,42,0.04)] hover:border-black/[0.16]'
               }`}
             >
               {mode === 'standard' && (
-                <span className="absolute top-4 right-4 text-[#DF642A] text-[11px] font-semibold flex items-center gap-1">
-                  <i className="fas fa-circle-check text-xs" />
+                <span className="absolute top-4 right-4 text-[#18191F] text-[11px] font-semibold flex items-center gap-1">
+                  <i className="fas fa-circle-check text-[#DF642A] text-xs" />
                   <span>Selected</span>
                 </span>
               )}
               <span className="flex flex-col items-center w-full">
                 <span
-                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3.5 transition-colors ${
+                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3 transition-colors ${
                     mode === 'standard'
-                      ? 'bg-[#FFF3EC] border-[#DF642A]/25 text-[#DF642A]'
+                      ? 'bg-[#18191F] border-[#18191F] text-white'
                       : 'bg-[#F5F4F0] border-black/[0.05] text-[#14161D]'
                   }`}
                 >
@@ -541,23 +561,23 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               type="button"
               onClick={() => setMode('realistic')}
               aria-pressed={mode === 'realistic'}
-              className={`rounded-[24px] p-6 sm:p-7 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
+              className={`rounded-[24px] p-5 sm:p-6 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
                 mode === 'realistic'
-                  ? 'border-[#DF642A] ring-1 ring-[#DF642A] shadow-[0_14px_34px_rgba(223,100,42,0.12)]'
-                  : 'border-black/[0.06] shadow-[0_6px_24px_rgba(15,23,42,0.05)] hover:border-black/[0.14]'
+                  ? 'border-[#18191F] ring-1 ring-[#18191F] shadow-[0_14px_34px_rgba(24,25,31,0.12)]'
+                  : 'border-black/[0.07] shadow-[0_6px_24px_rgba(15,23,42,0.04)] hover:border-black/[0.16]'
               }`}
             >
               {mode === 'realistic' && (
-                <span className="absolute top-4 right-4 text-[#DF642A] text-[11px] font-semibold flex items-center gap-1">
-                  <i className="fas fa-circle-check text-xs" />
+                <span className="absolute top-4 right-4 text-[#18191F] text-[11px] font-semibold flex items-center gap-1">
+                  <i className="fas fa-circle-check text-[#DF642A] text-xs" />
                   <span>Selected</span>
                 </span>
               )}
               <span className="flex flex-col items-center w-full">
                 <span
-                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3.5 transition-colors ${
+                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3 transition-colors ${
                     mode === 'realistic'
-                      ? 'bg-[#FFF3EC] border-[#DF642A]/25 text-[#DF642A]'
+                      ? 'bg-[#18191F] border-[#18191F] text-white'
                       : 'bg-[#F5F4F0] border-black/[0.05] text-[#14161D]'
                   }`}
                 >
@@ -582,7 +602,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="w-full max-w-[260px] py-3.5 px-8 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-sm shadow-[0_8px_22px_rgba(24,25,31,0.18)] transition-all duration-200 active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+              className="w-full max-w-[300px] sm:max-w-[268px] min-h-[48px] py-3.5 px-8 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-sm shadow-[0_8px_22px_rgba(24,25,31,0.18)] transition-all duration-200 active:scale-95 cursor-pointer flex items-center justify-center gap-2"
             >
               <span>Get Started</span>
               <span aria-hidden="true">→</span>
@@ -591,7 +611,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             <button
               type="button"
               onClick={onShowLeaderboard}
-              className="flex items-center justify-center gap-1.5 text-xs font-semibold text-[#525866] hover:text-[#14161D] transition duration-150 cursor-pointer mt-4"
+              className="flex items-center justify-center gap-1.5 text-xs font-semibold text-[#525866] hover:text-[#14161D] transition duration-150 cursor-pointer mt-3 min-h-[40px] px-4"
             >
               <i className="fas fa-trophy text-[#B45309] text-xs" />
               <span>View Global Leaderboard</span>
@@ -633,25 +653,25 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -14 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-4xl mx-auto flex flex-col gap-6"
+          className="relative w-full max-w-4xl mx-auto flex flex-col gap-4 sm:gap-6"
         >
           {/* Header */}
           <div className="text-center">
-            <div className="text-xs font-semibold text-[#DF642A] mb-1.5">
+            <div className="text-xs font-semibold text-[#DF642A] mb-1">
               Step 2 · Executive Dossier
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#14161D] text-balance">
               Coach Identity &amp; Starting Country
             </h2>
-            <p className="text-xs sm:text-sm text-[#525866] leading-relaxed font-normal max-w-lg mx-auto mt-1.5">
+            <p className="text-xs sm:text-sm text-[#525866] leading-relaxed font-normal max-w-lg mx-auto mt-1">
               Define your coaching credentials, starting season, and starting country.
             </p>
           </div>
 
           {/* Dual Bento Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 w-full items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 w-full items-stretch">
             {/* Left Card: Personal Dossier */}
-            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-5 sm:p-6 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.05)]">
+            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-4 sm:p-6 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.05)]">
               <div>
                 {/* Dossier Header */}
                 <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-black/[0.06]">
@@ -707,12 +727,15 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                         setManagerName(e.target.value);
                         setNameError(false);
                       }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleProceedToStep3();
+                      }}
                       placeholder="e.g. Alfred Gislason"
                       className="bg-transparent w-full text-[#14161D] font-semibold text-base sm:text-lg outline-none placeholder-[#5C6270] tracking-tight"
                     />
                   </div>
 
-                  {/* Start Year Input */}
+                  {/* Start Year Input + Quick Era Presets */}
                   <div className="bg-[#F5F4F0] border border-black/[0.06] focus-within:bg-white focus-within:border-[#DF642A] focus-within:ring-1 focus-within:ring-[#DF642A]/25 p-3.5 px-4 rounded-2xl transition">
                     <label
                       htmlFor="onboarding-start-year"
@@ -750,6 +773,22 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                         })()}
                       </span>
                     </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2.5 border-t border-black/[0.06]">
+                      {[2026, 2020, 2010, 2000].map((presetYear) => (
+                        <button
+                          key={`era-${presetYear}`}
+                          type="button"
+                          onClick={() => setStartYear(presetYear)}
+                          className={`px-2.5 py-1 min-h-[30px] rounded-full text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                            startYear === presetYear
+                              ? 'bg-[#18191F] text-white'
+                              : 'bg-white text-[#525866] border border-black/[0.07] hover:text-[#14161D]'
+                          }`}
+                        >
+                          {presetYear === 2026 ? '2026 · Modern' : String(presetYear)}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -765,7 +804,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             </div>
 
             {/* Right Card: Starting Country & League Pyramids */}
-            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-5 sm:p-6 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.05)]">
+            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-4 sm:p-6 flex flex-col justify-between shadow-[0_6px_24px_rgba(15,23,42,0.05)]">
               <div>
                 {/* Starting Country Header */}
                 <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-black/[0.06]">
@@ -812,7 +851,25 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                 </div>
 
                 {/* Country Selection Grid */}
-                <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 max-h-60 overflow-y-auto pr-1 custom-scrollbar">
+                  {continentFilter === 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNationality('ALL');
+                        setTierFilter('all');
+                        setStartingOffers([]);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium transition duration-150 border cursor-pointer ${
+                        nationality === 'ALL'
+                          ? 'bg-[#18191F] border-[#18191F] text-white shadow-xs'
+                          : 'bg-[#F5F4F0] border-black/[0.05] text-[#525866] hover:text-[#14161D] hover:bg-[#ECE9E1]'
+                      }`}
+                    >
+                      <span className="text-sm">🌍</span>
+                      <span className="truncate">Global (All)</span>
+                    </button>
+                  )}
                   {availableCountries.map((key) => {
                     const country = COUNTRIES[key] || { name: key, flag: '🌐', active: true };
                     const isSelected = nationality === key;
@@ -831,17 +888,19 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                           }
                         }}
                         disabled={!isActive}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition duration-150 border cursor-pointer ${
+                        className={`flex items-center justify-between sm:justify-start gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-medium transition duration-150 border cursor-pointer ${
                           isSelected
                             ? 'bg-[#18191F] border-[#18191F] text-white shadow-xs'
                             : 'bg-[#F5F4F0] border-black/[0.05] text-[#525866] hover:text-[#14161D] hover:bg-[#ECE9E1]'
                         } ${!isActive ? 'opacity-35 cursor-not-allowed' : ''}`}
                       >
-                        <span className="text-sm">{country.flag}</span>
-                        <span>{country.name}</span>
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-sm shrink-0">{country.flag}</span>
+                          <span className="truncate">{country.name}</span>
+                        </span>
                         {clubCount > 0 && (
                           <span
-                            className={`text-[10px] font-normal tabular-nums ${
+                            className={`text-[10px] font-normal tabular-nums shrink-0 ${
                               isSelected ? 'text-white/80' : 'text-[#5C6270]'
                             }`}
                           >
@@ -855,7 +914,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               </div>
 
               {/* Summary Footer */}
-              <div className="mt-6 pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-xs text-[#686D7B]">
+              <div className="mt-5 pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-xs text-[#686D7B]">
                 <span>Selected Pyramid</span>
                 <span className="text-[#14161D] font-semibold">
                   {nationality === 'ALL' ? 'All Pyramids (Global)' : COUNTRIES[nationality]?.name || nationality}
@@ -865,11 +924,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           </div>
 
           {/* Action Bar */}
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center justify-between gap-3 pt-1">
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-2 shadow-xs"
+              className="px-5 py-2.5 min-h-[44px] rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-2 shadow-xs"
             >
               <i className="fas fa-arrow-left text-xs" />
               <span>Back</span>
@@ -878,7 +937,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             <button
               type="button"
               onClick={handleProceedToStep3}
-              className="bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-xs sm:text-sm py-2.5 px-6 rounded-full transition duration-150 active:scale-95 cursor-pointer shadow-[0_6px_18px_rgba(24,25,31,0.16)] flex items-center gap-2"
+              className="bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-xs sm:text-sm min-h-[44px] py-2.5 px-6 rounded-full transition duration-150 active:scale-95 cursor-pointer shadow-[0_6px_18px_rgba(24,25,31,0.16)] flex items-center gap-2"
             >
               <span>Proceed to Vision</span>
               <i className="fas fa-arrow-right text-xs" />
@@ -897,26 +956,27 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -14 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-4xl mx-auto rounded-[24px] bg-white border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.05)] overflow-hidden p-5 sm:p-8"
+          className="relative w-full max-w-4xl mx-auto rounded-[24px] bg-white border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.05)] overflow-hidden p-4 sm:p-8"
         >
           {/* Header */}
-          <div className="text-center pb-6 border-b border-black/[0.06] mb-6">
-            <div className="text-xs font-semibold text-[#DF642A] mb-1.5">
+          <div className="text-center pb-5 border-b border-black/[0.06] mb-5">
+            <div className="text-xs font-semibold text-[#DF642A] mb-1">
               Step 3 · Tactical Philosophy
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#14161D] text-balance">
               Tactical Philosophy &amp; Vision
             </h2>
-            <p className="text-xs sm:text-sm text-[#525866] leading-relaxed font-normal max-w-lg mx-auto mt-1.5">
-              Select your tactical system and playing style.
+            <p className="text-xs sm:text-sm text-[#525866] leading-relaxed font-normal max-w-lg mx-auto mt-1">
+              Compare systems side-by-side and choose your signature handball identity.
             </p>
           </div>
 
-          {/* Philosophy Cards Grid */}
-          <div className="space-y-3">
-            {Object.keys(PHILOSOPHIES).map((tacKey) => {
+          {/* Philosophy Cards 2-Column Comparison Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {Object.keys(PHILOSOPHIES).map((tacKey, tacIdx, tacKeys) => {
               const tac = PHILOSOPHIES[tacKey];
               const isSelected = tactic === tacKey;
+              const isOddLast = tacIdx === tacKeys.length - 1 && tacKeys.length % 2 === 1;
               const gfPct = Math.round((tac.gfMod - 1) * 100);
               const gaPct = Math.round((tac.gaMod - 1) * 100);
 
@@ -929,66 +989,69 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => setTactic(tacKey)}
-                  className={`w-full p-4 sm:p-5 rounded-[20px] flex items-center gap-4 cursor-pointer transition-all duration-150 border text-left relative ${
+                  className={`w-full p-4 sm:p-5 rounded-[20px] flex flex-col justify-between gap-3 cursor-pointer transition-all duration-150 border text-left relative active:scale-[0.99] ${
+                    isOddLast ? 'md:col-span-2' : ''
+                  } ${
                     isSelected
-                      ? 'border-[#DF642A] bg-[#FFF8F4] ring-1 ring-[#DF642A]/30 shadow-[0_6px_18px_rgba(223,100,42,0.08)]'
-                      : 'border-black/[0.06] bg-[#FAF9F6] hover:border-black/[0.14] hover:bg-[#F5F4F0]'
+                      ? 'border-[#18191F] bg-[#FAF9F6] ring-1 ring-[#18191F] shadow-[0_8px_22px_rgba(24,25,31,0.1)]'
+                      : 'border-black/[0.07] bg-white hover:border-black/[0.18] hover:bg-[#FAF9F6]'
                   }`}
                 >
-                  {/* Tactic Icon Box */}
-                  <div
-                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border transition-colors ${
-                      isSelected
-                        ? 'bg-[#FFF0E6] border-[#DF642A]/30 text-[#DF642A]'
-                        : 'bg-white border-black/[0.06] text-[#14161D]'
-                    }`}
-                  >
-                    <tac.icon className="w-5 h-5" />
-                  </div>
-
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
-                      <h4 className="font-bold text-[#14161D] text-base tracking-tight">
-                        {tacKey}
-                      </h4>
-                      <span className="text-xs text-[#686D7B] font-medium">
-                        {tac.en}
-                      </span>
+                  <div className="flex items-start gap-3.5 w-full">
+                    {/* Tactic Icon Box */}
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors ${
+                        isSelected
+                          ? 'bg-[#18191F] border-[#18191F] text-white'
+                          : 'bg-[#F5F4F0] border-black/[0.06] text-[#14161D]'
+                      }`}
+                    >
+                      <tac.icon className="w-4 h-4" />
                     </div>
 
-                    {/* Perk Line */}
-                    <div className="flex items-center gap-1.5 text-xs text-[#B45309] font-semibold mt-1">
+                    {/* Title + Radio */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="font-bold text-[#14161D] text-sm sm:text-base tracking-tight leading-snug">
+                            {tacKey}
+                          </h4>
+                          <span className="text-[11px] text-[#686D7B] font-medium block">
+                            {tac.en}
+                          </span>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                            isSelected
+                              ? 'border-[#18191F] bg-[#18191F] text-white'
+                              : 'border-black/20 bg-white'
+                          }`}
+                        >
+                          {isSelected && <i className="fas fa-check text-[9px]" />}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Perk + Narrative */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs text-[#B45309] font-semibold">
                       <i className="fas fa-bolt text-[#DF642A] text-[10px]" />
                       <span>{tac.perkEn}</span>
                     </div>
-
-                    {/* Narrative Description */}
-                    <p className="text-xs text-[#525866] mt-1 leading-snug font-normal">
+                    <p className="text-xs text-[#525866] leading-snug font-normal">
                       {tac.effectDescEn}
                     </p>
-
-                    {/* Engine Rate Metadata */}
-                    <div className="flex items-center gap-3 mt-2.5 text-xs font-medium text-[#525866]">
-                      <span className="tabular-nums">
-                        GF: <strong className="text-[#15803D] font-semibold tabular-nums">{gfText}</strong>
-                      </span>
-                      <span aria-hidden="true" className="text-[#686D7B]">·</span>
-                      <span className="tabular-nums">
-                        GA: <strong className="text-[#0369A1] font-semibold tabular-nums">{gaText}</strong>
-                      </span>
-                    </div>
                   </div>
 
-                  {/* Radio / Selection Indicator */}
-                  <div
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                      isSelected
-                        ? 'border-[#DF642A] bg-[#DF642A] text-white'
-                        : 'border-black/20 bg-white'
-                    }`}
-                  >
-                    {isSelected && <i className="fas fa-check text-[10px]" />}
+                  {/* Engine Rate Metadata */}
+                  <div className="flex items-center gap-2 pt-2.5 border-t border-black/[0.06] text-[11px] font-medium text-[#525866] w-full">
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-black/[0.06] tabular-nums">
+                      Attack <strong className="text-[#15803D] font-semibold">{gfText}</strong>
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-black/[0.06] tabular-nums">
+                      Conceded <strong className="text-[#0369A1] font-semibold">{gaText}</strong>
+                    </span>
                   </div>
                 </button>
               );
@@ -996,11 +1059,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           </div>
 
           {/* Action Footer */}
-          <div className="flex items-center justify-between gap-2.5 sm:gap-3 pt-6 mt-6 border-t border-black/[0.06]">
+          <div className="flex items-center justify-between gap-2.5 sm:gap-3 pt-5 mt-5 border-t border-black/[0.06]">
             <button
               type="button"
               onClick={() => setStep(2)}
-              className="px-4 sm:px-5 py-2.5 rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-2 shrink-0 shadow-xs"
+              className="px-4 sm:px-5 py-2.5 min-h-[44px] rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-95 cursor-pointer flex items-center gap-2 shrink-0 shadow-xs"
             >
               <i className="fas fa-arrow-left text-xs" />
               <span>Back<span className="hidden sm:inline"> to Identity</span></span>
@@ -1009,7 +1072,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             <button
               type="button"
               onClick={handleProceedToStep4}
-              className="bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-xs sm:text-sm py-2.5 px-5 sm:px-6 rounded-full transition duration-150 active:scale-95 cursor-pointer shadow-[0_6px_18px_rgba(24,25,31,0.16)] flex items-center gap-2 shrink-0"
+              className="bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-xs sm:text-sm min-h-[44px] py-2.5 px-5 sm:px-6 rounded-full transition duration-150 active:scale-95 cursor-pointer shadow-[0_6px_18px_rgba(24,25,31,0.16)] flex items-center gap-2 shrink-0"
             >
               <span>Proceed to Club<span className="hidden sm:inline"> Selection</span></span>
               <i className="fas fa-arrow-right text-xs" />
@@ -1028,7 +1091,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -14 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-5xl mx-auto rounded-[24px] bg-white border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.05)] overflow-hidden p-5 sm:p-7"
+          className="relative w-full max-w-5xl mx-auto rounded-[24px] bg-white border border-black/[0.06] shadow-[0_8px_28px_rgba(15,23,42,0.05)] overflow-hidden p-4 sm:p-7"
         >
           {/* Header */}
           <div className="text-center pb-5 border-b border-black/[0.06] mb-5">
@@ -1084,7 +1147,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
 
           {/* Standard Mode: Search and Country / Tier Filters */}
           {mode === 'standard' && (
-            <div className="mb-6 space-y-3.5">
+            <div className="mb-5 space-y-3">
               {/* Search Bar */}
               <div className="max-w-md mx-auto relative">
                 <i className="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-[#5C6270] text-xs pointer-events-none" />
@@ -1095,7 +1158,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                   onChange={(e) => handleSearchChange(e.target.value)}
                   aria-label="Search club or city"
                   placeholder={t('Search club or city... (e.g. Kiel, Magdeburg)', 'Verein oder Stadt suchen... (z.B. Kiel)')}
-                  className="w-full bg-[#F5F4F0] hover:bg-[#F0EEE8] focus:bg-white text-[#14161D] font-medium text-xs pl-10 pr-9 py-2.5 rounded-full border border-black/[0.08] outline-none transition focus:border-[#DF642A] placeholder-[#5C6270]"
+                  className="w-full min-h-[44px] bg-[#F5F4F0] hover:bg-[#F0EEE8] focus:bg-white text-[#14161D] font-medium text-sm sm:text-xs pl-10 pr-10 py-2.5 rounded-full border border-black/[0.08] outline-none transition focus:border-[#18191F] placeholder-[#5C6270]"
                 />
                 {searchQuery && (
                   <button
@@ -1105,23 +1168,23 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-black/[0.08] hover:bg-black/[0.15] text-[#525866] hover:text-[#14161D] flex items-center justify-center text-[10px] transition cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/[0.08] hover:bg-black/[0.15] text-[#525866] hover:text-[#14161D] flex items-center justify-center text-[11px] transition cursor-pointer"
                   >
                     <i className="fas fa-times" />
                   </button>
                 )}
               </div>
 
-              {/* Country Filters Bar */}
+              {/* Country Filters Bar (smooth horizontal strip on mobile, centered wrap on desktop) */}
               {!searchQuery && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-4xl mx-auto">
+                <div className="flex sm:flex-wrap items-center justify-start sm:justify-center gap-1.5 overflow-x-auto sm:overflow-visible pb-1.5 sm:pb-0 -mx-4 px-4 sm:mx-auto sm:px-0 max-w-4xl custom-scrollbar">
                   <button
                     type="button"
                     onClick={() => {
                       setNationality('ALL');
                       setTierFilter('all');
                     }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition duration-150 border cursor-pointer whitespace-nowrap ${
+                    className={`px-3.5 py-2 min-h-[38px] rounded-full text-xs font-semibold transition duration-150 border cursor-pointer whitespace-nowrap shrink-0 ${
                       nationality === 'ALL'
                         ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                         : 'bg-[#F5F4F0] border-black/[0.05] text-[#525866] hover:text-[#14161D] hover:bg-[#ECE9E1]'
@@ -1146,13 +1209,14 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                             setNationality(k);
                             setTierFilter('all');
                           }}
-                          className={`px-2.5 py-1.5 rounded-full text-xs font-semibold transition duration-150 border cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-2 min-h-[38px] rounded-full text-xs font-semibold transition duration-150 border cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                             isSelected
                               ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                               : 'bg-[#F5F4F0] border-black/[0.05] text-[#525866] hover:text-[#14161D] hover:bg-[#ECE9E1]'
                           }`}
                         >
-                          <span>{c.flag}</span> <span className="hidden sm:inline">{c.name}</span>
+                          <span>{c.flag}</span>
+                          <span>{c.name}</span>
                         </button>
                       );
                     })}
@@ -1161,13 +1225,13 @@ export const Onboarding: React.FC<OnboardingProps> = ({
 
               {/* Tier Filters for Selected Country */}
               {!searchQuery && nationality !== 'ALL' && (
-                <div className="flex items-center justify-center gap-1.5 flex-wrap pt-1">
+                <div className="flex items-center justify-center gap-1.5 flex-wrap pt-0.5">
                   <button
                     type="button"
                     onClick={() => setTierFilter('all')}
-                    className={`px-3 py-1 rounded-full text-[11px] font-semibold transition duration-150 border cursor-pointer ${
+                    className={`px-3.5 py-1.5 min-h-[34px] rounded-full text-[11px] font-semibold transition duration-150 border cursor-pointer ${
                       tierFilter === 'all'
-                        ? 'bg-[#DF642A] text-white border-[#DF642A] shadow-xs'
+                        ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                         : 'bg-[#F5F4F0] text-[#525866] border-black/[0.05] hover:text-[#14161D]'
                     }`}
                   >
@@ -1178,9 +1242,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       key={`step4-tier-${tVal}`}
                       type="button"
                       onClick={() => setTierFilter((prev) => (prev === tVal ? 'all' : tVal))}
-                      className={`px-3 py-1 rounded-full text-[11px] font-semibold transition duration-150 border cursor-pointer ${
+                      className={`px-3.5 py-1.5 min-h-[34px] rounded-full text-[11px] font-semibold transition duration-150 border cursor-pointer ${
                         tierFilter === tVal
-                          ? 'bg-[#DF642A] text-white border-[#DF642A] shadow-xs'
+                          ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                           : 'bg-[#F5F4F0] text-[#525866] border-black/[0.05] hover:text-[#14161D]'
                       }`}
                     >
@@ -1221,6 +1285,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                 const countryInfo = COUNTRIES[clubCountry];
                 const isDisabledClub = c.tier > getMaxTier(clubCountry);
                 const clubContext = getClubHistoricContext(c.name, c.tier, false, clubCountry, c);
+                const homeArenaName = getClubHomeArena(c);
                 const startingBudget = getStartingBudget(c.tier, clubCountry);
                 const isSelected = selectedClub?.name === c.name;
 
@@ -1244,7 +1309,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       isDisabledClub
                         ? 'bg-[#FAF9F6] opacity-40 grayscale cursor-not-allowed border-black/[0.04]'
                         : isSelected
-                        ? 'bg-white border-[#DF642A] ring-1 ring-[#DF642A] shadow-[0_12px_28px_rgba(223,100,42,0.12)] cursor-pointer active:scale-[0.98]'
+                        ? 'bg-white border-[#18191F] ring-1 ring-[#18191F] shadow-[0_12px_28px_rgba(24,25,31,0.12)] cursor-pointer active:scale-[0.98]'
                         : 'bg-[#FAF9F6] hover:bg-white hover:border-black/[0.16] hover:shadow-[0_10px_28px_rgba(15,23,42,0.08)] border-black/[0.06] cursor-pointer active:scale-[0.98]'
                     }`}
                   >
@@ -1270,21 +1335,27 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                     </div>
 
                     {/* Logo & Club Name */}
-                    <div className="flex flex-col items-center text-center my-2 w-full">
-                      <div className="w-16 h-16 sm:w-20 sm:h-20 mb-3 flex items-center justify-center">
+                    <div className="flex flex-col items-center text-center my-1.5 w-full">
+                      <div className="w-16 h-16 sm:w-18 sm:h-18 mb-2.5 flex items-center justify-center">
                         <ClubLogo
                           club={c}
                           name={c.name}
                           color={c.color}
                           logo={c.logo}
                           fallbackLogo={c.fallbackLogo}
-                          className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-sm p-0.5"
-                          fallbackClassName="w-16 h-16 sm:w-20 sm:h-20 text-xl rounded-2xl shadow-sm flex items-center justify-center font-semibold text-white shrink-0"
+                          className="w-16 h-16 sm:w-18 sm:h-18 object-contain drop-shadow-sm p-0.5"
+                          fallbackClassName="w-16 h-16 sm:w-18 sm:h-18 text-xl rounded-2xl shadow-sm flex items-center justify-center font-semibold text-white shrink-0"
                         />
                       </div>
 
                       <span className="text-base sm:text-lg font-bold text-[#14161D] tracking-tight truncate w-full px-1">
                         {c.name}
+                      </span>
+
+                      {/* Authentic Home Arena Line */}
+                      <span className="text-[11px] text-[#525866] font-medium flex items-center justify-center gap-1 mt-0.5 w-full px-1">
+                        <i className="fas fa-location-dot text-[#DF642A] text-[9px] shrink-0" />
+                        <span className="truncate">{homeArenaName}</span>
                       </span>
 
                       {/* Reserve Club indicator */}
@@ -1302,8 +1373,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       )}
                     </div>
 
-                    {/* 2x2 Metric Grid */}
-                    <div className="mt-3 pt-3 border-t border-black/[0.06] grid grid-cols-2 gap-1.5 text-[11px] font-medium w-full">
+                    {/* 2-Column Metric Grid */}
+                    <div className="mt-2.5 pt-2.5 border-t border-black/[0.06] grid grid-cols-2 gap-1.5 text-[11px] font-medium w-full">
                       <div className="bg-white border border-black/[0.05] rounded-xl p-1.5 px-2.5 flex items-center gap-1.5 text-[#3E4452] tabular-nums">
                         <i className="fas fa-users text-[#DF642A] text-[10px]" />
                         <span className="truncate">{c.stadium ? `${formatNum(c.stadium)} Seats` : 'Arena'}</span>
@@ -1315,11 +1386,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                     </div>
 
                     {/* Sign Contract CTA bar */}
-                    <div className="mt-3 pt-1 w-full">
+                    <div className="mt-3 pt-0.5 w-full">
                       <div
-                        className={`w-full py-2 rounded-full text-center text-xs font-semibold transition-all duration-150 border ${
+                        className={`w-full py-2.5 rounded-full text-center text-xs font-semibold transition-all duration-150 border ${
                           isSelected
-                            ? 'bg-[#DF642A] text-white border-[#DF642A]'
+                            ? 'bg-[#18191F] text-white border-[#18191F]'
                             : 'bg-white group-hover:bg-[#18191F] group-hover:text-white text-[#14161D] border-black/[0.08] group-hover:border-[#18191F]'
                         }`}
                       >
@@ -1337,13 +1408,13 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-[0.98] cursor-pointer flex items-center gap-2 shadow-xs"
+              className="px-5 py-2.5 min-h-[44px] rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-[0.98] cursor-pointer flex items-center gap-2 shadow-xs"
             >
               <i className="fas fa-arrow-left text-xs" />
               <span>Back to Vision</span>
             </button>
 
-            <span className="text-xs text-[#686D7B] font-medium hidden sm:inline tabular-nums">
+            <span className="text-xs text-[#686D7B] font-medium tabular-nums">
               {displayedClubs.length} Clubs available
             </span>
           </div>
@@ -1368,10 +1439,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-4xl mx-auto space-y-5 pt-1 pb-6 font-sans text-[#14161D]"
+            className="w-full max-w-4xl mx-auto space-y-4 sm:space-y-5 pt-0 pb-4 font-sans text-[#14161D]"
           >
             {/* 1. Official Welcome Letter Hero Box */}
-            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-6 sm:p-7 relative overflow-hidden shadow-[0_8px_28px_rgba(15,23,42,0.05)]">
+            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-4 sm:p-7 relative overflow-hidden shadow-[0_8px_28px_rgba(15,23,42,0.05)]">
               {/* Subtle Ambient Glow */}
               <div
                 className="absolute top-0 right-0 w-72 h-72 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20 opacity-10"
@@ -1485,7 +1556,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             </div>
 
             {/* 3. Board Roadmap Goals Box */}
-            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-5 sm:p-6 shadow-[0_8px_28px_rgba(15,23,42,0.05)]">
+            <div className="courtside-card bg-white border border-black/[0.06] rounded-[24px] p-4 sm:p-6 shadow-[0_8px_28px_rgba(15,23,42,0.05)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-black/[0.06] mb-4">
                 <div>
                   <div className="text-xs font-semibold text-[#DF642A] flex items-center gap-1.5 mb-0.5">
@@ -1556,14 +1627,14 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             </div>
 
             {/* 4. Action Footer */}
-            <div className="flex items-center justify-between gap-2.5 sm:gap-3 pt-4 border-t border-black/[0.06]">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 pt-4 border-t border-black/[0.06]">
               <button
                 type="button"
                 onClick={() => {
                   setStep(4);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-[0.98] cursor-pointer flex items-center gap-2 shrink-0 shadow-xs"
+                className="px-5 py-3 min-h-[46px] rounded-full bg-white hover:bg-[#F7F6F2] text-[#14161D] border border-black/[0.08] font-semibold text-xs transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 shrink-0 shadow-xs"
               >
                 <i className="fas fa-arrow-left text-xs" />
                 <span>Back<span className="hidden sm:inline"> to Club Selection</span></span>
@@ -1572,9 +1643,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               <button
                 type="button"
                 onClick={handleFinalStartGame}
-                className="px-6 sm:px-7 py-3 rounded-full bg-[#DF642A] hover:bg-[#C8531E] text-white font-semibold text-xs sm:text-sm transition-all shadow-[0_8px_24px_rgba(223,100,42,0.28)] active:scale-95 flex items-center gap-2 cursor-pointer shrink-0"
+                className="px-7 py-3.5 min-h-[48px] rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-xs sm:text-sm transition-all shadow-[0_8px_24px_rgba(24,25,31,0.22)] active:scale-95 flex items-center justify-center gap-2 cursor-pointer shrink-0"
               >
-                <span>Enter Front Office<span className="hidden sm:inline"> &amp; Begin Season</span></span>
+                <span>Enter Front Office &amp; Begin Season</span>
                 <i className="fas fa-arrow-right text-xs" />
               </button>
             </div>

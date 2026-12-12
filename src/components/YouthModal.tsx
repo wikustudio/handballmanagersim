@@ -9,6 +9,7 @@ import { CountUp } from './CountUp';
 import { ClubLogo } from './ClubLogo';
 import { TrophyGraphic } from './TrophyGraphic';
 import { useModalDismiss } from '../utils/modalUtils';
+import { computeYouthPromotionOvrGain, getTotalYouthPromotionsLimit } from '../utils/difficultyBalance';
 
 interface YouthModalProps {
   onGachaReveal?: (data: any) => void;
@@ -69,6 +70,9 @@ export const YouthModal: React.FC<YouthModalProps> = ({
   const maxScoutingThisSeason = academyLvl;
   const scoutsUsedThisSeason = state.youthScoutsThisSeason || 0;
   const isScoutingLimitReached = scoutsUsedThisSeason >= maxScoutingThisSeason;
+  const totalPromotionsCap = getTotalYouthPromotionsLimit(tier, academyLvl);
+  const promotionsUsedThisSeason = (state.youthPullsSeasonYear === state.year) ? (state.youthPullsThisSeason || 0) : 0;
+  const isPromotionCapReached = promotionsUsedThisSeason >= totalPromotionsCap;
 
   const smallAcquisitionFee = Math.round(
     getLeagueScaledVal(state.club.tier || 1, 15000, state.club.country || 'GER')
@@ -633,28 +637,36 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                   )}
 
                   {/* Clean 3-Button Row for Mature Graduates */}
-                  {isMature && (
+                  {isMature && (() => {
+                    const effectivePromo = computeYouthPromotionOvrGain(rawBoost, state.club.baseOvr || 60, true);
+                    const promoDisabled = isSquadFull || isPromotionCapReached;
+                    return (
                     <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-2.5 border-t border-white/[0.04]">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (isSquadFull) return;
+                          if (promoDisabled) return;
                           const res = useGameStore.getState().pullYouthPlayer(p.id);
                           setScoutNotice({
                             type: res.success ? 'success' : 'rejection',
                             text: res.message
                           });
                         }}
-                        disabled={isSquadFull}
+                        disabled={promoDisabled}
+                        title={isPromotionCapReached ? `Season promotion limit reached (${promotionsUsedThisSeason}/${totalPromotionsCap})` : effectivePromo.reason}
                         className={`py-2 px-2 sm:px-3 rounded-xl text-xs font-medium transition flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap min-w-0 ${
-                          isSquadFull
+                          promoDisabled
                             ? 'bg-white/[0.02] text-zinc-500 border border-white/[0.04] cursor-not-allowed'
                             : 'bg-[#181924] hover:bg-emerald-500/15 text-white border border-emerald-500/25 cursor-pointer active:scale-95'
                         }`}
                       >
                         <i className="fas fa-arrow-up text-[10px] text-emerald-400 shrink-0" />
-                        <span className="truncate">{isSquadFull ? t('Squad Full', 'Kader voll') : t('Promote', 'Profis')}</span>
-                        <span className="font-mono text-emerald-400 tabular-nums shrink-0">+{rawBoost}</span>
+                        <span className="truncate">
+                          {isSquadFull ? t('Squad Full', 'Kader voll') : isPromotionCapReached ? t('Cap Used', 'Limit') : t('Promote', 'Profis')}
+                        </span>
+                        <span className="font-mono text-emerald-400 tabular-nums shrink-0">
+                          {effectivePromo.effectiveGain > 0 ? `+${effectivePromo.effectiveGain}` : 'Depth'}
+                        </span>
                       </button>
 
                       {!p.loanBonusEarned ? (
@@ -694,7 +706,8 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                         <span className="font-mono text-emerald-400 tabular-nums shrink-0">+{fm(fee)}</span>
                       </button>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })

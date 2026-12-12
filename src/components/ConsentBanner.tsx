@@ -117,7 +117,11 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
       <AnimatePresence>
         {isOpen && (
           /* Compact non-takeover bottom floating pop up */
-          <div className="fixed bottom-3 left-3 right-3 sm:right-auto sm:left-5 sm:bottom-5 z-[10060] sm:w-[440px] max-w-full pointer-events-auto">
+          <div
+            className={`fixed left-4 right-4 sm:right-auto sm:left-5 z-[10060] sm:w-[440px] max-w-full pointer-events-auto ${
+              hasBottomDock ? 'bottom-[76px] md:bottom-5' : 'bottom-4 sm:bottom-5'
+            }`}
+          >
             <motion.div
               initial={{ opacity: 0, y: 20, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -576,13 +580,46 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Discreet Re-open Footer Link (in-flow at page bottom so it never overlaps HUD cards, per GDPR Art 7(3)) */}
-      {!isOpen && (
-        <footer
-          className={`mt-auto w-full max-w-[1380px] mx-auto px-3 sm:px-6 pt-2 flex items-center justify-center sm:justify-start ${
-            hasBottomDock ? 'pb-24 sm:pb-28' : 'pb-5'
+      {/* Compact In-Flow Attribution & Privacy Footer (never overlaps HUD cards, GDPR Art 7(3) compliant) */}
+      <footer
+        aria-label="Site footer"
+        data-testid="app-footer"
+        className={`mt-auto w-full max-w-[1440px] mx-auto px-4 sm:px-6 pt-3 flex items-center justify-center text-center ${
+          hasBottomDock ? 'pb-[84px] md:pb-6' : 'pb-6'
+        }`}
+      >
+        <p
+          className={`text-[11px] sm:text-xs leading-relaxed ${
+            isCourtside ? 'text-[#6E7381]' : 'text-zinc-400'
           }`}
         >
+          Built with love and handball passion at heart by{' '}
+          <a
+            href="https://wiku.studio"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`underline underline-offset-2 transition ${
+              isCourtside
+                ? 'text-[#525866] hover:text-[#14161D]'
+                : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            Wiku Studio
+          </a>
+          .{' '}
+          <a
+            href="https://buymeacoffee.com/willykuhne"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`underline underline-offset-2 transition ${
+              isCourtside
+                ? 'text-[#525866] hover:text-[#14161D]'
+                : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            Buy me a coffee
+          </a>{' '}
+          if you love it or share it.{' '}
           <button
             type="button"
             onClick={() => {
@@ -595,24 +632,17 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
               setIsOpen(true);
             }}
             title="Privacy & Cookie Preferences"
-            aria-label="Privacy & Cookie Preferences"
-            className={`px-3 py-1.5 rounded-full border transition active:scale-95 text-xs inline-flex items-center gap-1.5 cursor-pointer group ${
+            aria-label="Privacy & Cookies"
+            className={`underline underline-offset-2 transition cursor-pointer inline ${
               isCourtside
-                ? 'bg-white hover:bg-[#F7F6F2] border-black/[0.08] text-[#525866] hover:text-[#14161D] shadow-[0_2px_10px_rgba(15,23,42,0.04)]'
-                : 'px-2.5 bg-[#12131b]/80 hover:bg-[#1a1b26] border-white/10 hover:border-white/20 text-zinc-400 hover:text-white opacity-70 hover:opacity-100'
+                ? 'text-[#525866] hover:text-[#14161D]'
+                : 'text-zinc-300 hover:text-white'
             }`}
           >
-            <ShieldCheck className={`w-3.5 h-3.5 ${isCourtside ? 'text-[#0369A1]' : 'text-sky-400'}`} />
-            <span
-              className={`text-[11px] font-medium ${
-                isCourtside ? 'text-[#525866] group-hover:text-[#14161D]' : 'text-zinc-400 group-hover:text-zinc-200'
-              }`}
-            >
-              Privacy Settings
-            </span>
+            Privacy &amp; Cookies
           </button>
-        </footer>
-      )}
+        </p>
+      </footer>
     </>
   );
 };

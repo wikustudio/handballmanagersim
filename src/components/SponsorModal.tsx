@@ -10,6 +10,8 @@ import {
 } from '../data/gameConstants';
 import { isAnyModActive } from '../utils/modManager';
 import { useModalDismiss } from '../utils/modalUtils';
+import { KitJerseySvg } from './KitJerseySvg';
+import { resolveActiveKitMaker, resolveClubKits } from '../utils/kitSystem';
 
 export interface SponsorModalProps {
   isOpen: boolean;
@@ -907,6 +909,25 @@ export const SponsorModal: React.FC<SponsorModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                {!activeDeal.isEmpty && stateStore.club && (
+                  <div className="hidden sm:flex flex-col items-center shrink-0 rounded-xl bg-white/[0.03] border border-white/[0.06] px-2.5 py-2">
+                    <KitJerseySvg
+                      kit={resolveClubKits(stateStore.club).home}
+                      clubShortName={stateStore.club.name}
+                      clubLogo={stateStore.club.logo}
+                      kitMakerName={resolveActiveKitMaker(stateStore, isMod).displayName}
+                      kitMakerMark={resolveActiveKitMaker(stateStore, isMod).maker.markStyle}
+                      sponsorName={activeDeal.brand.name}
+                      jerseyNumber={10}
+                      showShorts={false}
+                      size="sm"
+                    />
+                    <span className="text-[9px] font-semibold uppercase tracking-wider text-zinc-400 mt-1">
+                      {tr('Shirt Preview', 'Trikot-Vorschau')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <p className="text-xs text-zinc-400 leading-relaxed border-t border-white/[0.04] pt-3">

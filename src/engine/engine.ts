@@ -2,6 +2,7 @@ import { ALL_CLUBS as CLUBS } from '../data/clubsData';
 import { Club, YouthProspect } from '../types';
 import { normalizeCountry, isReserveClub } from '../data/gameConstants';
 import { getActiveClubs } from '../utils/modManager';
+import { computeAiArmsRaceTargetCap } from '../utils/difficultyBalance';
 
 export interface ProbabilisticSeasonOptions {
   isUserClub?: boolean;
@@ -791,12 +792,13 @@ export function processAging(
       }
     }
 
-    // Additional generational turnover for any AI club exceeding 92 OVR
-    if (!isUserManaged && t.baseOvr >= 93 && Math.random() < 0.35) {
+    const aiArmsRaceCap = computeAiArmsRaceTargetCap(userOvr, options?.consecutiveTitles || 0);
+    // Additional generational turnover for any AI club exceeding dynamic elite ceiling
+    if (!isUserManaged && t.baseOvr >= aiArmsRaceCap && Math.random() < 0.35) {
       ovrChange -= 1;
     }
 
-    const maxCap = isUserManaged ? 100 : 94;
+    const maxCap = isUserManaged ? 100 : aiArmsRaceCap;
     const finalOvr = Math.max(25, Math.min(maxCap, t.baseOvr + ovrChange));
 
     // Organic AI Facility Progression (Academy & Medical Center) for Top Clubs
@@ -845,6 +847,8 @@ export function processAging(
     };
   });
 
+  const aiArmsRaceCap = computeAiArmsRaceTargetCap(userOvr, options?.consecutiveTitles || 0);
+
   // Pass 2: Distribute poached Cinderella talent gains to Giants in the same league
   poachedGainsByLeague.forEach((gain, leagueKey) => {
     const [country, tierStr] = leagueKey.split('-');
@@ -855,7 +859,7 @@ export function processAging(
       isGiantClub(c) && 
       c.tier === tierNum && 
       normalizeCountry(c.country || 'GER') === country &&
-      c.baseOvr < 92
+      c.baseOvr < aiArmsRaceCap
     );
     const targetGiants = candidateGiants.length > 0 ? candidateGiants : agedTeams.filter(c => 
       !isUserMatch(c) && 
@@ -863,11 +867,11 @@ export function processAging(
       isGiantClub(c) && 
       c.tier === 1 && 
       normalizeCountry(c.country || 'GER') === country &&
-      c.baseOvr < 92
+      c.baseOvr < aiArmsRaceCap
     );
     if (targetGiants.length > 0) {
       const luckyGiant = targetGiants[Math.floor(Math.random() * targetGiants.length)];
-      luckyGiant.baseOvr = Math.min(92, luckyGiant.baseOvr + Math.min(1, gain));
+      luckyGiant.baseOvr = Math.min(aiArmsRaceCap, luckyGiant.baseOvr + Math.min(1, gain));
     }
   });
 
@@ -880,23 +884,28 @@ export function processAging(
     normalizeCountry(t.country || 'GER') === userCountry &&
     Boolean(t.isNemesisActive)
   );
-  const isDominantDynasty = userTier === 1 && ((options?.consecutiveTitles || 0) >= 2 || (userOvr >= 91 && options?.userWonLeague === true));
+  const isDominantDynasty = userTier === 1 && ((options?.consecutiveTitles || 0) >= 2 || userOvr >= 89 || (userOvr >= 87 && options?.userWonLeague === true));
   if (isDominantDynasty) {
     const rivalCandidates = existingNemesis
-      ? (existingNemesis.baseOvr < 92 ? [existingNemesis] : [])
+      ? (existingNemesis.baseOvr < aiArmsRaceCap ? [existingNemesis] : [])
       : agedTeams.filter(t => 
           !isUserMatch(t) && 
           !isReserveClub(t.name) && 
           t.tier === userTier && 
           normalizeCountry(t.country || 'GER') === userCountry &&
-          t.baseOvr < 92
+          t.baseOvr < aiArmsRaceCap
         );
     if (rivalCandidates.length > 0) {
       rivalCandidates.sort((a, b) => (b.baseOvr || 0) - (a.baseOvr || 0));
       const nemesis = rivalCandidates[0];
-      const armsRaceBoost = Math.floor(Math.random() * 2) + 1; // +1 to +2 OVR
-      nemesis.baseOvr = Math.min(93, nemesis.baseOvr + armsRaceBoost);
+      const armsRaceBoost = userOvr >= 94 ? 2 : (Math.floor(Math.random() * 2) + 1);
+      nemesis.baseOvr = Math.min(aiArmsRaceCap, nemesis.baseOvr + armsRaceBoost);
       nemesis.isNemesisActive = true;
+      // When user builds a 93+ super-dynasty, a second domestic heavyweight also arms up to keep title races fierce
+      if (userOvr >= 93 && rivalCandidates.length > 1) {
+        const secondChallenger = rivalCandidates[1];
+        secondChallenger.baseOvr = Math.min(aiArmsRaceCap - 1, secondChallenger.baseOvr + 1);
+      }
     }
   } else if (!existingNemesis && !hadIncomingNemesis && Math.random() < 0.22) {
     // Organic Investor Takeover: an ambitious upper-mid Tier 1 challenger launches a title push
@@ -912,7 +921,7 @@ export function processAging(
     );
     if (organicChallengers.length > 0) {
       const chosen = organicChallengers[Math.floor(Math.random() * organicChallengers.length)];
-      chosen.baseOvr = Math.min(92, chosen.baseOvr + (Math.floor(Math.random() * 2) + 2)); // +2 to +3 OVR
+      chosen.baseOvr = Math.min(aiArmsRaceCap, chosen.baseOvr + (Math.floor(Math.random() * 2) + 2)); // +2 to +3 OVR
       chosen.isNemesisActive = true;
     }
   }

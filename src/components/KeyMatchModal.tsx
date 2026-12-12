@@ -8,8 +8,14 @@ import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../util
 import { getOvrColor, getClubHomeArena, isReserveClub } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
 import { calculateKeyMatchWinProb, getTacticalDirectiveConfigs, calculateClutch7mProbs } from '../engine/matchOdds';
+import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
+import { Arena3DViewport, ArenaCameraMode } from './Arena3DViewport';
+import { buildArenaArchitectureModel } from '../utils/arenaArchitecture';
+import { resolveArenaColorScheme } from '../utils/courtsideStats';
+import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
+import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
 
 interface KeyMatchModalProps {
   matchData: any;
@@ -74,10 +80,17 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   const worldClubs = useGameStore((s) => s.worldClubs);
   const rivalClubName = useGameStore((s) => s.rivalClubName);
   const userTactic = useGameStore((s) => s.tactic) || 'Fast Break';
+  const matchdayCall = useGameStore((s) => s.matchdayCall) || 'balanced';
   const headCoachArchetype = useGameStore((s) => s.headCoachArchetype) || 'Standard';
   const managerSkills = useGameStore((s) => s.managerSkills) || [];
   const [simSpeed, setSimSpeed] = useState<1 | 2>(1);
   const simSpeedRef = useRef<1 | 2>(1);
+  const [arenaCamera, setArenaCamera] = useState<ArenaCameraMode>('isometric');
+  const gameYear = useGameStore((s) => s.year);
+  const seasonSponsorDeals = useGameStore((s) => s.seasonSponsorDeals);
+  const seasonSponsorDealsYear = useGameStore((s) => s.seasonSponsorDealsYear);
+  const namingRightsDeal = useGameStore((s) => s.namingRightsDeal);
+  const kitMakerDeal = useGameStore((s) => s.kitMakerDeal);
 
   const clubCountry = clubState?.country || 'GER';
   const isIhfMatch =
@@ -92,11 +105,25 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     matchData.type === 'euro_supercup';
 
   const safeBaseWinProb = useMemo(() => {
+    const isHomeVenue = matchData.isAway === undefined ? true : !matchData.isAway;
+    const isDerbyOpponent = Boolean(
+      rivalClubName &&
+      matchData.opponentName &&
+      matchData.opponentName.toLowerCase().includes(rivalClubName.toLowerCase())
+    );
+    const callMod = applyMatchdayCallModifiers({
+      callId: matchdayCall,
+      isHome: isHomeVenue,
+      isDerby: isDerbyOpponent,
+    });
     if (typeof matchData.baseWinProb === 'number' && !Number.isNaN(matchData.baseWinProb)) {
-      return matchData.baseWinProb;
+      const callProbShift = callMod.ovrDelta * 0.015 + callMod.moraleDelta * 0.002;
+      return Math.max(0.08, Math.min(0.92, matchData.baseWinProb + callProbShift));
     }
-    const pOvr = typeof matchData.playerOvr === 'number' && !Number.isNaN(matchData.playerOvr) ? matchData.playerOvr : (clubState?.baseOvr || 78);
+    const basePOvr = typeof matchData.playerOvr === 'number' && !Number.isNaN(matchData.playerOvr) ? matchData.playerOvr : (clubState?.baseOvr || 78);
+    const pOvr = Math.max(30, Math.min(100, basePOvr + callMod.ovrDelta));
     const oOvr = typeof matchData.opponentOvr === 'number' && !Number.isNaN(matchData.opponentOvr) ? matchData.opponentOvr : 78;
+    const effectiveMorale = Math.max(0, Math.min(100, (clubState?.morale ?? 75) + callMod.moraleDelta));
     return calculateKeyMatchWinProb({
       matchType: matchData.type || 'cup_qf',
       playerOvr: pOvr,
@@ -104,11 +131,11 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       tactic: userTactic,
       headCoachArchetype,
       managerSkills,
-      morale: clubState?.morale,
+      morale: effectiveMorale,
       fanStrategy: clubState?.fanStrategy,
       isHome: matchData.isAway === undefined ? undefined : !matchData.isAway,
     }).baseWinProb;
-  }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, headCoachArchetype, managerSkills]);
+  }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.opponentName, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, matchdayCall, rivalClubName, headCoachArchetype, managerSkills]);
 
   const directiveConfigs = useMemo(() => {
     const pOvr = typeof matchData.playerOvr === 'number' ? matchData.playerOvr : (clubState?.baseOvr || 75);
@@ -427,6 +454,64 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     if (!matchData.isAway && playerClub?.stadium) return playerClub.stadium;
     return playerClub?.stadium || oppClub?.stadium || 4750;
   }, [matchData, hostArena, playerClub, oppClub]);
+
+  const keyMatchVenue = useMemo(() => {
+    return resolveKeyMatchArenaContext({
+      matchData,
+      playerClub,
+      oppClub,
+      hostArena,
+      hostCapacity,
+      isDecisionDay,
+      isAmateurCup: Boolean(matchData.isAmateurCup),
+      userClubCustomConfig: clubState?.arenaCustom,
+      userInteriorFeatures: clubState?.arenaInteriorFeatures,
+      userInteriorId: clubState?.arenaInterior,
+      userDesignId: clubState?.arenaDesign,
+    });
+  }, [
+    matchData,
+    playerClub,
+    oppClub,
+    hostArena,
+    hostCapacity,
+    isDecisionDay,
+    clubState?.arenaCustom,
+    clubState?.arenaInteriorFeatures,
+    clubState?.arenaInterior,
+    clubState?.arenaDesign,
+  ]);
+
+  const keyMatchArenaModel = useMemo(() => {
+    const clubColors = resolveArenaColorScheme(
+      keyMatchVenue.venueContext.hostPrimaryHex,
+      keyMatchVenue.venueContext.hostSecondaryHex,
+      keyMatchVenue.venueContext.visitorPrimaryHex,
+      '#FFFFFF'
+    );
+    return buildArenaArchitectureModel({
+      capacity: keyMatchVenue.venueContext.capacity,
+      attendance: keyMatchVenue.venueContext.attendance,
+      interiorId: keyMatchVenue.venueContext.interiorId,
+      designId: keyMatchVenue.venueContext.designId,
+      interiorFeatures: keyMatchVenue.venueContext.interiorFeatures,
+      clubColors,
+      customConfig: keyMatchVenue.venueContext.customConfig,
+      fanStrategy: clubState?.fanStrategy,
+    });
+  }, [keyMatchVenue, clubState?.fanStrategy]);
+
+  const keyMatchSponsors = useMemo(() => {
+    return resolveActiveSponsorBrands({
+      year: gameYear,
+      seasonSponsorDeals,
+      seasonSponsorDealsYear,
+      namingRightsDeal,
+    });
+  }, [gameYear, seasonSponsorDeals, seasonSponsorDealsYear, namingRightsDeal]);
+
+  const arenaScoreHome = keyMatchVenue.venueMode === 'away' ? score[1] : score[0];
+  const arenaScoreVisitor = keyMatchVenue.venueMode === 'away' ? score[0] : score[1];
 
   useEffect(() => {
     setSelectedTactic(null);
@@ -1192,10 +1277,22 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
             <span className="text-zinc-600 shrink-0">·</span>
 
-            {/* Host Arena */}
+            {/* Host Arena + Home / Away / Neutral indicator */}
             <div className="text-[10px] sm:text-[11px] text-zinc-300 font-mono flex items-center gap-1.5 min-w-0">
+              <span
+                data-testid="keymatch-venue-badge"
+                className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shrink-0 border ${
+                  keyMatchVenue.venueMode === 'home'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                    : keyMatchVenue.venueMode === 'away'
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                    : 'bg-indigo-500/20 text-indigo-300 border-indigo-400/40'
+                }`}
+              >
+                {keyMatchVenue.venueLabel}
+              </span>
               <i className="fas fa-location-dot text-amber-400 text-[10px] shrink-0" />
-              <span className="truncate">{hostArena}</span>
+              <span className="truncate">{keyMatchVenue.arenaName}</span>
             </div>
           </div>
 
@@ -1289,11 +1386,26 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
                   {/* Stadium & Capacity Subtitle */}
                   <div className="flex items-center gap-1.5 text-xs text-zinc-400 mt-0.5 flex-wrap">
+                    <span
+                      className={`text-[9px] font-mono font-black uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                        keyMatchVenue.venueMode === 'home'
+                          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                          : keyMatchVenue.venueMode === 'away'
+                          ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                          : 'bg-indigo-500/15 border-indigo-400/35 text-indigo-300'
+                      }`}
+                    >
+                      {keyMatchVenue.venueMode === 'home'
+                        ? 'HOME'
+                        : keyMatchVenue.venueMode === 'away'
+                        ? 'AWAY'
+                        : 'NEUTRAL'}
+                    </span>
                     <i className="fas fa-location-dot text-amber-400 text-[11px] shrink-0" />
-                    <span className="truncate max-w-[180px] sm:max-w-none">{hostArena}</span>
+                    <span className="truncate max-w-[180px] sm:max-w-none">{keyMatchVenue.arenaName}</span>
                     <span>·</span>
                     <span className="tabular-nums shrink-0">
-                      {hostCapacity.toLocaleString()} capacity
+                      {keyMatchVenue.capacity.toLocaleString()} capacity
                     </span>
                   </div>
                 </div>
@@ -1749,9 +1861,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         {/* STAGE 2: LIVE BROADCAST SCOREBUG & MATCH SIMULATION                       */}
         {/* ========================================================================= */}
         {stage === 'match' && (
-          <div ref={stageContainerRef} className="p-5 sm:p-8 flex flex-col items-center text-center relative z-10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+          <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col items-center text-center relative z-10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
             {/* Competition Stage Label + 2x Speed / Instant Result Controls */}
-            <div className="w-full flex items-center justify-between gap-2 mb-5 max-w-md flex-wrap">
+            <div className="w-full flex items-center justify-between gap-2 mb-3 flex-wrap">
               <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400 truncate">
                 {matchData.cupName || matchData.title || 'MATCH SIMULATION'}
               </span>
@@ -1780,30 +1892,125 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               </div>
             </div>
 
+            {/* Live 3D Matchday Arena Stage (Home / Away / Neutral) */}
+            <div
+              data-testid="keymatch-arena-3d-stage"
+              data-venue-mode={keyMatchVenue.venueMode}
+              className="relative w-full h-[215px] sm:h-[255px] rounded-2xl overflow-hidden border border-white/15 bg-[#0b101d] mb-3.5 shadow-2xl shrink-0"
+            >
+              <Arena3DViewport
+                arenaModel={keyMatchArenaModel}
+                venueName={keyMatchVenue.arenaName}
+                hostClubName={keyMatchVenue.venueContext.hostClubName}
+                hostClubCode={keyMatchVenue.venueContext.hostClubCode}
+                visitorClubName={keyMatchVenue.venueContext.visitorClubName}
+                visitorClubCode={keyMatchVenue.venueContext.visitorClubCode}
+                hostKit={keyMatchVenue.venueContext.hostKit}
+                visitorKit={keyMatchVenue.venueContext.visitorKit}
+                hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
+                hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
+                visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
+                isHomeGame={keyMatchVenue.venueMode !== 'away'}
+                cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
+                cameraMode={arenaCamera}
+                orbitEnabled={false}
+                autoOrbit={false}
+                tactic={selectedTactic || userTactic}
+                isEmptyInfrastructure={false}
+                showCrowd={true}
+                isSimulatingLive={true}
+                sponsors={keyMatchSponsors}
+                kitMakerLabel={kitMakerDeal?.brandName}
+                scoreHome={arenaScoreHome}
+                scoreVisitor={arenaScoreVisitor}
+                clubLogoUrl={playerClub?.logo}
+                stakesBoost={1.35}
+              />
+
+              {/* Top-left Venue Pill (high-contrast white pill matching Venue/Board/HQ/Gym) */}
+              <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-bold text-[#14161D] shadow-md">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    keyMatchVenue.venueMode === 'home'
+                      ? 'bg-emerald-500'
+                      : keyMatchVenue.venueMode === 'away'
+                      ? 'bg-amber-500'
+                      : 'bg-indigo-500'
+                  }`}
+                />
+                <span className="uppercase tracking-wider text-[#14161D]">{keyMatchVenue.venueLabel}</span>
+                <span className="text-[#8A8F9D]">·</span>
+                <span className="truncate max-w-[140px] sm:max-w-[210px] text-[#525866] font-semibold">
+                  {keyMatchVenue.arenaName}
+                </span>
+              </div>
+
+              {/* Bottom-left Compact Camera Switcher */}
+              <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-white/95 border border-black/[0.08] p-1 shadow-md">
+                {(
+                  [
+                    { id: 'isometric', label: 'Iso' },
+                    { id: 'broadcast', label: 'TV' },
+                    { id: 'court', label: 'Court' },
+                    { id: 'endzone', label: 'Goal' },
+                  ] as const
+                ).map((cam) => (
+                  <button
+                    key={cam.id}
+                    type="button"
+                    onClick={() => setArenaCamera(cam.id)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition cursor-pointer ${
+                      arenaCamera === cam.id
+                        ? 'bg-[#18191F] text-white'
+                        : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                    }`}
+                  >
+                    {cam.label}
+                  </button>
+                ))}
+                <span
+                  data-testid="keymatch-orbit-locked"
+                  title="Orbit camera locked during live match simulation"
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#ECEAE4] text-[#525866] text-[9px] font-bold inline-flex items-center gap-1"
+                >
+                  <i className="fas fa-lock text-[8px]" />
+                  <span className="hidden sm:inline">Orbit Locked</span>
+                </span>
+              </div>
+
+              {/* Bottom-right Attendance Pill */}
+              <div className="pointer-events-none absolute bottom-2.5 right-2.5 hidden sm:flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-mono text-[#525866] shadow-md">
+                <span className="text-[#15803D] font-bold tabular-nums">
+                  {keyMatchVenue.attendance.toLocaleString()}
+                </span>
+                <span className="text-[#8A8F9D]">/ {keyMatchVenue.capacity.toLocaleString()}</span>
+              </div>
+            </div>
+
             {/* Scoreboard HUD */}
-            <div className="grid grid-cols-3 items-center gap-2 sm:gap-8 mb-4 bg-gradient-to-b from-white/[0.04] to-transparent bg-[#12131a] p-4 sm:p-6 rounded-3xl border border-white/10 w-full max-w-md shadow-2xl">
+            <div className="grid grid-cols-3 items-center gap-2 sm:gap-6 mb-3.5 bg-gradient-to-b from-white/[0.04] to-transparent bg-[#12131a] p-3.5 sm:p-4 rounded-2xl border border-white/10 w-full shadow-2xl">
               <div className="flex flex-col items-center min-w-0">
-                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-1">
+                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-0.5">
                   {matchData.playerClubName}
                 </span>
-                <div className="text-4xl sm:text-6xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
+                <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
                   {score[0]}
                 </div>
               </div>
 
               <div className="flex flex-col items-center shrink-0">
-                <span className="text-xs font-semibold text-amber-400/60 uppercase">VS</span>
-                <span className="text-base font-bold tabular-nums text-amber-400 my-1">{matchTime}'</span>
+                <span className="text-[11px] font-semibold text-amber-400/60 uppercase">VS</span>
+                <span className="text-base font-bold tabular-nums text-amber-400 my-0.5">{matchTime}'</span>
                 <span className={`text-[10px] uppercase font-bold tracking-wider ${matchTime > 60 ? 'text-purple-400 animate-pulse' : 'text-zinc-400'}`}>
                   {matchTime > 60 ? 'EXTRA TIME' : 'MIN'}
                 </span>
               </div>
 
               <div className="flex flex-col items-center min-w-0">
-                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-1">
+                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-0.5">
                   {matchData.opponentName}
                 </span>
-                <div className="text-4xl sm:text-6xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
+                <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
                   {score[1]}
                 </div>
               </div>
@@ -1868,8 +2075,43 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         {/* STAGE 3: CLUTCH 7M PENALTY DECIDER                                        */}
         {/* ========================================================================= */}
         {stage === 'clutch_7m' && gkStats && (
-          <div ref={stageContainerRef} className="p-5 sm:p-8 flex flex-col items-center relative z-10 w-full overflow-y-auto custom-scrollbar flex-1 min-h-0">
-            <div className="text-center mb-5">
+          <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col items-center relative z-10 w-full overflow-y-auto custom-scrollbar flex-1 min-h-0">
+            <div className="relative w-full h-[170px] sm:h-[195px] rounded-2xl overflow-hidden border border-red-500/35 bg-[#0b101d] mb-4 shadow-2xl shrink-0">
+              <Arena3DViewport
+                arenaModel={keyMatchArenaModel}
+                venueName={keyMatchVenue.arenaName}
+                hostClubName={keyMatchVenue.venueContext.hostClubName}
+                hostClubCode={keyMatchVenue.venueContext.hostClubCode}
+                visitorClubName={keyMatchVenue.venueContext.visitorClubName}
+                visitorClubCode={keyMatchVenue.venueContext.visitorClubCode}
+                hostKit={keyMatchVenue.venueContext.hostKit}
+                visitorKit={keyMatchVenue.venueContext.visitorKit}
+                hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
+                hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
+                visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
+                isHomeGame={keyMatchVenue.venueMode !== 'away'}
+                cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
+                cameraMode="endzone"
+                orbitEnabled={false}
+                autoOrbit={false}
+                tactic={selectedTactic || userTactic}
+                isEmptyInfrastructure={false}
+                showCrowd={true}
+                isSimulatingLive={true}
+                sponsors={keyMatchSponsors}
+                kitMakerLabel={kitMakerDeal?.brandName}
+                scoreHome={arenaScoreHome}
+                scoreVisitor={arenaScoreVisitor}
+                clubLogoUrl={playerClub?.logo}
+                stakesBoost={1.6}
+              />
+              <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                <span>7M DECIDER · {keyMatchVenue.venueLabel}</span>
+              </div>
+            </div>
+
+            <div className="text-center mb-4">
               <div className="flex items-center justify-center gap-1.5 mb-1">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                 <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-red-400">

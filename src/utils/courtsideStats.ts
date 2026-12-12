@@ -15,7 +15,19 @@ import {
 } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
 import { generateLeagueTable, buildLiveLeagueStandings, TableRow } from './leagueTableGenerator';
-import { ArenaDesignId, ArenaInteriorId, ArenaInteriorFeatures, ArenaColorScheme } from './arenaArchitecture';
+import {
+  ArenaDesignId,
+  ArenaInteriorId,
+  ArenaInteriorFeatures,
+  ArenaColorScheme,
+  resolveDefaultArenaDesign,
+  resolveDefaultArenaInterior,
+  resolveDefaultArenaCustomConfig,
+  resolveDefaultArenaFeatures,
+} from './arenaArchitecture';
+import { calculateMatchdayAttendance } from './attendanceEngine';
+import { getClubStartingAttendance } from '../data/realLifeAttendance';
+import { ArenaVenueCustomConfig } from '../types';
 export type { ArenaColorScheme };
 import { getContinentalCupNames } from './regionHelpers';
 import { buildClubHeritageTimeline } from './clubHeritageHistory';
@@ -35,6 +47,7 @@ export interface NextFixtureItem {
   opponentLogo?: string;
   opponentFallbackLogo?: string;
   opponentOvr: number;
+  opponentStadium?: number;
   isHome: boolean;
   dayLabel: string;
   timeLabel: string;
@@ -111,6 +124,8 @@ export interface LiveSeasonProgress {
     opponentLogo?: string;
     opponentFallbackLogo?: string;
     opponentOvr: number;
+    opponentStadium?: number;
+    isHome?: boolean;
     userGoals: number;
     oppGoals: number;
   };
@@ -171,6 +186,7 @@ export interface CourtsideAnalytics {
   arenaDesign: ArenaDesignId;
   arenaInterior: ArenaInteriorId;
   arenaInteriorFeatures?: Partial<ArenaInteriorFeatures>;
+  arenaCustom?: ArenaVenueCustomConfig;
   arenaName: string;
   stadiumCapacity: number;
   leagueName: string;
@@ -224,6 +240,8 @@ export interface CourtsideAnalytics {
     opponentColor2?: string;
     opponentLogo?: string;
     opponentFallbackLogo?: string;
+    opponentStadium?: number;
+    isHome: boolean;
     opponentRecord: string;
     userScore: number;
     opponentScore: number;
@@ -1433,6 +1451,7 @@ export function buildCourtsideAnalytics(
       opponentLogo: scClub?.logo,
       opponentFallbackLogo: scClub?.fallbackLogo,
       opponentOvr: supercupMatch.opponentOvr || scClub?.baseOvr || ovr,
+      opponentStadium: scClub?.stadium,
       isHome: true,
       dayLabel: 'Fri',
       timeLabel: '20:00',
@@ -1461,6 +1480,7 @@ export function buildCourtsideAnalytics(
       opponentLogo: rClub.logo,
       opponentFallbackLogo: rClub.fallbackLogo,
       opponentOvr: rClub.baseOvr || 76,
+      opponentStadium: rClub.stadium,
       isHome: nextFixtures.length !== 1,
       dayLabel: slot.day,
       timeLabel: slot.time,
@@ -1487,7 +1507,8 @@ export function buildCourtsideAnalytics(
         opponentLogo: liveFix.opponentLogo,
         opponentFallbackLogo: liveFix.opponentFallbackLogo,
         opponentOvr: liveFix.opponentOvr || avgPeerOvr,
-        isHome: true,
+        opponentStadium: liveFix.opponentStadium,
+        isHome: liveFix.isHome ?? true,
         dayLabel: 'Live',
         timeLabel: 'Live',
         contextLabel: `MD ${liveProgress?.matchday}`,
@@ -1504,6 +1525,7 @@ export function buildCourtsideAnalytics(
         opponentLogo: undefined,
         opponentFallbackLogo: undefined,
         opponentOvr: 84,
+        opponentStadium: 10285,
         isHome: true,
         dayLabel: 'Sat',
         timeLabel: '19:00',
@@ -1580,47 +1602,78 @@ export function buildCourtsideAnalytics(
   }
 
   const stadiumCap = Math.max(100, matchedHistory?.stadium || club?.stadium || 4500);
+  const trophySummary = buildTrophyCollectionSummary(state);
   let estAtt = 0;
   if (matchedHistory && (matchedHistory.att || (matchedHistory as any).attendance)) {
     const rawHistAtt = matchedHistory.att || (matchedHistory as any).attendance || 0;
     estAtt = formatOrganicAttendance(rawHistAtt, stadiumCap, selectedYear);
   } else {
+    // Stage A: Two-stage realistic attendance model (Tier band + Capacity/Fanbase balance + Heritage + Live Form + Opponent + Strategy)
+    const activeStrat = (club as any)?.fanStrategy || (state as any)?.fanStrategy || 'balanced';
+    const consecutiveLosing = history
+      .slice(-3)
+      .filter((h) => h.clubName === clubName && (h.pos || 1) > Math.ceil(leagueSize * 0.65)).length;
+    const isNewlyPromoted =
+      history.length > 0 &&
+      Boolean(history[history.length - 1]?.promoted) &&
+      history[history.length - 1]?.clubName === clubName;
+
+    let finAtt = 0;
     try {
       const liveFin = calculateClubFinancials(state as any);
       if (liveFin && typeof liveFin.expectedAtt === 'number' && liveFin.expectedAtt > 0) {
-        estAtt = Math.min(stadiumCap, liveFin.expectedAtt);
+        finAtt = Math.min(stadiumCap, liveFin.expectedAtt);
       }
     } catch {
-      estAtt = 0;
+      finAtt = 0;
     }
-    if (estAtt <= 0) {
-      estAtt = formatOrganicAttendance(
-        Math.round(stadiumCap * (effectiveTier === 1 ? 0.92 : effectiveTier === 2 ? 0.76 : 0.58)),
-        stadiumCap,
-        selectedYear
-      );
-    }
-    if (liveFix && liveProgress) {
-      // Dynamic match-by-match crowd flex: marquee rivals & winning runs draw surges toward sellout,
-      // while cold form against lower-table sides leaves realistic empty seats in the bowl
-      const oppPrestigeFactor = (liveFix.opponentOvr - avgPeerOvr) * 0.014;
-      const formFactor = gamesPlayed >= 2 ? ((winRateNum - 50) / 100) * 0.14 : 0;
-      const mdJitter = (seededRand(seed, liveProgress.matchday * 19) - 0.45) * 0.06;
-      const liveFlexMult = Math.max(0.76, Math.min(1.16, 1 + oppPrestigeFactor + formFactor + mdJitter));
-      estAtt = formatOrganicAttendance(
-        Math.min(stadiumCap, Math.max(120, Math.round(estAtt * liveFlexMult))),
-        stadiumCap,
-        selectedYear + liveProgress.matchday
-      );
-    }
+    const baselineAtt =
+      finAtt > 0
+        ? finAtt
+        : getClubStartingAttendance({
+            id: club?.id,
+            name: clubName,
+            tier: effectiveTier,
+            stadium: stadiumCap,
+            baseOvr: ovr,
+            rep: club?.rep,
+            country: club?.country,
+            fanBase: club?.fanBase,
+          });
+
+    const stageA = calculateMatchdayAttendance({
+      tier: effectiveTier,
+      capacity: stadiumCap,
+      fanBase: Math.round(baselineAtt * 1.05),
+      baselineAttendance: baselineAtt,
+      winPct: gamesPlayed > 0 ? winRateNum : 50 + (ovr - avgPeerOvr) * 1.1,
+      rankPos,
+      leagueSize,
+      recentForm: lastFive,
+      opponentOvr: liveFix?.opponentOvr ?? primaryOpp?.opponentOvr ?? avgPeerOvr,
+      avgLeagueOvr: avgPeerOvr,
+      clubTrophies: trophySummary.clubTotal,
+      consecutiveLosingSeasons: consecutiveLosing,
+      isNewlyPromoted,
+      fanStrategy: activeStrat,
+      seed: selectedYear + (liveProgress?.matchday ?? 0) * 17,
+    });
+
+    estAtt = formatOrganicAttendance(
+      Math.min(stadiumCap, Math.max(120, stageA.attendance)),
+      stadiumCap,
+      selectedYear + (liveProgress?.matchday ?? 0)
+    );
   }
   const utilizationPct = Math.min(100, Math.max(0, Math.round((estAtt / Math.max(1, stadiumCap)) * 100)));
   const arenaDesign: ArenaDesignId =
-    (club as any)?.arenaDesign || 'terracotta_courtside';
+    (club as any)?.arenaDesign || resolveDefaultArenaDesign(club);
   const arenaInterior: ArenaInteriorId =
-    (club as any)?.arenaInterior || 'hexenkessel_cauldron';
+    (club as any)?.arenaInterior || resolveDefaultArenaInterior(club);
   const arenaInteriorFeatures: Partial<ArenaInteriorFeatures> | undefined =
-    (club as any)?.arenaInteriorFeatures;
+    resolveDefaultArenaFeatures(club);
+  const arenaCustom: ArenaVenueCustomConfig | undefined =
+    resolveDefaultArenaCustomConfig(club);
 
   const phaseBadge = supercupMatch && isFirstHalf && isCurrentActiveSeason
     ? 'Supercup Final'
@@ -1827,6 +1880,7 @@ export function buildCourtsideAnalytics(
     arenaDesign,
     arenaInterior,
     arenaInteriorFeatures,
+    arenaCustom,
     arenaName: deriveArenaName(clubName, country, club),
     stadiumCapacity: stadiumCap,
     leagueName,
@@ -1858,6 +1912,8 @@ export function buildCourtsideAnalytics(
       opponentColor2: primaryOpp.opponentColor2,
       opponentLogo: primaryOpp.opponentLogo,
       opponentFallbackLogo: primaryOpp.opponentFallbackLogo,
+      opponentStadium: primaryOpp.opponentStadium,
+      isHome: primaryOpp.isHome,
       opponentRecord,
       userScore,
       opponentScore,
@@ -1885,6 +1941,67 @@ export function buildCourtsideAnalytics(
     scoringTrend,
     spotlight,
     clubContext: buildClubContextSummary(state),
-    trophyCollection: buildTrophyCollectionSummary(state),
+    trophyCollection: trophySummary,
   };
 }
+
+export interface MatchdayCtaState {
+  label: string;
+  tone: 'default' | 'supercup' | 'relegation';
+}
+
+/**
+ * Resolves the primary matchday CTA label & visual tone.
+ * During regular 1st Half (MD 1–17) and 2nd Half (MD 18–34) league play, the CTA
+ * always reflects the actual simulation phase ("Simulate 1st Half" / "Simulate 2nd Half")
+ * and NEVER labels regular league play as "Play Relegation".
+ * "Play Relegation" is reserved strictly for an actively queued relegation playoff fixture.
+ */
+export function resolveMatchdayCtaState(params: {
+  hasSupercup: boolean;
+  hasPendingRelegationPlayoff?: boolean;
+  isFirstHalf: boolean;
+  lang?: string;
+}): MatchdayCtaState {
+  const { hasSupercup, hasPendingRelegationPlayoff = false, isFirstHalf, lang = 'en' } = params;
+  if (hasSupercup) {
+    return {
+      label: lang === 'de' ? 'Supercup spielen' : 'Play Supercup',
+      tone: 'supercup',
+    };
+  }
+  if (hasPendingRelegationPlayoff) {
+    return {
+      label: lang === 'de' ? 'Relegation spielen' : 'Play Relegation',
+      tone: 'relegation',
+    };
+  }
+  if (isFirstHalf) {
+    return {
+      label: lang === 'de' ? 'Hinrunde simulieren' : 'Simulate 1st Half',
+      tone: 'default',
+    };
+  }
+  return {
+    label: lang === 'de' ? 'Rückrunde simulieren' : 'Simulate 2nd Half',
+    tone: 'default',
+  };
+}
+
+/**
+ * Evaluates whether a club is genuinely inside the active relegation zone
+ * based on current standings (bottom 3 for >= 18 teams, bottom 2 otherwise)
+ * after at least some league matches have been played.
+ */
+export function isClubInActiveRelegationZone(params: {
+  rankPos: number;
+  leagueSize: number;
+  gamesPlayed: number;
+}): boolean {
+  const { rankPos, leagueSize, gamesPlayed } = params;
+  if (gamesPlayed <= 0 || leagueSize < 4 || rankPos <= 0) return false;
+  const relegationSlots = leagueSize >= 18 ? 3 : 2;
+  const relegationLine = leagueSize - relegationSlots + 1;
+  return rankPos >= relegationLine;
+}
+

@@ -13,6 +13,7 @@ import { generateLeagueTable, getDecisionDayStandingsSlice } from "../utils/leag
 import { getBroadcastingPackage } from "../data/broadcastingPackages";
 import { generateDomesticCupTournament, generateEuroCupTournament } from "../utils/bracketGenerator";
 import { getMaxTier, getCreditLimit, getClubHistoricContext, getClubHomeArena, getFAInfo, getDynamicLeagueAvgOvr } from "../data/gameConstants";
+import { computeLateGameTransferPriceMultiplier } from "../utils/difficultyBalance";
 import { motion, AnimatePresence } from "motion/react";
 import { CourtsideWorkspace, CourtsideNavTab } from "./CourtsideWorkspace";
 import { ClubImpactModal } from "./ClubImpactModal";
@@ -43,6 +44,7 @@ import { LoanModal } from "./LoanModal";
 import { MarketingPRModal } from "./MarketingPRModal";
 import { IPOModal } from "./IPOModal";
 import { SponsorModal } from "./SponsorModal";
+import { KitStudioModal } from "./KitStudioModal";
 import { YouthModal } from "./YouthModal";
 import { YouthChampionshipModal } from "./YouthChampionshipModal";
 import { ActiveEventModal } from "./ActiveEventModal";
@@ -138,6 +140,8 @@ export function Dashboard({
   const [showIPO, setShowIPO] = useState(false);
   const [showSponsors, setShowSponsors] = useState(false);
   const [sponsorInitialDeal, setSponsorInitialDeal] = useState<0 | 1 | 2 | 3>(0);
+  const [showKitStudio, setShowKitStudio] = useState(false);
+  const [kitStudioInitialTab, setKitStudioInitialTab] = useState<'identity' | 'kits' | 'makers'>('kits');
   const [showStadium, setShowStadium] = useState(false);
   const [showArenaOverview, setShowArenaOverview] = useState(false);
   const [arenaOverviewInitialTab, setArenaOverviewInitialTab] = useState<'market' | 'trend' | 'strategy' | 'expansion'>('market');
@@ -380,7 +384,7 @@ export function Dashboard({
   // Preserve scroll position when modals open, interact, and close
   const scrollPositionRef = React.useRef<number>(0);
   const anyModalOpen = Boolean(
-    showYouth || showTransfers || showLoan || showMarketing || showIPO || showSponsors || showTable || showLedger || showPhilosophy ||
+    showYouth || showTransfers || showLoan || showMarketing || showIPO || showSponsors || showKitStudio || showTable || showLedger || showPhilosophy ||
     showSkills || showCustomization || showNewBuild || showProfile || showImpact ||
     showOvrModal || showArenaOverview || showStadium ||
     showAcademy || showMedical || showJobMarket || showTeamBonding ||
@@ -459,6 +463,7 @@ export function Dashboard({
         if (showMarketing) { setShowMarketing(false); return; }
         if (showIPO) { setShowIPO(false); return; }
         if (showSponsors) { setShowSponsors(false); return; }
+        if (showKitStudio) { setShowKitStudio(false); return; }
         if (showAcademy) { setShowAcademy(false); return; }
         if (showMedical) { setShowMedical(false); return; }
         if (showTeamBonding) { setShowTeamBonding(false); return; }
@@ -509,7 +514,7 @@ export function Dashboard({
     queuedEuroMatches, queuedSuperGlobeMatches, pendingSeasonResult, performanceDealResult,
     seasonResultData, statusChange, state?.bankruptcyPending, state?.isSacked, state?.year, lastSeenYear,
     gachaRevealData, activeEvent, arenaInaugurationData,
-    showYouth, showTransfers, showLoan, showMarketing, showIPO, showSponsors, showAcademy, showMedical, showTeamBonding,
+    showYouth, showTransfers, showLoan, showMarketing, showIPO, showSponsors, showKitStudio, showAcademy, showMedical, showTeamBonding,
     showOvrModal, showPhilosophy, showSkills, showRoadmap, showBoardExpectations,
     showCustomization, showClubProfile, showArenaOverview, showStadium,
     showJobMarket, showInboundOffers, showConfirmReset, showConfirmRetire, showImpact, showTable, showLedger, showNewBuild, showProfile,
@@ -1220,6 +1225,13 @@ export function Dashboard({
 
           const chosenOppName = cupTournament.qfOpponent;
           const oppOvr = cupTournament.qfOpponentOvr;
+          const qfOppClub = clubsDb.find((c) => c.name === chosenOppName);
+          // Lower-tier underdogs enjoy traditional domestic cup home advantage; equal tiers draw 50/50
+          const qfIsAway =
+            qfOppClub && typeof qfOppClub.tier === 'number' && qfOppClub.tier !== state.club.tier
+              ? qfOppClub.tier > state.club.tier
+              : Math.random() < 0.5;
+          const qfHostClub = qfIsAway ? qfOppClub || state.club : state.club;
 
           const qfMatch = {
             type: "cup_qf",
@@ -1228,8 +1240,9 @@ export function Dashboard({
             broadcastPackage: bPackage,
             cupName: cupName,
             isAmateurCup: isAmateurpokal,
-            arena: getClubHomeArena(state.club),
-            capacity: state.club.stadium || 4750,
+            isAway: qfIsAway,
+            arena: getClubHomeArena(qfHostClub),
+            capacity: qfHostClub.stadium || 4750,
             opponentName: chosenOppName,
             previousOpponents: [chosenOppName],
             opponentOvr: oppOvr,
@@ -1244,7 +1257,7 @@ export function Dashboard({
               managerSkills: state.managerSkills,
               morale: state.club.morale,
               fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
-              isHome: true,
+              isHome: !qfIsAway,
             }).baseWinProb,
           };
 
@@ -1281,6 +1294,9 @@ export function Dashboard({
 
             const chosenEuroName = euroTournament.qfOpponent;
             const euroOppOvr = euroTournament.qfOpponentOvr;
+            const euroOppClub = clubsDb.find((c) => c.name === chosenEuroName);
+            const euroQfIsAway = Math.random() < 0.5;
+            const euroQfHostClub = euroQfIsAway ? euroOppClub || state.club : state.club;
 
             const euroQfMatch = {
               type: "euro_cup_qf",
@@ -1290,8 +1306,9 @@ export function Dashboard({
               cupName: euroCupName,
               isAmateurCup: false,
               isEuroCup: true,
-              arena: getClubHomeArena(state.club),
-              capacity: state.club.stadium || 4750,
+              isAway: euroQfIsAway,
+              arena: getClubHomeArena(euroQfHostClub),
+              capacity: euroQfHostClub.stadium || 5500,
               opponentName: chosenEuroName,
               previousOpponents: [chosenEuroName],
               opponentOvr: euroOppOvr,
@@ -1306,7 +1323,7 @@ export function Dashboard({
                 managerSkills: state.managerSkills,
                 morale: state.club.morale,
                 fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
-                isHome: true,
+                isHome: !euroQfIsAway,
               }).baseWinProb,
             };
             if (useGameStore.getState().euroQualifiedForSf === null) {
@@ -1604,6 +1621,8 @@ export function Dashboard({
 
              const chosenDeciderClub = clubsDb.find(c => c.name === chosenOpponent);
              const deciderOppOvr = chosenDeciderClub?.baseOvr ?? (preSimOvr + (Math.floor(Math.random() * 5) - 2));
+             const deciderIsAway = Math.random() < 0.5;
+             const deciderHostClub = deciderIsAway ? (chosenDeciderClub || state.club) : state.club;
              const deciderBaseWinProb = calculateKeyMatchWinProb({
                matchType: 'championship_decider',
                playerOvr: preSimOvr,
@@ -1613,7 +1632,7 @@ export function Dashboard({
                managerSkills: state.managerSkills,
                morale: state.club.morale,
                fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
-               isHome: directMatch,
+               isHome: !deciderIsAway,
                isDirect: directMatch,
              }).baseWinProb;
 
@@ -1628,6 +1647,9 @@ export function Dashboard({
                  rivalName: rivalName,
                  matchday: (numTeams - 1) * 2 - 1,
                  isDirect: directMatch,
+                 isAway: deciderIsAway,
+                 arena: getClubHomeArena(deciderHostClub),
+                 capacity: deciderHostClub.stadium || 4750,
                  tier: tier,
                  numTeams: numTeams,
                  opponentOvr: deciderOppOvr,
@@ -1650,6 +1672,9 @@ export function Dashboard({
                : undefined;
              const promoPlayoffOppName = upperPlayoffRow?.name || clubsDb.filter(c => c.tier === Math.max(1, tier - 1) && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name)).sort((a,b) => a.baseOvr - b.baseOvr)[2]?.name || (clubCountry === 'FRA' ? 'Dunkerque HGL' : clubCountry === 'POL' ? 'MMTS Kwidzyn' : clubCountry === 'AUT' ? 'BT Füchse' : clubCountry === 'SUI' ? 'BSV Bern' : 'TVB Stuttgart');
              const promoPlayoffOppOvr = upperPlayoffClub?.baseOvr || (preSimOvr + (Math.floor(Math.random() * 5) - 2) + 4);
+             const promoOppClubObj = upperPlayoffClub || clubsDb.find(c => c.name === promoPlayoffOppName);
+             const promoIsAway = Math.random() < 0.5;
+             const promoHostClub = promoIsAway ? (promoOppClubObj || state.club) : state.club;
 
              cupRunQueue.push({
                  type: "playoff",
@@ -1663,6 +1688,9 @@ export function Dashboard({
                  opponentOvr: promoPlayoffOppOvr,
                  playerOvr: preSimOvr,
                  playerClubName: state.club.name,
+                 isAway: promoIsAway,
+                 arena: getClubHomeArena(promoHostClub),
+                 capacity: promoHostClub.stadium || 4750,
                  baseWinProb: calculateKeyMatchWinProb({
                    matchType: 'playoff',
                    playerOvr: preSimOvr,
@@ -1672,7 +1700,7 @@ export function Dashboard({
                    managerSkills: state.managerSkills,
                    morale: state.club.morale,
                    fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
-                   isHome: true,
+                   isHome: !promoIsAway,
                  }).baseWinProb,
                  standings: getDecisionDayStandingsSlice(
                    generateLeagueTable(
@@ -1799,6 +1827,9 @@ export function Dashboard({
                }
 
                const relegationOppOvr = isCrossTier ? (lowerPlayoffClub?.baseOvr || (preSimOvr - 2)) : (preSimOvr + (Math.floor(Math.random() * 5) - 2) - 4);
+               const relegOppClubObj = (isCrossTier ? lowerPlayoffClub : clubsDb.find(c => c.name === opponentName)) || clubsDb.find(c => c.name === opponentName);
+               const relegIsAway = Math.random() < 0.5;
+               const relegHostClub = relegIsAway ? (relegOppClubObj || state.club) : state.club;
                cupRunQueue.push({
                    type: "relegation_playoff",
                    title: "DECISION DAY!",
@@ -1814,6 +1845,9 @@ export function Dashboard({
                    opponentOvr: relegationOppOvr,
                    playerOvr: preSimOvr,
                    playerClubName: state.club.name,
+                   isAway: relegIsAway,
+                   arena: getClubHomeArena(relegHostClub),
+                   capacity: relegHostClub.stadium || 4750,
                    baseWinProb: calculateKeyMatchWinProb({
                      matchType: 'relegation_playoff',
                      playerOvr: preSimOvr,
@@ -1823,7 +1857,7 @@ export function Dashboard({
                      managerSkills: state.managerSkills,
                      morale: state.club.morale,
                      fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
-                     isHome: true,
+                     isHome: !relegIsAway,
                    }).baseWinProb,
                    standings: getDecisionDayStandingsSlice(
                      relegPreTable,
@@ -4776,20 +4810,20 @@ export function Dashboard({
   );
   const relegationDepth = currentLeagueSize >= 18 ? 3 : 2;
   const relegationLine = currentLeagueSize - relegationDepth + 1;
-  const isProvenTopHalf = Boolean(lastSameClubHist && lastSameClubHist.pos <= Math.ceil(currentLeagueSize * 0.5));
-  const finishedInRelegationDanger = Boolean(
-    lastSameClubHist && !lastSameClubHist.relegated && !lastSameClubHist.promoted && lastSameClubHist.pos >= relegationLine
-  );
-  const isNewlyRelegated = Boolean(lastSameClubHist && lastSameClubHist.relegated);
-
+  const midSeasonUserRow =
+    state.year <= winterBreakSeenYear && Array.isArray(state.midSeasonTable)
+      ? state.midSeasonTable.find(
+          (row: any) =>
+            row?.isUser ||
+            (state.club?.id !== undefined && String(row?.id) === String(state.club.id)) ||
+            (row?.name && state.club?.name && row.name === state.club.name)
+        )
+      : undefined;
+  const midSeasonRankPos = midSeasonUserRow
+    ? (state.midSeasonTable || []).indexOf(midSeasonUserRow) + 1
+    : 0;
   const isRelegationDanger = Boolean(
-    !isNewlyRelegated &&
-      !isProvenTopHalf &&
-      ((state.boardExpectation || '').toLowerCase().includes('relegat') ||
-        (state.boardExpectation || '').toLowerCase().includes('survival') ||
-        (state.boardExpectation || '').toLowerCase().includes('abstieg') ||
-        finishedInRelegationDanger ||
-        (state.club?.baseOvr || 75) <= getDynamicLeagueAvgOvr(state) - 3)
+    midSeasonRankPos > 0 && midSeasonRankPos >= relegationLine
   );
 
   return (
@@ -4870,6 +4904,10 @@ export function Dashboard({
         onShowSponsors={(dealIndex = 0) => {
           setSponsorInitialDeal(dealIndex);
           setShowSponsors(true);
+        }}
+        onOpenKitStudio={(tab = 'kits') => {
+          setKitStudioInitialTab(tab);
+          setShowKitStudio(true);
         }}
         onShowIPO={() => setShowIPO(true)}
         onShowMarketing={() => setShowMarketing(true)}
@@ -5368,7 +5406,7 @@ export function Dashboard({
            euroQualifiedForSf={euroQualifiedForSf}
            isSubModalOpen={Boolean(
              showTransfers || showTeamBonding || showPhilosophy || gachaRevealData || showYouth ||
-             showTable || showLoan || showMarketing || showIPO || showSponsors || showAcademy || showMedical ||
+             showTable || showLoan || showMarketing || showIPO || showSponsors || showKitStudio || showAcademy || showMedical ||
              showStadium || showArenaOverview || showNewBuild || showLedger || showSkills ||
              showProfile || showImpact || showOvrModal ||
              showClubProfile || showCustomization || showRoadmap || activePressureMoment
@@ -5422,12 +5460,24 @@ export function Dashboard({
           lang={lang}
           financials={calculateClubFinancials(state)}
           creditLimit={creditLimit}
-          actionCosts={{
-            bidReg: Math.round(getLeagueScaledVal(state.club.tier, 500000, state.club.country) * Math.max(0.5, (state.club.baseOvr || 60) / 75) * ((state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (state.tactic === '7v6 Empty Net' && (state.club.tier || 1) > 1 ? 0.9 : 1)),
-            bidKey: Math.round(getLeagueScaledVal(state.club.tier, 1500000, state.club.country) * Math.max(0.5, (state.club.baseOvr || 60) / 75) * ((state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (state.tactic === '7v6 Empty Net' && (state.club.tier || 1) > 1 ? 0.9 : 1)),
-            bidSuperstar: Math.round(getLeagueScaledVal(state.club.tier, 3000000, state.club.country) * Math.max(0.5, (state.club.baseOvr || 60) / 75) * ((state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1)),
-            bidVeteranRinger: Math.round(getLeagueScaledVal(state.club.tier, 50000, state.club.country) * ((state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1))
-          }}
+          actionCosts={(() => {
+            const clubHist = (state.history || []).filter((h: any) => !h.clubName || h.clubName === state.club.name);
+            let streak = 0;
+            for (let idx = clubHist.length - 1; idx >= 0; idx--) {
+              if (clubHist[idx].pos === 1 && (clubHist[idx].tier === 1 || (clubHist[idx] as any).playedTier === 1)) streak++;
+              else break;
+            }
+            const superclubMult = computeLateGameTransferPriceMultiplier(state.club.baseOvr || 60, streak, state.club.tier || 1);
+            const ovrScale = Math.max(0.5, (state.club.baseOvr || 60) / 75);
+            const rosinMult = (state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1;
+            const sevenV6Mult = state.tactic === '7v6 Empty Net' && (state.club.tier || 1) > 1 ? 0.9 : 1;
+            return {
+              bidReg: Math.round(getLeagueScaledVal(state.club.tier, 500000, state.club.country) * ovrScale * superclubMult * rosinMult * sevenV6Mult),
+              bidKey: Math.round(getLeagueScaledVal(state.club.tier, 1500000, state.club.country) * ovrScale * superclubMult * rosinMult * sevenV6Mult),
+              bidSuperstar: Math.round(getLeagueScaledVal(state.club.tier, 3000000, state.club.country) * ovrScale * superclubMult * rosinMult),
+              bidVeteranRinger: Math.round(getLeagueScaledVal(state.club.tier, 50000, state.club.country) * rosinMult)
+            };
+          })()}
           onSignVeteranRinger={() => {
              const ringerFee = Math.round(getLeagueScaledVal(state.club.tier, 50000, state.club.country) * ((state.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1));
              const res = useGameStore.getState().signVeteranRinger(ringerFee);
@@ -5457,13 +5507,20 @@ export function Dashboard({
             }
             let gain = Math.random() < 0.2 ? -1 : Math.random() < 0.7 ? 1 : 2;
             if ((liveState.managerSkills || []).includes('rosinenpicker')) gain += 1;
-            const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 500000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (liveState.tactic === '7v6 Empty Net' && (liveState.club.tier || 1) > 1 ? 0.9 : 1));
+            const clubHist = (liveState.history || []).filter((h: any) => !h.clubName || h.clubName === liveState.club.name);
+            let streak = 0;
+            for (let idx = clubHist.length - 1; idx >= 0; idx--) {
+              if (clubHist[idx].pos === 1 && (clubHist[idx].tier === 1 || (clubHist[idx] as any).playedTier === 1)) streak++;
+              else break;
+            }
+            const superclubMult = computeLateGameTransferPriceMultiplier(liveState.club.baseOvr || 60, streak, liveState.club.tier || 1);
+            const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 500000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * superclubMult * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (liveState.tactic === '7v6 Empty Net' && (liveState.club.tier || 1) > 1 ? 0.9 : 1));
             const beforeOvr = liveState.club.baseOvr || 60;
             useGameStore.getState().buyPlayer(cost, gain, 1, 'reg');
             const afterOvr = useGameStore.getState().club.baseOvr || beforeOvr;
             const actualGain = afterOvr - beforeOvr;
             const impact = actualGain > 0 ? '+' + actualGain : actualGain;
-            useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain > 0 ? 'success' : 'error', message: `New Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
+            useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `New Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
           }}
           onBidKey={() => {
              const liveState = useGameStore.getState();
@@ -5480,7 +5537,14 @@ export function Dashboard({
              }
              let gain = Math.random() < 0.2 ? -1 : Math.random() < 0.7 ? 2 : Math.random() < 0.9 ? 3 : 4;
              if ((liveState.managerSkills || []).includes('rosinenpicker')) gain += 1;
-             const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 1500000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (liveState.tactic === '7v6 Empty Net' && (liveState.club.tier || 1) > 1 ? 0.9 : 1));
+             const clubHist = (liveState.history || []).filter((h: any) => !h.clubName || h.clubName === liveState.club.name);
+             let streak = 0;
+             for (let idx = clubHist.length - 1; idx >= 0; idx--) {
+               if (clubHist[idx].pos === 1 && (clubHist[idx].tier === 1 || (clubHist[idx] as any).playedTier === 1)) streak++;
+               else break;
+             }
+             const superclubMult = computeLateGameTransferPriceMultiplier(liveState.club.baseOvr || 60, streak, liveState.club.tier || 1);
+             const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 1500000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * superclubMult * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1) * (liveState.tactic === '7v6 Empty Net' && (liveState.club.tier || 1) > 1 ? 0.9 : 1));
              const beforeOvr = liveState.club.baseOvr || 60;
              useGameStore.getState().buyPlayer(cost, gain, 1, 'key');
              const afterOvr = useGameStore.getState().club.baseOvr || beforeOvr;
@@ -5489,13 +5553,20 @@ export function Dashboard({
                  setGachaRevealData({ type: 'key', cost, gain: actualGain, ovr: afterOvr, name: 'KEY SIGNING' });
              } else {
                  const impact = actualGain > 0 ? '+' + actualGain : actualGain;
-                 useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain > 0 ? 'success' : 'error', message: `Key Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
+                 useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `Key Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
              }
           }}
           onSuperstarTransfer={() => {
              const liveState = useGameStore.getState();
              if ((liveState.galacticosThisSeason || 0) >= 1 || (liveState.club.squadSize || 18) >= 22) return;
-             const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 3000000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1));
+             const clubHist = (liveState.history || []).filter((h: any) => !h.clubName || h.clubName === liveState.club.name);
+             let streak = 0;
+             for (let idx = clubHist.length - 1; idx >= 0; idx--) {
+               if (clubHist[idx].pos === 1 && (clubHist[idx].tier === 1 || (clubHist[idx] as any).playedTier === 1)) streak++;
+               else break;
+             }
+             const superclubMult = computeLateGameTransferPriceMultiplier(liveState.club.baseOvr || 60, streak, liveState.club.tier || 1);
+             const cost = Math.round(getLeagueScaledVal(liveState.club.tier, 3000000, liveState.club.country) * Math.max(0.5, (liveState.club.baseOvr || 60) / 75) * superclubMult * ((liveState.managerSkills || []).includes('rosinenpicker') ? 0.8 : 1));
              if (liveState.budget + creditLimit < cost) return;
              const gain = 3;
              const beforeOvr = liveState.club.baseOvr || 60;
@@ -5609,6 +5680,19 @@ export function Dashboard({
           onClose={() => {
             setShowSponsors(false);
             setSponsorInitialDeal(0);
+          }}
+        />
+      )}
+      {showKitStudio && (
+        <KitStudioModal
+          key="modal-kit-studio"
+          isOpen={showKitStudio}
+          initialTab={kitStudioInitialTab}
+          state={state}
+          onClose={() => setShowKitStudio(false)}
+          onOpenSponsors={() => {
+            setSponsorInitialDeal(0);
+            setShowSponsors(true);
           }}
         />
       )}

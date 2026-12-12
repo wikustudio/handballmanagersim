@@ -435,3 +435,34 @@ test('competitionLogos serves official EHF, IHF, HBL, DHB-Pokal & Tier 1 league 
   assert.ok(getLeagueLogoDataUri('GER', 1, false).startsWith('data:image/svg+xml;utf8,'));
 });
 
+test('resolveMatchdayCtaState never labels regular 1st or 2nd half league play as Play Relegation', async () => {
+  const { resolveMatchdayCtaState, isClubInActiveRelegationZone } = await import('./courtsideStats');
+
+  // 14th place out of 18 at start of 2nd half (MD 18) is NOT in relegation zone (16th-18th)
+  assert.equal(isClubInActiveRelegationZone({ rankPos: 14, leagueSize: 18, gamesPlayed: 17 }), false);
+  assert.equal(isClubInActiveRelegationZone({ rankPos: 15, leagueSize: 18, gamesPlayed: 17 }), false);
+  assert.equal(isClubInActiveRelegationZone({ rankPos: 16, leagueSize: 18, gamesPlayed: 17 }), true);
+  assert.equal(isClubInActiveRelegationZone({ rankPos: 18, leagueSize: 18, gamesPlayed: 0 }), false);
+
+  // Regular 1st Half & 2nd Half always show Simulate 1st/2nd Half in default black tone
+  assert.deepEqual(
+    resolveMatchdayCtaState({ hasSupercup: false, isFirstHalf: true }),
+    { label: 'Simulate 1st Half', tone: 'default' }
+  );
+  assert.deepEqual(
+    resolveMatchdayCtaState({ hasSupercup: false, isFirstHalf: false }),
+    { label: 'Simulate 2nd Half', tone: 'default' }
+  );
+  // Supercup takes precedence when pending
+  assert.deepEqual(
+    resolveMatchdayCtaState({ hasSupercup: true, isFirstHalf: true }),
+    { label: 'Play Supercup', tone: 'supercup' }
+  );
+  // Only an actively pending relegation playoff triggers Play Relegation
+  assert.deepEqual(
+    resolveMatchdayCtaState({ hasSupercup: false, hasPendingRelegationPlayoff: true, isFirstHalf: false }),
+    { label: 'Play Relegation', tone: 'relegation' }
+  );
+});
+
+
