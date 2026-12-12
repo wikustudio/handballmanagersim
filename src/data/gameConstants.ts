@@ -3225,7 +3225,7 @@ export const calculateClubFinancials = (state: {
   const sCount = state.year || 2024;
   // Seed seasonal variance strictly by season year and club identity (never baseOvr) so mid-season OVR changes never cause random attendance swings
   const pseudoRandom = Math.abs(Math.sin(sCount * 12.9898 + clubNameSeed * 0.137)) % 1;
-  const seasonalVariance = 0.94 + (pseudoRandom * 0.12);
+  const seasonalVariance = 0.91 + (pseudoRandom * 0.18);
   const nonRoundOffset = (Math.floor(pseudoRandom * 47) - 23);
   
   const profile = getCountryEconomicProfile(country);
@@ -3299,6 +3299,12 @@ export const calculateClubFinancials = (state: {
         crowd = Math.round(crowd * 1.15);
       }
       if (!isBaselineSeason) {
+        const rawMorale = (state as any).morale ?? (state.club as any)?.morale;
+        const clubMorale = typeof rawMorale === 'number' ? rawMorale : 75;
+        if (crowd < currStad * 0.99) {
+          const moraleFactor = 1 + Math.max(-0.035, Math.min(0.035, ((clubMorale - 72) / 28) * 0.035));
+          crowd = Math.round(crowd * moraleFactor);
+        }
         crowd += nonRoundOffset;
       }
       if (isBaselineSeason && startAtt >= currStad * 0.99) {

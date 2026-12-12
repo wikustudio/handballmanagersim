@@ -868,18 +868,19 @@ export function resolveArenaScaleTier(
 
   if (cap < 3000) {
     const t = (cap - 500) / 2500; // 0..1 across 500..3000
-    const lowerRows = 3 + Math.floor(t * 2.2); // 3 -> 5
-    const endzoneRows = 2 + Math.floor(t * 2.2); // 2 -> 4
-    const sidelineCols = 24 + Math.round(t * 7); // 24 -> 31 (denser crowd!)
+    // Intimate single-tier local Sportshalle: 2 rows under 1,400 seats, 3 compact rows up to 2,999 seats
+    const lowerRows = cap < 1400 ? 2 : 3;
+    const endzoneRows = cap < 1400 ? 2 : 3;
+    const sidelineCols = 24 + Math.round(t * 7); // 24 -> 31
     const endzoneCols = 12 + Math.round(t * 4); // 12 -> 16
     return {
       id: 'sportshalle',
       label: vipActive ? 'VIP Club Sportshalle' : 'Regional Sportshalle',
       minCapacity: 500,
       lowerRows,
-      upperRows: vipActive && cap >= 2000 ? 1 : 0,
+      upperRows: 0,
       endzoneRows,
-      nearCutawayRows: cap >= 1800 ? 2 : 1,
+      nearCutawayRows: 1,
       sidelineCols,
       endzoneCols,
       aisleCount: 2,
@@ -887,17 +888,19 @@ export function resolveArenaScaleTier(
       vipSuiteCount: vipActive ? Math.max(3, 3 + Math.floor(t * 2)) : 0,
       isVipStrategyActive: vipActive,
       hasLuxuryFinish,
-      hasRoofRig: cap >= 2400,
-      hasCornerTowers: cap >= 2000 || vipActive,
-      standElevationScale: Number((0.76 + t * 0.14 + (vipActive ? 0.06 : 0)).toFixed(3)),
+      hasRoofRig: cap >= 2800,
+      hasCornerTowers: cap >= 2600 || vipActive,
+      standElevationScale: Number((0.62 + t * 0.14 + (vipActive ? 0.04 : 0)).toFixed(3)),
     };
   }
 
   if (cap < 6500) {
     const t = (cap - 3000) / 3500; // 0..1 across 3000..6500
-    const lowerRows = 5 + Math.floor(t * 1.8); // 5 -> 6
-    const upperRows = cap >= 4800 ? 1 + Math.floor(((cap - 4800) / 1700) * 1.2) : (vipActive ? 1 : 0);
-    const endzoneRows = 4 + Math.floor(t * 2.4); // 4 -> 6
+    const lowerRows = 4 + Math.floor(t * 2.1); // 4 -> 6
+    // Single deeper bowl under 5,200 seats; modest 1-2 row upper balcony from 5,200..6,499
+    const upperRows =
+      cap >= 5200 ? 1 + Math.floor(((cap - 5200) / 1300) * 1.1) : 0;
+    const endzoneRows = 4 + Math.floor(t * 2.2); // 4 -> 6
     const sidelineCols = 33 + Math.round(t * 8); // 33 -> 41
     const endzoneCols = 17 + Math.round(t * 4); // 17 -> 21
     return {
@@ -911,21 +914,21 @@ export function resolveArenaScaleTier(
       sidelineCols,
       endzoneCols,
       aisleCount: 3,
-      hasVipBoxes: vipActive || cap >= 5500,
-      vipSuiteCount: vipActive ? 5 + Math.floor(t * 3) : cap >= 5500 ? 4 : 0,
+      hasVipBoxes: vipActive || cap >= 5800,
+      vipSuiteCount: vipActive ? 5 + Math.floor(t * 3) : cap >= 5800 ? 4 : 0,
       isVipStrategyActive: vipActive,
       hasLuxuryFinish,
       hasRoofRig: cap >= 4500 || vipActive,
       hasCornerTowers: true,
-      standElevationScale: Number((0.91 + t * 0.11 + (vipActive ? 0.06 : 0)).toFixed(3)),
+      standElevationScale: Number((0.78 + t * 0.16 + (vipActive ? 0.04 : 0)).toFixed(3)),
     };
   }
 
   if (cap < 11500) {
     const t = (cap - 6500) / 5000; // 0..1 across 6500..11500
-    const lowerRows = 6 + Math.floor(t * 1.4); // 6 -> 7
-    const upperRows = 3 + Math.floor(t * 2.2); // 3 -> 5
-    const endzoneRows = 6 + Math.floor(t * 2.5); // 6 -> 8
+    const lowerRows = 6 + Math.floor(t * 2.1); // 6 -> 8
+    const upperRows = 3 + Math.floor(t * 2.6); // 3 -> 5
+    const endzoneRows = 6 + Math.floor(t * 2.8); // 6 -> 8
     const sidelineCols = 43 + Math.round(t * 8); // 43 -> 51
     const endzoneCols = 22 + Math.round(t * 4); // 22 -> 26
     return {
@@ -939,21 +942,21 @@ export function resolveArenaScaleTier(
       sidelineCols,
       endzoneCols,
       aisleCount: 4,
-      hasVipBoxes: vipActive || cap >= 8500,
-      vipSuiteCount: vipActive ? 7 + Math.floor(t * 3) : cap >= 8500 ? 5 : 0,
+      hasVipBoxes: vipActive || cap >= 8000,
+      vipSuiteCount: vipActive ? 7 + Math.floor(t * 3) : cap >= 8000 ? 5 : 0,
       isVipStrategyActive: vipActive,
       hasLuxuryFinish,
       hasRoofRig: true,
       hasCornerTowers: true,
-      standElevationScale: Number((1.03 + t * 0.11 + (vipActive ? 0.06 : 0)).toFixed(3)),
+      standElevationScale: Number((0.96 + t * 0.18 + (vipActive ? 0.04 : 0)).toFixed(3)),
     };
   }
 
   if (cap < 16000) {
     const t = (cap - 11500) / 4500; // 0..1 across 11500..16000
-    const lowerRows = 7 + Math.floor(t * 1.4); // 7 -> 8
-    const upperRows = 5 + Math.floor(t * 1.6); // 5 -> 6
-    const endzoneRows = 9 + Math.floor(t * 2.0); // 9 -> 10
+    const lowerRows = 8 + Math.floor(t * 1.8); // 8 -> 9
+    const upperRows = 6 + Math.floor(t * 2.0); // 6 -> 7
+    const endzoneRows = 9 + Math.floor(t * 2.5); // 9 -> 11
     const sidelineCols = 53 + Math.round(t * 6); // 53 -> 59
     const endzoneCols = 27 + Math.round(t * 3); // 27 -> 30
     return {
@@ -973,15 +976,15 @@ export function resolveArenaScaleTier(
       hasLuxuryFinish,
       hasRoofRig: true,
       hasCornerTowers: true,
-      standElevationScale: Number((1.15 + t * 0.10 + (vipActive ? 0.05 : 0)).toFixed(3)),
+      standElevationScale: Number((1.15 + t * 0.15 + (vipActive ? 0.04 : 0)).toFixed(3)),
     };
   }
 
   if (cap < 23500) {
     const t = (cap - 16000) / 7500; // 0..1 across 16000..23500
-    const lowerRows = 8 + Math.floor(t * 1.4); // 8 -> 9
-    const upperRows = 6 + Math.floor(t * 1.6); // 6 -> 7
-    const endzoneRows = 11 + Math.floor(t * 2.0); // 11 -> 12
+    const lowerRows = 10 + Math.floor(t * 2.1); // 10 -> 12 (11 at 20,000)
+    const upperRows = 8 + Math.floor(t * 2.4); // 8 -> 10 (9 at 20,000)
+    const endzoneRows = 12 + Math.floor(t * 2.6); // 12 -> 14
     const sidelineCols = 60 + Math.round(t * 6); // 60 -> 66
     const endzoneCols = 31 + Math.round(t * 3); // 31 -> 34
     return {
@@ -1001,7 +1004,7 @@ export function resolveArenaScaleTier(
       hasLuxuryFinish: true,
       hasRoofRig: true,
       hasCornerTowers: true,
-      standElevationScale: Number((1.26 + t * 0.09 + (vipActive ? 0.05 : 0)).toFixed(3)),
+      standElevationScale: Number((1.31 + t * 0.17 + (vipActive ? 0.04 : 0)).toFixed(3)),
     };
   }
 
@@ -1010,9 +1013,9 @@ export function resolveArenaScaleTier(
     id: 'pinnacle_dome',
     label: vipActive ? '30K Royal Hospitality Cathedral' : '30K World Cathedral',
     minCapacity: 23500,
-    lowerRows: 9 + Math.round(tTop),
-    upperRows: 8 + Math.round(tTop),
-    endzoneRows: 13 + Math.round(tTop * 2),
+    lowerRows: 12 + Math.round(tTop), // 12 -> 13
+    upperRows: 10 + Math.round(tTop * 2), // 10 -> 12
+    endzoneRows: 15 + Math.round(tTop * 2),
     nearCutawayRows: 4,
     sidelineCols: 68 + Math.round(tTop * 6),
     endzoneCols: 35 + Math.round(tTop * 3),
@@ -1023,7 +1026,7 @@ export function resolveArenaScaleTier(
     hasLuxuryFinish: true,
     hasRoofRig: true,
     hasCornerTowers: true,
-    standElevationScale: Number((1.36 + tTop * 0.08 + (vipActive ? 0.05 : 0)).toFixed(3)),
+    standElevationScale: Number((1.49 + tTop * 0.14 + (vipActive ? 0.04 : 0)).toFixed(3)),
   };
 }
 
@@ -1053,7 +1056,8 @@ export interface SymmetricalArenaDimensions {
 
 /**
  * Computes equal, symmetrical 3D bowl stand dimensions for all 4 sides (North, South, East, West)
- * and all 4 corners so capacity growth scales identically in every direction when orbiting 360°.
+ * and all 4 corners so capacity growth scales identically in every direction when orbiting 360°,
+ * and genuinely delivers a ~10x visual jump from intimate 2,000-seat halls to 20,000-seat super-domes.
  */
 export function resolveSymmetricalArenaDimensions(params: {
   tier: Pick<ArenaTierSpec, 'lowerRows' | 'upperRows'>;
@@ -1062,19 +1066,42 @@ export function resolveSymmetricalArenaDimensions(params: {
   isFieldhouse?: boolean;
   rowStepD?: number;
 }): SymmetricalArenaDimensions {
-  const lowerRows = Math.min(8, Math.max(4, params.tier.lowerRows));
-  const upperRows = Math.min(6, Math.max(2, params.tier.upperRows));
-  const rowStepD = params.rowStepD ?? 1.05;
-  const rowStepH = 0.64 * params.rakeMultiplier;
-  const concourseDepth = params.hasVipBand ? 2.65 : 0.9;
-  const concourseRise = params.hasVipBand ? 2.45 : 0.95;
+  const lowerRows = Math.min(13, Math.max(2, params.tier.lowerRows));
+  const upperRows = Math.min(12, Math.max(0, params.tier.upperRows));
+  const totalRows = lowerRows + upperRows;
+  const scaleFactor = Math.max(0, Math.min(1, (totalRows - 3) / 17)); // 0 at 2k (3 rows) -> 1 at 20k (20 rows)
+  const hasUpperDeck = upperRows > 0;
+
+  const rowStepD = params.rowStepD ?? Number((0.86 + scaleFactor * 0.24).toFixed(3));
+  const rowStepH = Number(((0.50 + scaleFactor * 0.22) * params.rakeMultiplier).toFixed(3));
+  const concourseDepth = hasUpperDeck
+    ? params.hasVipBand
+      ? 2.85
+      : 1.05
+    : params.hasVipBand
+    ? 1.65
+    : 0;
+  const concourseRise = hasUpperDeck
+    ? params.hasVipBand
+      ? 2.65
+      : 1.05
+    : params.hasVipBand
+    ? 1.45
+    : 0;
+  const rearWallOffset = hasUpperDeck ? 0.85 : 0.45;
   const radialStandDepth = Number(
-    (lowerRows * rowStepD + concourseDepth + upperRows * rowStepD + 0.8).toFixed(3)
+    (lowerRows * rowStepD + concourseDepth + upperRows * rowStepD + rearWallOffset).toFixed(3)
   );
   const crownHeight = Number(
-    (lowerRows * rowStepH + concourseRise + upperRows * (rowStepH * 1.15)).toFixed(3)
+    (lowerRows * rowStepH + concourseRise + upperRows * (rowStepH * 1.18)).toFixed(3)
   );
-  const perimeterWallHeight = params.isFieldhouse ? 3.1 : 2.35;
+  const perimeterWallHeight = Number(
+    (
+      (params.isFieldhouse ? 1.85 : 1.25) +
+      scaleFactor * (params.isFieldhouse ? 2.15 : 1.95)
+    ).toFixed(3)
+  );
+  const octClearance = Number((1.65 + scaleFactor * 1.15).toFixed(3));
 
   return {
     lowerRows,
@@ -1096,8 +1123,8 @@ export function resolveSymmetricalArenaDimensions(params: {
     radialStandDepth,
     crownHeight,
     perimeterWallHeight,
-    octApronClearanceX: 2.5,
-    octApronClearanceZ: 2.5,
+    octApronClearanceX: octClearance,
+    octApronClearanceZ: octClearance,
   };
 }
 
@@ -1250,7 +1277,7 @@ export function buildArenaArchitectureModel(params: {
       params.interiorFeatures?.vipSuites !== undefined
         ? Boolean(params.interiorFeatures.vipSuites)
         : Boolean(
-            interior.defaultFeatures.vipSuites ||
+            (interior.defaultFeatures.vipSuites && safeCap >= 5000) ||
               tier.hasVipBoxes ||
               params.vipEnabled ||
               fanStrategy === 'corporate'
@@ -1262,7 +1289,7 @@ export function buildArenaArchitectureModel(params: {
     centerJumbotron:
       params.interiorFeatures?.centerJumbotron !== undefined
         ? Boolean(params.interiorFeatures.centerJumbotron)
-        : interior.defaultFeatures.centerJumbotron,
+        : Boolean(interior.defaultFeatures.centerJumbotron && safeCap >= 4500),
     standingTerrace:
       params.interiorFeatures?.standingTerrace !== undefined
         ? Boolean(params.interiorFeatures.standingTerrace)
@@ -1455,7 +1482,7 @@ export function deriveOpponentArenaProfile(opponent: {
     vipSuites:
       opponent.arenaInteriorFeatures?.vipSuites ??
       original?.features?.vipSuites ??
-      (preset.defaultFeatures.vipSuites || capacity >= 8000),
+      ((preset.defaultFeatures.vipSuites && capacity >= 5000) || capacity >= 8000),
     pressSeats:
       opponent.arenaInteriorFeatures?.pressSeats ??
       original?.features?.pressSeats ??
@@ -1463,7 +1490,7 @@ export function deriveOpponentArenaProfile(opponent: {
     centerJumbotron:
       opponent.arenaInteriorFeatures?.centerJumbotron ??
       original?.features?.centerJumbotron ??
-      (preset.defaultFeatures.centerJumbotron || capacity >= 7500),
+      ((preset.defaultFeatures.centerJumbotron && capacity >= 4500) || capacity >= 7500),
     standingTerrace:
       opponent.arenaInteriorFeatures?.standingTerrace ??
       original?.features?.standingTerrace ??

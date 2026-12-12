@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateMatchdayAttendance,
+  computeSeasonArchiveAttendance,
   populateArenaSeatsRanked,
   RankableArenaSeat,
 } from './attendanceEngine';
@@ -425,4 +426,136 @@ test('Stage B lower corners smoothly fill alongside adjacent wings at 68% attend
     `Lower corners should smoothly spill over with >=40% occupancy at 68% attendance (got ${(cornerFillRate * 100).toFixed(0)}%)`
   );
 });
+
+test('Non-capped attendance fluctuates across matchdays, opponents, derbies & seasons while capped-out arenas stay at capacity', () => {
+  // 1. Non-capped arena (6,200 baseline in 12,250 arena) fluctuates meaningfully across matchdays & opponents
+  const matchdayTurnouts: number[] = [];
+  for (let md = 1; md <= 10; md++) {
+    const res = calculateMatchdayAttendance({
+      tier: 1,
+      capacity: 12250,
+      fanBase: 6500,
+      baselineAttendance: 6200,
+      winPct: 50,
+      rankPos: 9,
+      leagueSize: 18,
+      opponentOvr: md % 3 === 0 ? 89 : md % 2 === 0 ? 76 : 82,
+      avgLeagueOvr: 82,
+      morale: 75,
+      matchday: md,
+      opponentSeed: md * 53,
+      seed: 2026 * 37 + md * 17,
+    });
+    matchdayTurnouts.push(res.attendance);
+  }
+  const minTurnout = Math.min(...matchdayTurnouts);
+  const maxTurnout = Math.max(...matchdayTurnouts);
+  const uniqueTurnouts = new Set(matchdayTurnouts).size;
+  assert.ok(
+    uniqueTurnouts >= 6,
+    `Expected diverse matchday attendance values when not capped out (got ${uniqueTurnouts} unique values)`
+  );
+  assert.ok(
+    maxTurnout - minTurnout >= 700,
+    `Expected noticeable match-to-match fluctuation >= 700 seats in 12,250 arena (spread was ${maxTurnout - minTurnout})`
+  );
+
+  // 2. Derby & high-stakes fixtures draw visibly more fans than routine mid-table matchups
+  const routine = calculateMatchdayAttendance({
+    tier: 1,
+    capacity: 12250,
+    fanBase: 6500,
+    baselineAttendance: 6200,
+    winPct: 52,
+    rankPos: 9,
+    leagueSize: 18,
+    opponentOvr: 80,
+    avgLeagueOvr: 82,
+    isDerby: false,
+    isHighStakes: false,
+    matchday: 12,
+    opponentSeed: 400,
+    seed: 901,
+  });
+  const derby = calculateMatchdayAttendance({
+    tier: 1,
+    capacity: 12250,
+    fanBase: 6500,
+    baselineAttendance: 6200,
+    winPct: 52,
+    rankPos: 9,
+    leagueSize: 18,
+    opponentOvr: 80,
+    avgLeagueOvr: 82,
+    isDerby: true,
+    isHighStakes: true,
+    matchday: 12,
+    opponentSeed: 400,
+    seed: 901,
+  });
+  assert.ok(
+    derby.attendance > routine.attendance + 800,
+    `Derby + high-stakes (${derby.attendance}) should noticeably outdraw routine match (${routine.attendance})`
+  );
+
+  // 3. Capped-out sellout arena remains capped at 100% capacity
+  const capped = calculateMatchdayAttendance({
+    tier: 1,
+    capacity: 10285,
+    fanBase: 14000,
+    baselineAttendance: 10285,
+    winPct: 68,
+    rankPos: 2,
+    leagueSize: 18,
+    opponentOvr: 78,
+    avgLeagueOvr: 82,
+    matchday: 7,
+    opponentSeed: 199,
+    seed: 3333,
+  });
+  assert.equal(capped.attendance, 10285);
+  assert.equal(capped.utilizationPct, 100);
+
+  // 4. Season archive attendance fluctuates for non-capped clubs across seasons & finishes, while capped stays capped
+  const strongSeason = computeSeasonArchiveAttendance({
+    expectedAtt: 6400,
+    capacity: 12250,
+    pos: 2,
+    leagueSize: 18,
+    winPct: 76,
+    trophiesWon: 1,
+    year: 2027,
+    clubSeed: 412,
+    morale: 88,
+  });
+  const toughSeason = computeSeasonArchiveAttendance({
+    expectedAtt: 6400,
+    capacity: 12250,
+    pos: 15,
+    leagueSize: 18,
+    winPct: 29,
+    trophiesWon: 0,
+    year: 2028,
+    clubSeed: 412,
+    morale: 48,
+  });
+  assert.ok(
+    strongSeason > toughSeason + 600,
+    `Strong season archive attendance (${strongSeason}) should clearly exceed tough season (${toughSeason})`
+  );
+
+  const soldOutArchive = computeSeasonArchiveAttendance({
+    expectedAtt: 10285,
+    capacity: 10285,
+    pos: 4,
+    leagueSize: 18,
+    winPct: 62,
+    trophiesWon: 0,
+    year: 2027,
+    clubSeed: 104,
+    morale: 75,
+  });
+  assert.equal(soldOutArchive, 10285);
+});
+
 

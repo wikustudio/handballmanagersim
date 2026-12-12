@@ -19,6 +19,7 @@ import { evaluateIPOEligibility } from '../utils/ipoEligibility';
 import { calculateKitMakerContractAnnualPayout, getKitMakerById } from '../utils/kitSystem';
 import { computeYouthPromotionOvrGain, computeEliteDynastyDecay, getTotalYouthPromotionsLimit, computeTransferOvrGain } from '../utils/difficultyBalance';
 import { applyMatchdayCallModifiers, MatchdayCallId } from '../utils/matchdayEngagement';
+import { computeSeasonArchiveAttendance } from '../utils/attendanceEngine';
 
 export const getInitialBoardExpectations = (club?: Club, worldClubsArg: Record<string, Club> = {}) => {
     const cClub = club || defaultFallbackClub;
@@ -3857,6 +3858,25 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (trophiesThisYear.reg) earnedTrophyStrings.push('Regional Cup');
 
         const numericClubId = typeof club.id === 'number' ? club.id : Number(club.id);
+        const archiveGamesPlayed = Math.max(1, (seasonStats.wins || 0) + (seasonStats.draws || 0) + (seasonStats.losses || 0));
+        const archiveWinPct = ((seasonStats.wins || 0) / archiveGamesPlayed) * 100;
+        const archiveTrophiesWon = Object.values(trophiesThisYear || {}).filter(Boolean).length;
+        const archiveClubSeed = String(club.name || 'Club')
+            .split('')
+            .reduce((acc, ch, idx) => acc + ch.charCodeAt(0) * (idx + 1), 0);
+        const rawArchiveAtt = computeSeasonArchiveAttendance({
+            expectedAtt: financials.expectedAtt || 500,
+            capacity: club.stadium || 2000,
+            pos: seasonStats.pos || 1,
+            leagueSize: Math.max(8, userFinalTable?.length || 18),
+            winPct: archiveWinPct,
+            trophiesWon: archiveTrophiesWon,
+            year: state.year,
+            clubSeed: archiveClubSeed,
+            morale: typeof (state as any).morale === 'number' ? (state as any).morale : (club as any)?.morale,
+        });
+        const formattedArchiveAtt = formatOrganicAttendance(rawArchiveAtt, club.stadium || 2000, state.year + (archiveClubSeed % 41));
+
         const histItem: SeasonHistory = {
             year: state.year,
             clubName: club.name,
@@ -3877,12 +3897,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             pos: seasonStats.pos,
             gf: seasonStats.gf,
             ga: seasonStats.ga,
-            att: formatOrganicAttendance(financials.expectedAtt || 500, club.stadium || 2000, state.year),
+            att: formattedArchiveAtt,
             stadium: club.stadium,
             academyLevel: club.academyLevel || 1,
             medicalLevel: club.medicalLevel || 1,
             pointsDeducted: pointsDeducted > 0 ? pointsDeducted : undefined,
-            util: club.stadium ? Math.min(100, Math.round(((financials.expectedAtt||0) / club.stadium) * 100)) : 80,
+            util: club.stadium ? Math.min(100, Math.round((formattedArchiveAtt / club.stadium) * 100)) : 80,
             trophiesThisYear,
             finalTable: userFinalTable,
             divisionTables,

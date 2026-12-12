@@ -7,7 +7,13 @@ import { getBroadcastingPackage, BroadcastingPackage, cleanBroadcastBadge } from
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../utils/modManager';
 import { getOvrColor, getClubHomeArena, isReserveClub } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
-import { calculateKeyMatchWinProb, getTacticalDirectiveConfigs, calculateClutch7mProbs } from '../engine/matchOdds';
+import {
+  calculateKeyMatchWinProb,
+  getTacticalDirectiveConfigs,
+  calculateClutch7mProbs,
+  resolveKeyMatchBaseWinProbPct,
+  formatKeyMatchDirectiveWinProbPct,
+} from '../engine/matchOdds';
 import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
@@ -117,8 +123,11 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       isDerby: isDerbyOpponent,
     });
     if (typeof matchData.baseWinProb === 'number' && !Number.isNaN(matchData.baseWinProb)) {
-      const callProbShift = callMod.ovrDelta * 0.015 + callMod.moraleDelta * 0.002;
-      return Math.max(0.08, Math.min(0.92, matchData.baseWinProb + callProbShift));
+      return resolveKeyMatchBaseWinProbPct({
+        rawBaseWinProb: matchData.baseWinProb,
+        callOvrDelta: callMod.ovrDelta,
+        callMoraleDelta: callMod.moraleDelta,
+      });
     }
     const basePOvr = typeof matchData.playerOvr === 'number' && !Number.isNaN(matchData.playerOvr) ? matchData.playerOvr : (clubState?.baseOvr || 78);
     const pOvr = Math.max(30, Math.min(100, basePOvr + callMod.ovrDelta));
@@ -1794,7 +1803,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                       </span>
                     </div>
                     <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                      {Math.min(92, safeBaseWinProb + cfg.bonus)}% Win Prob
+                      {formatKeyMatchDirectiveWinProbPct(safeBaseWinProb, cfg.bonus)}% Win Prob
                     </span>
                   </button>
                 );
@@ -1832,7 +1841,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                  {Math.min(92, safeBaseWinProb + directiveConfigs.AllOutAttack.bonus)}% Win Prob
+                  {formatKeyMatchDirectiveWinProbPct(safeBaseWinProb, directiveConfigs.AllOutAttack.bonus)}% Win Prob
                 </span>
               </button>
 
@@ -1850,7 +1859,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
-                  {Math.min(92, safeBaseWinProb + directiveConfigs.Defense60.bonus)}% Win Prob
+                  {formatKeyMatchDirectiveWinProbPct(safeBaseWinProb, directiveConfigs.Defense60.bonus)}% Win Prob
                 </span>
               </button>
             </div>

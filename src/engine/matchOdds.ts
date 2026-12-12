@@ -239,6 +239,36 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
   };
 }
 
+/**
+ * Normalizes a raw key-match base win probability (accepting either a 0..1 fraction
+ * or a 0..100 percentage) and applies matchday call modifiers in percentage points,
+ * returning a clean integer percentage clamped to [8, 92].
+ */
+export function resolveKeyMatchBaseWinProbPct(params: {
+  rawBaseWinProb: number;
+  callOvrDelta?: number;
+  callMoraleDelta?: number;
+}): number {
+  const raw = Number.isFinite(params.rawBaseWinProb) ? params.rawBaseWinProb : 50;
+  const basePct = raw > 0 && raw <= 1 ? raw * 100 : raw;
+  const callProbShiftPct =
+    (params.callOvrDelta ?? 0) * 1.5 + (params.callMoraleDelta ?? 0) * 0.2;
+  return Math.round(Math.max(8, Math.min(92, basePct + callProbShiftPct)));
+}
+
+/**
+ * Computes a clean whole-number win probability percentage [8..92] for a
+ * KeyMatchModal tactical directive pill.
+ */
+export function formatKeyMatchDirectiveWinProbPct(
+  baseWinProbPct: number,
+  bonusPct: number
+): number {
+  const safeBase = Number.isFinite(baseWinProbPct) ? baseWinProbPct : 50;
+  const safeBonus = Number.isFinite(bonusPct) ? bonusPct : 0;
+  return Math.round(Math.max(8, Math.min(92, safeBase + safeBonus)));
+}
+
 export interface TacticalDirectiveConfig {
   id: 'SquadStrengths' | 'Aggressive51' | 'AllOutAttack' | 'Defense60';
   bonus: number;

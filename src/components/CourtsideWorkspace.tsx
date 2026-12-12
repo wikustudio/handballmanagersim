@@ -467,7 +467,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   const liveClubCapacity = Math.max(500, state.club?.stadium || analytics.stadiumCapacity || 4500);
   const liveClubAttendance = Math.min(
     liveClubCapacity,
-    Math.max(0, financials?.expectedAtt || analytics.featuredMatch.attendanceNumeric || 0)
+    Math.max(0, analytics.featuredMatch.attendanceNumeric || financials?.expectedAtt || 0)
   );
   const liveUtilPct = Math.min(
     100,

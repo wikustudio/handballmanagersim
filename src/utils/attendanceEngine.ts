@@ -34,6 +34,11 @@ export interface AttendanceCalculationInput {
   consecutiveLosingSeasons?: number;
   isNewlyPromoted?: boolean;
   fanStrategy?: FanStrategy | string;
+  morale?: number; // 0..100
+  isDerby?: boolean;
+  isHighStakes?: boolean;
+  matchday?: number;
+  opponentSeed?: number;
   seed?: number;
 }
 
@@ -105,8 +110,11 @@ export function calculateMatchdayAttendance(
     tier === 1 ? [0.75, 1.0] : tier === 2 ? [0.4, 0.9] : [0.1, 0.5];
 
   const hasBaseline = typeof input.baselineAttendance === 'number' && input.baselineAttendance > 0;
+  const isCappedBaseline = hasBaseline && input.baselineAttendance! >= safeCap * 0.995;
   const baseMid = hasBaseline
-    ? Math.max(0.08, Math.min(0.985, input.baselineAttendance! / safeCap))
+    ? isCappedBaseline
+      ? 1.0
+      : Math.max(0.08, Math.min(0.985, input.baselineAttendance! / safeCap))
     : tier === 1
     ? 0.8
     : tier === 2
@@ -130,14 +138,14 @@ export function calculateMatchdayAttendance(
   }
 
   // 2. Club Heritage & Momentum (scaled slightly tighter when anchored to real-life baseline)
-  const deltaScale = hasBaseline ? 0.68 : 1.0;
+  const deltaScale = hasBaseline ? 0.72 : 1.0;
   const trophies = Math.max(0, input.clubTrophies ?? 0);
   const trophyLift = Math.min(0.08, trophies * 0.011) * deltaScale;
   const promoLift = (input.isNewlyPromoted ? 0.065 : 0) * deltaScale;
   const fatigueDrag = -Math.min(0.16, Math.max(0, input.consecutiveLosingSeasons ?? 0) * 0.045) * deltaScale;
   const heritageMomentumDelta = trophyLift + promoLift + fatigueDrag;
 
-  // 3. Live Season Performance (win %, rank, recent streak)
+  // 3. Live Season Performance (win %, rank, recent streak, locker room morale)
   const winPct = input.winPct ?? 50;
   const winDelta = ((winPct - 50) / 50) * 0.13 * deltaScale;
   const leagueSize = Math.max(8, input.leagueSize ?? 18);
@@ -149,14 +157,23 @@ export function calculateMatchdayAttendance(
   let streakDelta = 0;
   if (recentPlayed.length > 0) {
     const pts = recentPlayed.reduce((acc, r) => acc + (r === 'W' ? 1 : r === 'D' ? 0.2 : -1), 0);
-    streakDelta = (pts / recentPlayed.length) * 0.06 * deltaScale;
+    streakDelta = (pts / recentPlayed.length) * 0.065 * deltaScale;
   }
-  const livePerformanceDelta = winDelta + rankDelta + streakDelta;
+  const moraleDelta =
+    typeof input.morale === 'number' && Number.isFinite(input.morale)
+      ? Math.max(-0.04, Math.min(0.04, ((input.morale - 70) / 30) * 0.038))
+      : 0;
+  const livePerformanceDelta = winDelta + rankDelta + streakDelta + moraleDelta;
 
-  // 4. Opponent Strength / Prestige (big rivals & derbies visibly pack more seats)
+  // 4. Opponent Strength / Prestige, Derbies & High-Stakes Fixtures
   const oppOvr = input.opponentOvr ?? 72;
   const avgOvr = input.avgLeagueOvr ?? 72;
-  const opponentPrestigeDelta = Math.max(-0.08, Math.min(0.1, (oppOvr - avgOvr) * 0.008));
+  const derbyLift = input.isDerby ? 0.075 : 0;
+  const stakesLift = input.isHighStakes ? 0.045 : 0;
+  const opponentPrestigeDelta = Math.max(
+    -0.09,
+    Math.min(0.14, (oppOvr - avgOvr) * 0.011 + derbyLift + stakesLift)
+  );
 
   // 5. Fan / Seating Strategy
   const strat = (input.fanStrategy || 'balanced') as FanStrategy;
@@ -169,17 +186,29 @@ export function calculateMatchdayAttendance(
       ? -0.05
       : 0) * (hasBaseline ? 0.8 : 1.0);
 
-  // Organic match-to-match variance (+/- 2.2%) so clubs don't lock at identical flat percentages
-  const jitter = (deterministicHash(safeCap, tier, Math.round(winPct * 10), input.seed ?? 17) - 0.5) * 0.044;
+  // 6. Organic match-to-match fluctuation (scaled by headroom below 100% so sold-out arenas stay capped
+  //    while non-capped arenas visibly fluctuate from fixture to fixture)
+  const nonCappedHeadroom = isCappedBaseline
+    ? 0
+    : Math.min(1, Math.max(0.15, (0.99 - baseMid) / 0.12));
+  const matchSalt =
+    (input.matchday ?? 0) * 37 +
+    (input.opponentSeed ?? 0) * 19 +
+    Math.round(winPct * 10);
+  const jitterAmplitude = 0.065 * nonCappedHeadroom; // up to +/- 6.5% organic fixture swing
+  const jitter =
+    (deterministicHash(safeCap, tier, matchSalt, input.seed ?? 17) - 0.5) * (jitterAmplitude * 2);
 
-  const rawRatio =
-    baseMid +
+  const totalDynamicDelta =
     marketCapacityDelta +
     heritageMomentumDelta +
     livePerformanceDelta +
     opponentPrestigeDelta +
-    strategyDelta +
-    jitter;
+    strategyDelta;
+
+  const rawRatio = isCappedBaseline && totalDynamicDelta >= -0.04
+    ? 1.0
+    : baseMid + totalDynamicDelta + jitter;
 
   // Dynamic modifiers are explicitly allowed to break above or below the reference band
   const occupancyRatio = Math.max(0.06, Math.min(1.0, rawRatio));
@@ -199,6 +228,54 @@ export function calculateMatchdayAttendance(
       strategyDelta: Number(strategyDelta.toFixed(3)),
     },
   };
+}
+
+export interface SeasonArchiveAttendanceInput {
+  expectedAtt: number;
+  capacity: number;
+  pos: number;
+  leagueSize: number;
+  winPct: number; // 0..100
+  trophiesWon: number;
+  year: number;
+  clubSeed: number;
+  morale?: number;
+}
+
+/**
+ * Computes recorded season-average attendance for Campaign Archive.
+ * Capped-out sellout clubs (>= 99% fill) remain faithfully capped at capacity,
+ * while non-capped clubs fluctuate authentically with actual season finish,
+ * silverware buzz, locker room energy, and organic seasonal variance.
+ */
+export function computeSeasonArchiveAttendance(
+  input: SeasonArchiveAttendanceInput
+): number {
+  const safeCap = Math.max(100, Math.round(input.capacity || 2000));
+  const baseAtt = Math.min(safeCap, Math.max(20, Math.round(input.expectedAtt || 500)));
+  if (baseAtt >= safeCap * 0.99) {
+    return safeCap;
+  }
+
+  const leagueSize = Math.max(8, input.leagueSize || 18);
+  const clampedPos = Math.max(1, Math.min(leagueSize, input.pos || Math.ceil(leagueSize / 2)));
+  const rankFrac = 1 - (clampedPos - 1) / Math.max(1, leagueSize - 1);
+  const posSwing = (rankFrac - 0.5) * 0.12; // -6% bottom .. +6% title run
+  const winSwing = ((Math.max(0, Math.min(100, input.winPct)) - 50) / 50) * 0.06;
+  const trophyBuzz = Math.min(0.08, Math.max(0, input.trophiesWon) * 0.04);
+  const moraleSwing =
+    typeof input.morale === 'number' && Number.isFinite(input.morale)
+      ? Math.max(-0.03, Math.min(0.03, ((input.morale - 70) / 30) * 0.03))
+      : 0;
+  const organicSwing =
+    (deterministicHash(safeCap, input.year, input.clubSeed, 73) - 0.5) * 0.10; // +/- 5%
+
+  const mult = Math.max(
+    0.76,
+    Math.min(1.24, 1 + posSwing + winSwing + trophyBuzz + moraleSwing + organicSwing)
+  );
+  const minFloor = Math.min(safeCap, 40);
+  return Math.max(minFloor, Math.min(safeCap, Math.round(baseAtt * mult)));
 }
 
 /**

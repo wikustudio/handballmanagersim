@@ -1641,6 +1641,25 @@ export function buildCourtsideAnalytics(
             fanBase: club?.fanBase,
           });
 
+    const activeOppName = liveFix?.opponentName || primaryOpp?.opponentName || '';
+    const opponentSeed = activeOppName
+      .split('')
+      .reduce((acc, ch, idx) => acc + ch.charCodeAt(0) * (idx + 3), 0);
+    const activeMatchday =
+      liveProgress?.matchday ??
+      (isFirstHalf ? Math.max(1, gamesPlayed + 1) : Math.max(halfMatchdays + 1, gamesPlayed + 1));
+    const rivalNameLower = String((state as any)?.rivalClubName || '').trim().toLowerCase();
+    const isDerbyFixture = Boolean(
+      rivalNameLower && activeOppName && activeOppName.toLowerCase().includes(rivalNameLower)
+    );
+    const isHighStakesFixture = Boolean(
+      gamesPlayed >= 6 && (rankPos <= 3 || rankPos >= Math.max(4, leagueSize - 2))
+    );
+    const rawActiveMorale = (state as any)?.morale ?? (club as any)?.morale;
+    const activeMorale = typeof rawActiveMorale === 'number' ? rawActiveMorale : 75;
+    const matchdaySeed =
+      selectedYear * 37 + activeMatchday * 17 + (isFirstHalf ? 3 : 11) + (opponentSeed % 97);
+
     const stageA = calculateMatchdayAttendance({
       tier: effectiveTier,
       capacity: stadiumCap,
@@ -1656,13 +1675,18 @@ export function buildCourtsideAnalytics(
       consecutiveLosingSeasons: consecutiveLosing,
       isNewlyPromoted,
       fanStrategy: activeStrat,
-      seed: selectedYear + (liveProgress?.matchday ?? 0) * 17,
+      morale: activeMorale,
+      isDerby: isDerbyFixture,
+      isHighStakes: isHighStakesFixture,
+      matchday: activeMatchday,
+      opponentSeed,
+      seed: matchdaySeed,
     });
 
     estAtt = formatOrganicAttendance(
       Math.min(stadiumCap, Math.max(120, stageA.attendance)),
       stadiumCap,
-      selectedYear + (liveProgress?.matchday ?? 0)
+      matchdaySeed
     );
   }
   const utilizationPct = Math.min(100, Math.max(0, Math.round((estAtt / Math.max(1, stadiumCap)) * 100)));

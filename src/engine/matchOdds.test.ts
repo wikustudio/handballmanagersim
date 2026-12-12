@@ -4,6 +4,8 @@ import {
   calculateKeyMatchWinProb,
   getTacticalDirectiveConfigs,
   calculateClutch7mProbs,
+  resolveKeyMatchBaseWinProbPct,
+  formatKeyMatchDirectiveWinProbPct,
 } from './matchOdds';
 import { calculateProbabilisticSeason } from './engine';
 import type { Club } from '../types';
@@ -490,3 +492,34 @@ test('fanStrategy (ultras / corporate) applies Home OVR modifiers in both key ma
   assert.ok(homeUltrasFlags > homeStdFlags, `Expected Ultras flags (${homeUltrasFlags}) > Standard (${homeStdFlags})`);
   assert.ok(awayFlags > 0, `Expected away fans to wave flags, got ${awayFlags}`);
 });
+
+test('resolveKeyMatchBaseWinProbPct & formatKeyMatchDirectiveWinProbPct: prevent 0.92% scale bug and enforce clean integer percentages', () => {
+  // Integer percentage inputs (15..85) must stay on 0..100 scale, never clamped to 0.92
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 65 }), 65);
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 50 }), 50);
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 18 }), 18);
+
+  // Matchday call deltas shift percentage points and round cleanly to whole numbers
+  const withHomeCall = resolveKeyMatchBaseWinProbPct({
+    rawBaseWinProb: 54,
+    callOvrDelta: 1,
+    callMoraleDelta: 2,
+  });
+  assert.equal(withHomeCall, 56);
+  assert.equal(Number.isInteger(withHomeCall), true);
+
+  // Legacy 0..1 decimal inputs still normalize gracefully to whole percentages
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 0.62 }), 62);
+
+  // Bounds clamp cleanly to [8, 92]
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 99, callOvrDelta: 4 }), 92);
+  assert.equal(resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 2, callOvrDelta: -3 }), 8);
+
+  // Tactical directive pill percentages are always whole integers (never 4.92% / 3.92% / 5.92%)
+  const basePct = resolveKeyMatchBaseWinProbPct({ rawBaseWinProb: 58, callOvrDelta: 1 });
+  assert.equal(formatKeyMatchDirectiveWinProbPct(basePct, 4), 64);
+  assert.equal(formatKeyMatchDirectiveWinProbPct(basePct, 3), 63);
+  assert.equal(formatKeyMatchDirectiveWinProbPct(basePct, 5), 65);
+  assert.equal(Number.isInteger(formatKeyMatchDirectiveWinProbPct(basePct, 4.3)), true);
+});
+

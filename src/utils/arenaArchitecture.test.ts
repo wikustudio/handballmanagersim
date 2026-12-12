@@ -577,3 +577,74 @@ test('resolveSymmetricalArenaDimensions scales all four sides and all four corne
     prevCrownH = dims.crownHeight;
   }
 });
+
+test('2,000-seat halls stay genuinely intimate single-tier venues and 20,000-seat domes deliver a true ~10x scale jump', async () => {
+  const { resolveSymmetricalArenaDimensions } = await import('./arenaArchitecture');
+
+  // 2,000-seat hall (even on high-tech presets like cyber_obsidian_arena or alpine_glass_pavilion)
+  const smallHalo = buildArenaArchitectureModel({
+    capacity: 2000,
+    attendance: 1850,
+    designId: 'championship_taraflex',
+    interiorId: 'cyber_obsidian_arena',
+    clubColors: sampleColors,
+  });
+  const smallDims = resolveSymmetricalArenaDimensions({
+    tier: smallHalo.tier,
+    rakeMultiplier: smallHalo.interior.rakeMultiplier,
+    hasVipBand: smallHalo.features.vipSuites,
+  });
+
+  assert.equal(smallDims.upperRows, 0, '2,000-seat hall must be strictly single-tier (no forced upper deck)');
+  assert.ok(smallDims.lowerRows <= 3, `2,000-seat hall should have <= 3 compact lower rows, got ${smallDims.lowerRows}`);
+  assert.equal(smallHalo.features.vipSuites, false, '2,000-seat hall should not auto-enable a 360 VIP skybox ring');
+  assert.equal(smallHalo.features.centerJumbotron, false, '2,000-seat hall should not auto-enable a mega center jumbotron');
+  assert.ok(smallDims.radialStandDepth <= 3.6, `2,000-seat stand depth (${smallDims.radialStandDepth}m) must feel intimate`);
+  assert.ok(smallDims.crownHeight <= 2.2, `2,000-seat crown height (${smallDims.crownHeight}m) must feel low & cozy`);
+
+  // Explicit user overrides still work at 2,000 seats
+  const smallOverride = buildArenaArchitectureModel({
+    capacity: 2000,
+    attendance: 1850,
+    designId: 'championship_taraflex',
+    interiorId: 'cyber_obsidian_arena',
+    interiorFeatures: { vipSuites: true, centerJumbotron: true },
+    clubColors: sampleColors,
+  });
+  assert.equal(smallOverride.features.vipSuites, true);
+  assert.equal(smallOverride.features.centerJumbotron, true);
+
+  // 20,000-seat super-dome
+  const megaHalo = buildArenaArchitectureModel({
+    capacity: 20000,
+    attendance: 19200,
+    designId: 'championship_taraflex',
+    interiorId: 'cyber_obsidian_arena',
+    clubColors: sampleColors,
+  });
+  const megaDims = resolveSymmetricalArenaDimensions({
+    tier: megaHalo.tier,
+    rakeMultiplier: megaHalo.interior.rakeMultiplier,
+    hasVipBand: megaHalo.features.vipSuites,
+  });
+
+  assert.ok(megaDims.lowerRows >= 10, `20k dome should have >= 10 lower rows, got ${megaDims.lowerRows}`);
+  assert.ok(megaDims.upperRows >= 8, `20k dome should have >= 8 upper rows, got ${megaDims.upperRows}`);
+  assert.equal(megaHalo.features.vipSuites, true);
+  assert.equal(megaHalo.features.centerJumbotron, true);
+
+  const depthRatio = megaDims.radialStandDepth / smallDims.radialStandDepth;
+  const heightRatio = megaDims.crownHeight / smallDims.crownHeight;
+  const courtArea = 47 * 27;
+  const smallBowlArea = (47 + 2 * smallDims.radialStandDepth) * (27 + 2 * smallDims.radialStandDepth) - courtArea;
+  const megaBowlArea = (47 + 2 * megaDims.radialStandDepth) * (27 + 2 * megaDims.radialStandDepth) - courtArea;
+  const areaRatio = megaBowlArea / smallBowlArea;
+
+  assert.ok(depthRatio >= 6.5, `20k vs 2k stand depth ratio should be >= 6.5x (got ${depthRatio.toFixed(2)}x)`);
+  assert.ok(heightRatio >= 8.0, `20k vs 2k vertical crown height ratio should be >= 8.0x (got ${heightRatio.toFixed(2)}x)`);
+  assert.ok(
+    areaRatio >= 8.5 && areaRatio <= 16.0,
+    `20k vs 2k seating footprint area ratio should truly feel ~10x (got ${areaRatio.toFixed(2)}x)`
+  );
+});
+
