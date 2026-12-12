@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ArenaDesignId } from '../utils/arenaArchitecture';
 import { CourtsideAnalytics, resolveArenaColorScheme } from '../utils/courtsideStats';
+import { resolveClubKits } from '../utils/kitSystem';
 import {
   buildTrainingGymModel,
   computeWarmupFrame,
@@ -396,23 +397,27 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
     [sponsors]
   );
 
-  const activeColors = useMemo(
-    () =>
-      resolveArenaColorScheme(
-        club?.color || analytics.clubColor,
-        club?.color2 || analytics.clubColor2,
-        analytics.featuredMatch.opponentColor,
-        analytics.featuredMatch.opponentColor2
-      ),
-    [
-      club?.color,
-      club?.color2,
-      analytics.clubColor,
-      analytics.clubColor2,
+  const activeColors = useMemo(() => {
+    const resolvedHomeKit = resolveClubKits({
+      color: club?.color || analytics.clubColor,
+      color2: club?.color2 || analytics.clubColor2,
+      kits: club?.kits,
+    }).home;
+    return resolveArenaColorScheme(
+      resolvedHomeKit.primary,
+      resolvedHomeKit.secondary,
       analytics.featuredMatch.opponentColor,
-      analytics.featuredMatch.opponentColor2,
-    ]
-  );
+      analytics.featuredMatch.opponentColor2
+    );
+  }, [
+    club?.color,
+    club?.color2,
+    club?.kits,
+    analytics.clubColor,
+    analytics.clubColor2,
+    analytics.featuredMatch.opponentColor,
+    analytics.featuredMatch.opponentColor2,
+  ]);
 
   const gymModel: TrainingGymModel = useMemo(
     () =>

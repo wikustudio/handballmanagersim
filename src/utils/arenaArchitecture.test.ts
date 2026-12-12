@@ -6,8 +6,10 @@ import {
   buildArenaArchitectureModel,
   deriveOpponentArenaProfile,
   resolveArenaScaleTier,
+  resolveAwayFanPalette,
   resolveDefaultArenaDesign,
   resolveDefaultArenaInterior,
+  resolveHostFanPalette,
   resolveMatchdayVenueContext,
 } from './arenaArchitecture';
 import { resolveArenaColorScheme } from './courtsideStats';
@@ -648,3 +650,158 @@ test('2,000-seat halls stay genuinely intimate single-tier venues and 20,000-sea
   );
 });
 
+test('resolveMatchdayVenueContext uses visiting club real colors for away fans (not generic away change-kit)', () => {
+  // Home match: Leipzig (green/white) hosts Flensburg (navy/white) — on-court away kit may be white,
+  // but Flensburg away fans must wear Flensburg navy (#002855), NOT generic white (#F7F7F5).
+  const homeCtx = resolveMatchdayVenueContext({
+    isHomeGame: true,
+    userClub: { id: 109, name: 'SC DHfK Leipzig', color: '009036', color2: 'ffffff', country: 'GER' },
+    userArenaName: 'QUARTERBACK Immobilien ARENA',
+    userCapacity: 12250,
+    userAttendance: 8200,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'club_heritage',
+    opponent: {
+      id: 103,
+      name: 'SG Flensburg-Handewitt',
+      code: 'FLE',
+      color: '002855',
+      color2: 'ffffff',
+      stadium: 6300,
+    },
+    userCode: 'LEI',
+  });
+
+  assert.equal(homeCtx.hostPrimaryHex.toUpperCase(), '#009036');
+  assert.equal(homeCtx.visitorPrimaryHex.toUpperCase(), '#002855');
+  assert.equal(homeCtx.visitorSecondaryHex.toUpperCase(), '#FFFFFF');
+  // Court players still get the clash-free Away kit
+  assert.notEqual(homeCtx.visitorKit.primary.toUpperCase(), '#009036');
+
+  // Home match against crimson opponent (MT Melsungen #E30613)
+  const vsMelsungen = resolveMatchdayVenueContext({
+    isHomeGame: true,
+    userClub: { id: 109, name: 'SC DHfK Leipzig', color: '009036', color2: 'ffffff', country: 'GER' },
+    userArenaName: 'QUARTERBACK Immobilien ARENA',
+    userCapacity: 12250,
+    userAttendance: 8200,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'club_heritage',
+    opponent: {
+      id: 105,
+      name: 'MT Melsungen',
+      code: 'MTM',
+      color: 'e30613',
+      color2: 'ffffff',
+      stadium: 4300,
+    },
+    userCode: 'LEI',
+  });
+  assert.equal(vsMelsungen.visitorPrimaryHex.toUpperCase(), '#E30613');
+
+  // Away match: User (Leipzig green) travels to Melsungen (red) — traveling user fans wear Leipzig green!
+  const awayCtx = resolveMatchdayVenueContext({
+    isHomeGame: false,
+    userClub: { id: 109, name: 'SC DHfK Leipzig', color: '009036', color2: 'ffffff', country: 'GER' },
+    userArenaName: 'QUARTERBACK Immobilien ARENA',
+    userCapacity: 12250,
+    userAttendance: 8200,
+    userInteriorId: 'hexenkessel_cauldron',
+    userDesignId: 'club_heritage',
+    opponent: {
+      id: 105,
+      name: 'MT Melsungen',
+      code: 'MTM',
+      color: 'e30613',
+      color2: 'ffffff',
+      stadium: 4300,
+    },
+    userCode: 'LEI',
+  });
+  assert.equal(awayCtx.hostPrimaryHex.toUpperCase(), '#E30613');
+  assert.equal(awayCtx.visitorPrimaryHex.toUpperCase(), '#009036');
+  assert.equal(awayCtx.visitorSecondaryHex.toUpperCase(), '#FFFFFF');
+});
+
+test('resolveAwayFanPalette preserves authentic club colors across distinct, dark, white-primary, and derby matchups', () => {
+  // 1. Distinct dark primary (Flensburg navy/white at Leipzig green): keeps #002855 + lifted navy companion + white
+  const flensburg = resolveAwayFanPalette({
+    hostPrimaryHex: '#009036',
+    visitorPrimaryHex: '#002855',
+    visitorSecondaryHex: '#FFFFFF',
+  });
+  assert.equal(flensburg.primaryHex.toUpperCase(), '#002855');
+  assert.equal(flensburg.secondaryHex.toUpperCase(), '#FFFFFF');
+  assert.notEqual(flensburg.primaryHex.toUpperCase(), '#FACC15');
+
+  // 2. White-primary club (THW Kiel white/black at Leipzig green): white + black/charcoal, never muddy grey or yellow
+  const kiel = resolveAwayFanPalette({
+    hostPrimaryHex: '#009036',
+    visitorPrimaryHex: '#FFFFFF',
+    visitorSecondaryHex: '#000000',
+  });
+  assert.equal(kiel.primaryHex.toUpperCase(), '#FFFFFF');
+  assert.equal(kiel.secondaryHex.toUpperCase(), '#000000');
+  assert.equal(kiel.deepHex.toUpperCase(), '#1C2230');
+
+  // 3. Same-color derby with vivid real secondary (SC Magdeburg green/red at Leipzig green/white):
+  // promotes Magdeburg's authentic red #E30613 alongside green #009036 (never fake yellow #FACC15!)
+  const magdeburgAtLeipzig = resolveAwayFanPalette({
+    hostPrimaryHex: '#009036',
+    visitorPrimaryHex: '#009036',
+    visitorSecondaryHex: '#E30613',
+  });
+  assert.equal(magdeburgAtLeipzig.primaryHex.toUpperCase(), '#E30613');
+  assert.equal(magdeburgAtLeipzig.secondaryHex.toUpperCase(), '#009036');
+
+  // 4. Same-color derby without contrasting secondary (Füchse Berlin green/white at Leipzig green/white):
+  // stays true to Berlin's green & white — never invents random yellow
+  const berlinAtLeipzig = resolveAwayFanPalette({
+    hostPrimaryHex: '#009036',
+    visitorPrimaryHex: '#009036',
+    visitorSecondaryHex: '#FFFFFF',
+  });
+  assert.equal(berlinAtLeipzig.primaryHex.toUpperCase(), '#009036');
+  assert.equal(berlinAtLeipzig.secondaryHex.toUpperCase(), '#FFFFFF');
+  assert.notEqual(berlinAtLeipzig.primaryHex.toUpperCase(), '#FACC15');
+});
+
+test('resolveHostFanPalette prevents washed-out grey for white-primary clubs and preserves dark-primary legibility', () => {
+  // THW Kiel (#FFFFFF / #000000): crisp white + bold charcoal/black companion instead of muddy #A8A8A8 grey
+  const kiel = resolveHostFanPalette({
+    hostPrimaryHex: '#FFFFFF',
+    hostSecondaryHex: '#000000',
+  });
+  assert.equal(kiel.isLightPrimary, true);
+  assert.equal(kiel.primaryHex.toUpperCase(), '#FFFFFF');
+  assert.equal(kiel.deepHex.toUpperCase(), '#1C2230');
+  assert.equal(kiel.secondaryHex.toUpperCase(), '#1C2230');
+  assert.equal(kiel.flagPrimaryHex.toUpperCase(), '#FFFFFF');
+  assert.equal(kiel.flagSecondaryHex.toUpperCase(), '#1C2230');
+
+  // White-primary club with missing secondary still derives dark contrast automatically
+  const whiteNoSec = resolveHostFanPalette({
+    hostPrimaryHex: 'ffffff',
+    hostSecondaryHex: undefined,
+  });
+  assert.equal(whiteNoSec.isLightPrimary, true);
+  assert.equal(whiteNoSec.secondaryHex.toUpperCase(), '#181C26');
+
+  // Flensburg very dark navy (#002855 / #FFFFFF): lifted tonal companion instead of crushed black
+  const flensburg = resolveHostFanPalette({
+    hostPrimaryHex: '#002855',
+    hostSecondaryHex: '#FFFFFF',
+  });
+  assert.equal(flensburg.isLightPrimary, false);
+  assert.equal(flensburg.primaryHex.toUpperCase(), '#002855');
+  assert.notEqual(flensburg.deepHex.toUpperCase(), '#000000');
+
+  // Magdeburg vivid green (#009036 / #E30613)
+  const scm = resolveHostFanPalette({
+    hostPrimaryHex: '#009036',
+    hostSecondaryHex: '#E30613',
+  });
+  assert.equal(scm.isLightPrimary, false);
+  assert.equal(scm.primaryHex.toUpperCase(), '#009036');
+  assert.equal(scm.secondaryHex.toUpperCase(), '#E30613');
+});

@@ -7,7 +7,7 @@ import type {
   ClubKitDesign,
   FanStrategy,
 } from '../types';
-import { resolveMatchupKits } from './kitSystem';
+import { normalizeKitHex, resolveClubKits, resolveMatchupKits } from './kitSystem';
 import { getClubStartingAttendance } from '../data/realLifeAttendance';
 import { calculateMatchdayAttendance } from './attendanceEngine';
 import { getOriginalClubArenaProfile } from '../data/tier12OriginalArenas';
@@ -1568,6 +1568,213 @@ export interface MatchdayVenueContext {
   cameraAzimuthOffsetRad: number;
 }
 
+export interface AwayFanPalette {
+  /** Primary jersey color worn by the majority of away fans */
+  primaryHex: string;
+  /** Rich tonal companion (lifted for very dark primaries, club secondary for white-primary clubs) */
+  deepHex: string;
+  /** Authentic club secondary color worn by a share of away fans & scarves */
+  secondaryHex: string;
+  /** Primary color for waving flags in the away block */
+  flagPrimaryHex: string;
+  /** Secondary color for waving flags in the away block */
+  flagSecondaryHex: string;
+}
+
+function parseHexRgbTuple(hex: string, fallback: [number, number, number]): [number, number, number] {
+  const clean = normalizeKitHex(hex, '').replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function tupleToHex([r, g, b]: [number, number, number]): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${clamp(r).toString(16).padStart(2, '0')}${clamp(g).toString(16).padStart(2, '0')}${clamp(b)
+    .toString(16)
+    .padStart(2, '0')}`.toUpperCase();
+}
+
+function rgbTupleDistance(a: [number, number, number], b: [number, number, number]): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function rgbTupleLuminance([r, g, b]: [number, number, number]): number {
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+/**
+ * Resolves the authentic 3D crowd palette for visiting supporters using the
+ * visiting club's real primary & secondary club colors (never inventing arbitrary
+ * fallback colors like yellow). In same-primary derbies (e.g. Leipzig green vs
+ * Magdeburg green/red), promotes the visitor's real distinct secondary color so
+ * the away block stays unmistakably true to the visiting club.
+ */
+export function resolveAwayFanPalette(params: {
+  hostPrimaryHex?: string;
+  visitorPrimaryHex?: string;
+  visitorSecondaryHex?: string;
+}): AwayFanPalette {
+  const hostRgb = parseHexRgbTuple(params.hostPrimaryHex || '#DF642A', [223, 100, 42]);
+  const rawVisPri = normalizeKitHex(params.visitorPrimaryHex, '#2563EB');
+  const rawVisPriRgb = parseHexRgbTuple(rawVisPri, [37, 99, 235]);
+  const rawVisPriLum = rgbTupleLuminance(rawVisPriRgb);
+
+  const defaultSecHex = rawVisPriLum > 0.72 ? '#181C26' : '#F8FAFC';
+  let rawVisSec = normalizeKitHex(params.visitorSecondaryHex, defaultSecHex);
+  let rawVisSecRgb = parseHexRgbTuple(rawVisSec, parseHexRgbTuple(defaultSecHex, [248, 250, 252]));
+  if (rgbTupleDistance(rawVisPriRgb, rawVisSecRgb) < 55) {
+    rawVisSec = defaultSecHex;
+    rawVisSecRgb = parseHexRgbTuple(rawVisSec, [248, 250, 252]);
+  }
+
+  let primaryHex = rawVisPri;
+  let primaryRgb = rawVisPriRgb;
+  let secondaryHex = rawVisSec;
+  let secondaryRgb = rawVisSecRgb;
+
+  // Same-color derby: if visitor's primary matches the host's primary AND visitor has a
+  // vivid, non-white real club secondary (e.g. Magdeburg #E30613 red in Leipzig), co-lead with it.
+  const isSamePrimaryDerby = rgbTupleDistance(rawVisPriRgb, hostRgb) < 62;
+  const secLum = rgbTupleLuminance(rawVisSecRgb);
+  if (
+    isSamePrimaryDerby &&
+    rgbTupleDistance(rawVisSecRgb, hostRgb) >= 85 &&
+    secLum < 0.85
+  ) {
+    primaryHex = rawVisSec;
+    primaryRgb = rawVisSecRgb;
+    secondaryHex = rawVisPri;
+    secondaryRgb = rawVisPriRgb;
+  }
+
+  const priLum = rgbTupleLuminance(primaryRgb);
+  let deepHex: string;
+  if (priLum > 0.84) {
+    // White-primary clubs (e.g. THW Kiel white/black) pair with their dark club secondary instead of muddy grey
+    deepHex =
+      rgbTupleLuminance(secondaryRgb) < 0.08
+        ? '#1C2230'
+        : secondaryHex;
+  } else if (priLum < 0.2) {
+    // Very dark club primaries (e.g. Flensburg navy #002855, pure black) get a lifted tonal companion so
+    // the club hue stays vivid and legible under cel-shading in a dark arena bowl
+    deepHex = tupleToHex([
+      primaryRgb[0] + (255 - primaryRgb[0]) * 0.18 + 14,
+      primaryRgb[1] + (255 - primaryRgb[1]) * 0.18 + 14,
+      primaryRgb[2] + (255 - primaryRgb[2]) * 0.22 + 18,
+    ]);
+  } else {
+    deepHex = tupleToHex([
+      primaryRgb[0] * 0.72,
+      primaryRgb[1] * 0.72,
+      primaryRgb[2] * 0.72,
+    ]);
+  }
+
+  const flagPrimaryHex = priLum < 0.09 ? deepHex : primaryHex;
+  const flagSecondaryHex =
+    rgbTupleDistance(primaryRgb, secondaryRgb) >= 55
+      ? rgbTupleLuminance(secondaryRgb) < 0.08
+        ? '#1C2230'
+        : secondaryHex
+      : priLum > 0.65
+      ? '#1C2230'
+      : '#F8FAFC';
+
+  return {
+    primaryHex,
+    deepHex,
+    secondaryHex,
+    flagPrimaryHex,
+    flagSecondaryHex,
+  };
+}
+
+export interface HostFanPalette {
+  /** Primary jersey color worn by home fans */
+  primaryHex: string;
+  /** Companion shade (bold dark secondary for white-primary clubs, lifted shade for dark clubs, deeper shade for vivid clubs) */
+  deepHex: string;
+  /** Soft highlight jersey shade */
+  lightHex: string;
+  /** Authentic club secondary color */
+  secondaryHex: string;
+  /** Primary flag color */
+  flagPrimaryHex: string;
+  /** Secondary flag color */
+  flagSecondaryHex: string;
+  /** True when the club's primary color is near-white (e.g. THW Kiel) so crowds co-lead with secondary dark shirts */
+  isLightPrimary: boolean;
+}
+
+/**
+ * Resolves the authentic 3D home crowd palette so white-primary clubs (e.g. THW Kiel
+ * #FFFFFF / #000000) pair crisp white with prominent dark club secondary shirts & flags
+ * instead of muddy grey, and very dark primaries (e.g. Flensburg #002855) keep vivid legibility.
+ */
+export function resolveHostFanPalette(params: {
+  hostPrimaryHex?: string;
+  hostSecondaryHex?: string;
+}): HostFanPalette {
+  const primaryHex = normalizeKitHex(params.hostPrimaryHex, '#DF642A');
+  const priRgb = parseHexRgbTuple(primaryHex, [223, 100, 42]);
+  const priLum = rgbTupleLuminance(priRgb);
+
+  const defaultSecHex = priLum > 0.72 ? '#181C26' : '#F8FAFC';
+  let secondaryHex = normalizeKitHex(params.hostSecondaryHex, defaultSecHex);
+  let secRgb = parseHexRgbTuple(secondaryHex, parseHexRgbTuple(defaultSecHex, [248, 250, 252]));
+  if (rgbTupleDistance(priRgb, secRgb) < 55) {
+    secondaryHex = defaultSecHex;
+    secRgb = parseHexRgbTuple(secondaryHex, [248, 250, 252]);
+  }
+
+  const isLightPrimary = priLum > 0.84;
+  const legibleSecHex =
+    rgbTupleLuminance(secRgb) < 0.08 ? '#1C2230' : secondaryHex;
+
+  let deepHex: string;
+  let lightHex: string;
+  if (isLightPrimary) {
+    deepHex = legibleSecHex;
+    lightHex = '#E2E8F0';
+  } else if (priLum < 0.2) {
+    deepHex = tupleToHex([
+      priRgb[0] + (255 - priRgb[0]) * 0.18 + 14,
+      priRgb[1] + (255 - priRgb[1]) * 0.18 + 14,
+      priRgb[2] + (255 - priRgb[2]) * 0.22 + 18,
+    ]);
+    lightHex = tupleToHex([
+      priRgb[0] + (255 - priRgb[0]) * 0.38,
+      priRgb[1] + (255 - priRgb[1]) * 0.38,
+      priRgb[2] + (255 - priRgb[2]) * 0.38,
+    ]);
+  } else {
+    deepHex = tupleToHex([priRgb[0] * 0.68, priRgb[1] * 0.68, priRgb[2] * 0.68]);
+    lightHex = tupleToHex([
+      priRgb[0] + (255 - priRgb[0]) * 0.42,
+      priRgb[1] + (255 - priRgb[1]) * 0.42,
+      priRgb[2] + (255 - priRgb[2]) * 0.42,
+    ]);
+  }
+
+  const flagPrimaryHex = priLum < 0.09 ? deepHex : primaryHex;
+  const flagSecondaryHex = isLightPrimary ? legibleSecHex : legibleSecHex;
+
+  return {
+    primaryHex,
+    deepHex,
+    lightHex,
+    secondaryHex: legibleSecHex,
+    flagPrimaryHex,
+    flagSecondaryHex,
+    isLightPrimary,
+  };
+}
+
 export function resolveMatchdayVenueContext(params: {
   isHomeGame: boolean;
   userClub: Partial<Club> & { name: string };
@@ -1596,9 +1803,14 @@ export function resolveMatchdayVenueContext(params: {
     id: params.opponent.id ?? 999,
     name: params.opponent.name,
     color: params.opponent.color || '#1E293B',
-    color2: params.opponent.color2 || '#FFFFFF',
+    color2: params.opponent.color2,
     country: params.opponent.country || params.userClub.country || 'GER',
   };
+
+  // Resolve each club's true home identity colors (for fans, flags, venue accents)
+  // separately from clash-free on-court match kits (which often turn the visitor's away kit white/navy).
+  const userClubKits = resolveClubKits(params.userClub);
+  const oppClubKits = resolveClubKits(oppClubStub);
 
   const kits = resolveMatchupKits({
     userClub: params.userClub,
@@ -1622,10 +1834,10 @@ export function resolveMatchdayVenueContext(params: {
       visitorClubName: params.opponent.name,
       hostClubCode: params.userCode,
       visitorClubCode: params.opponent.code,
-      hostPrimaryHex: kits.hostKit.primary,
-      hostSecondaryHex: kits.hostKit.secondary,
-      visitorPrimaryHex: kits.visitorKit.primary,
-      visitorSecondaryHex: kits.visitorKit.secondary,
+      hostPrimaryHex: userClubKits.home.primary,
+      hostSecondaryHex: userClubKits.home.secondary,
+      visitorPrimaryHex: oppClubKits.home.primary,
+      visitorSecondaryHex: oppClubKits.home.secondary,
       interiorId: params.userInteriorId,
       designId: params.userDesignId,
       features: mergedHomeFeatures,
@@ -1674,10 +1886,10 @@ export function resolveMatchdayVenueContext(params: {
     visitorClubName: params.userClub.name,
     hostClubCode: params.opponent.code,
     visitorClubCode: params.userCode,
-    hostPrimaryHex: kits.hostKit.primary,
-    hostSecondaryHex: kits.hostKit.secondary,
-    visitorPrimaryHex: kits.visitorKit.primary,
-    visitorSecondaryHex: kits.visitorKit.secondary,
+    hostPrimaryHex: oppClubKits.home.primary,
+    hostSecondaryHex: oppClubKits.home.secondary,
+    visitorPrimaryHex: userClubKits.home.primary,
+    visitorSecondaryHex: userClubKits.home.secondary,
     interiorId: oppProfile.interiorId,
     designId: oppProfile.designId,
     features: oppProfile.features,

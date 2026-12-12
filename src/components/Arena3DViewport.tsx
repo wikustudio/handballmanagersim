@@ -6,6 +6,8 @@ import {
   ArenaArchitectureModel,
   ArenaLightingPresetId,
   buildOvalCourtsideSeatingLayout,
+  resolveAwayFanPalette,
+  resolveHostFanPalette,
   resolveSymmetricalArenaDimensions,
 } from '../utils/arenaArchitecture';
 import {
@@ -46,7 +48,9 @@ export interface Arena3DViewportProps {
   hostPrimaryHex: string;
   hostSecondaryHex: string;
   visitorPrimaryHex: string;
+  visitorSecondaryHex?: string;
   isHomeGame: boolean;
+  venueMode?: 'home' | 'away' | 'neutral';
   cameraAzimuthOffsetRad: number;
   cameraMode: ArenaCameraMode;
   orbitEnabled: boolean;
@@ -158,6 +162,7 @@ function createApronTexture(params: {
   hostClubName: string;
   primarySponsor?: string;
   kitMakerLabel?: string;
+  isNeutralVenue?: boolean;
 }): THREE.CanvasTexture {
   const w = 1024;
   const h = 512;
@@ -180,9 +185,15 @@ function createApronTexture(params: {
   ctx.strokeRect(56, 48, w - 112, h - 96);
 
   const venueLabel = (params.venueName || 'HANDBALL ARENA').toUpperCase().slice(0, 28);
-  const clubLabel = (params.hostClubName || 'HANDBALL CLUB').toUpperCase().slice(0, 24);
-  const sponsorText = (params.primarySponsor || '').trim().toUpperCase().slice(0, 18);
-  const kitText = (params.kitMakerLabel || '').trim().toUpperCase().slice(0, 16);
+  const clubLabel = params.isNeutralVenue
+    ? 'CHAMPIONSHIP FINAL'
+    : (params.hostClubName || 'HANDBALL CLUB').toUpperCase().slice(0, 24);
+  const sponsorText = params.isNeutralVenue
+    ? ''
+    : (params.primarySponsor || '').trim().toUpperCase().slice(0, 18);
+  const kitText = params.isNeutralVenue
+    ? ''
+    : (params.kitMakerLabel || '').trim().toUpperCase().slice(0, 16);
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
   ctx.font = '900 18px Inter, system-ui, sans-serif';
@@ -233,13 +244,13 @@ function createApronTexture(params: {
   ctx.save();
   ctx.translate(25, h * 0.5);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText(sponsorText || clubLabel, 0, 0);
+  ctx.fillText(params.isNeutralVenue ? 'EUROPEAN HANDBALL' : sponsorText || clubLabel, 0, 0);
   ctx.restore();
 
   ctx.save();
   ctx.translate(w - 25, h * 0.5);
   ctx.rotate(Math.PI / 2);
-  ctx.fillText(sponsorText || clubLabel, 0, 0);
+  ctx.fillText(params.isNeutralVenue ? 'EUROPEAN HANDBALL' : sponsorText || clubLabel, 0, 0);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -369,8 +380,9 @@ function createCourtSurfaceTexture(params: {
   hostClubName: string;
   logoImage?: HTMLImageElement | null;
   sponsorLabels?: string[];
+  centerBadgeText?: string;
 }): THREE.CanvasTexture {
-  const { arenaModel, hostClubCode, hostClubName, logoImage, sponsorLabels = [] } = params;
+  const { arenaModel, hostClubCode, hostClubName, logoImage, sponsorLabels = [], centerBadgeText } = params;
   const { design, resolvedCreaseHex, resolvedCenterCircleHex } = arenaModel;
   const w = 1024;
   const h = 512;
@@ -625,8 +637,16 @@ function createCourtSurfaceTexture(params: {
   ctx.strokeStyle = design.lineColor;
   ctx.stroke();
 
-  // Club crest or clean monogram at center court
-  if (logoImage && logoImage.complete && logoImage.naturalWidth > 0) {
+  // Club crest or clean neutral/monogram mark at center court
+  if (centerBadgeText) {
+    ctx.save();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '900 32px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(centerBadgeText.toUpperCase().slice(0, 6), cx, cy);
+    ctx.restore();
+  } else if (logoImage && logoImage.complete && logoImage.naturalWidth > 0) {
     const logoSize = centerR * 1.48;
     ctx.save();
     ctx.globalAlpha = 0.92;
@@ -1284,9 +1304,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   useEffect(() => {
     const url = props.clubLogoUrl;
     if (!url || typeof Image === 'undefined') {
+      const hadLogo = logoImageRef.current !== null;
       logoImageRef.current = null;
+      if (hadLogo) {
+        rebuildStadiumRef.current?.();
+      }
       return;
     }
+    logoImageRef.current = null;
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1299,6 +1324,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     img.onerror = () => {
       if (!cancelled) {
         logoImageRef.current = null;
+        rebuildStadiumRef.current?.();
       }
     };
     img.src = url;
@@ -1636,23 +1662,30 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         spot: courtSpot,
       });
 
+      const effectiveVenueMode: 'home' | 'away' | 'neutral' =
+        p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
+      const isNeutralVenue = effectiveVenueMode === 'neutral';
+      const isHomeBranding = effectiveVenueMode === 'home';
+
       const sponsorPanels = resolveArenaSponsorSignage({
-        sponsors: p.sponsors,
-        kitMakerLabel: p.kitMakerLabel,
+        sponsors: isHomeBranding ? p.sponsors : [],
+        kitMakerLabel: isHomeBranding ? p.kitMakerLabel : undefined,
         hostClubName: p.hostClubName,
-        accentHex: hostPrimary,
-        isHomeGame: p.isHomeGame,
+        accentHex: isNeutralVenue ? '#F59E0B' : hostPrimary,
+        isHomeGame: isHomeBranding,
+        venueMode: effectiveVenueMode,
       });
 
       // 1. Painted Court Apron (with bold broadcast baseline/sideline typography & sponsor decals) & 40x20m Handball Court
       const apronHex = normalizeHexColor(model.resolvedApronHex, '#1E293B');
       const apronTex = createApronTexture({
         apronHex,
-        accentHex: hostPrimary,
+        accentHex: isNeutralVenue ? '#F59E0B' : hostPrimary,
         venueName: p.venueName,
         hostClubName: p.hostClubName,
-        primarySponsor: p.isHomeGame ? p.sponsors[0]?.name : undefined,
-        kitMakerLabel: p.kitMakerLabel,
+        primarySponsor: isHomeBranding ? p.sponsors[0]?.name : undefined,
+        kitMakerLabel: isHomeBranding ? p.kitMakerLabel : undefined,
+        isNeutralVenue,
       });
       const apronSideMat = makeToonMat(apronHex);
       const apronTopMat = new THREE.MeshBasicMaterial({ map: apronTex });
@@ -1668,8 +1701,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         arenaModel: model,
         hostClubCode: p.hostClubCode,
         hostClubName: p.hostClubName,
-        logoImage: p.isHomeGame ? logoImageRef.current : null,
+        logoImage: isNeutralVenue ? null : logoImageRef.current,
         sponsorLabels: sponsorPanels.map((sp) => sp.label),
+        centerBadgeText: isNeutralVenue ? 'FINAL' : undefined,
       });
       // Use MeshBasicMaterial on the court texture so crisp court lines & hardwood colors stay 100% legible at all dashboard sizes
       const courtMesh = new THREE.Mesh(
@@ -1786,6 +1820,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       const benchSeatMatHome = makeToonMat(hostPrimary);
       const benchSeatMatVis = makeToonMat(visitorPrimary);
+      const subTorsoMatHome = makeToonMat(normalizeHexColor(p.hostKit?.primary, hostPrimary));
+      const subTorsoMatVis = makeToonMat(normalizeHexColor(p.visitorKit?.primary, visitorPrimary));
       const coachSuitMat = makeToonMat('#1E293B');
       const clipboardMat = makeToonMat('#F8FAFC');
       const subTorsoGeo = new THREE.BoxGeometry(0.42, 0.5, 0.3);
@@ -1793,6 +1829,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       for (const side of [-1, 1] as const) {
         const bMat = side < 0 ? benchSeatMatHome : benchSeatMatVis;
+        const subMat = side < 0 ? subTorsoMatHome : subTorsoMatVis;
         for (let b = 0; b < 6; b++) {
           const bx = side * (4.6 + b * 1.15);
           const seat = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.52), bMat);
@@ -1800,9 +1837,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           addInkEdges(seat, 30, '#090D16', 0.65);
           stadiumGroup.add(seat);
 
-          // Seated substitute players in matchday mode
+          // Seated substitute players in matchday mode wear their active matchday kit
           if (!p.isEmptyInfrastructure && b < 5) {
-            const subTorso = new THREE.Mesh(subTorsoGeo, bMat);
+            const subTorso = new THREE.Mesh(subTorsoGeo, subMat);
             subTorso.position.set(bx, 0.64, -(COURT_WIDTH / 2 + 1.82));
             stadiumGroup.add(subTorso);
             const subHead = new THREE.Mesh(
@@ -3760,9 +3797,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         addInkEdges(cube, 25, '#090D16', 0.9);
         jGroup.add(cube);
 
+        const jumbotronAccentHex = isNeutralVenue ? '#F59E0B' : hostPrimary;
         const topAccent = new THREE.Mesh(
           new THREE.BoxGeometry(5.9, 0.22, 4.6),
-          new THREE.MeshBasicMaterial({ color: hostPrimary })
+          new THREE.MeshBasicMaterial({ color: jumbotronAccentHex })
         );
         topAccent.position.y = 1.32;
         addInkEdges(topAccent, 25, '#090D16', 0.8);
@@ -3770,7 +3808,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const trim = new THREE.Mesh(
           new THREE.BoxGeometry(5.9, 0.22, 4.6),
-          new THREE.MeshBasicMaterial({ color: hostPrimary })
+          new THREE.MeshBasicMaterial({ color: jumbotronAccentHex })
         );
         trim.position.y = -1.32;
         addInkEdges(trim, 25, '#090D16', 0.8);
@@ -3847,8 +3885,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const bannerLimit = model.capacity < 3500 ? 1 : 2;
         const bannerScale = 0.72 + sizeRatio * 0.38;
         const goldMat = makeToonMat('#FACC15');
-        const bannerPriMat = makeToonMat(hostPrimary);
-        const bannerSecMat = makeToonMat(hostSecondary);
+        const bannerPriMat = makeToonMat(isNeutralVenue ? '#1E293B' : hostPrimary);
+        const bannerSecMat = makeToonMat(isNeutralVenue ? '#F59E0B' : hostSecondary);
 
         for (let bi = -bannerLimit; bi <= bannerLimit; bi++) {
           const bx = bi * bannerStepX;
@@ -3896,8 +3934,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       if (!p.isEmptyInfrastructure) {
         const spotY = Math.max(10.5, roofY + 0.2);
         const spotConfigs: [number, number, string, number][] = [
-          [-10.5, -8.5, hostPrimary, 0],
-          [10.5, -8.5, '#FDE68A', Math.PI * 0.85],
+          [-10.5, -8.5, isNeutralVenue ? hostPrimary : hostPrimary, 0],
+          [10.5, -8.5, isNeutralVenue ? visitorPrimary : '#FDE68A', Math.PI * 0.85],
         ];
         for (const [sx, sz, hex, phaseOffset] of spotConfigs) {
           const sGroup = new THREE.Group();
@@ -3927,47 +3965,51 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         geomStyle === 'euro_cauldron' || geomStyle === 'collegiate_pavilion';
 
       const assignments = populateArenaSeatsRanked(
-        allSeats.map((s) => s.seat),
+        allSeats.map((s) => ({
+          ...s.seat,
+          isVisitorHalf: s.x >= 0,
+        })),
         {
           occupancyRatio: effectiveOccupancy,
-          fanStrategy: model.fanStrategy,
+          fanStrategy: isNeutralVenue ? 'balanced' : model.fanStrategy,
           isEuropeanCulture,
+          isNeutralVenue,
           seed: Math.round(model.capacity * 0.37) + p.hostClubName.length * 19,
         }
       );
 
       // Bare chairs respect custom seatColorOverride or blend interior seat shell with club accent
-      const baseChairCol = model.resolvedSeatHex
+      const baseChairCol = model.resolvedSeatHex && !isNeutralVenue
         ? new THREE.Color(normalizeHexColor(model.resolvedSeatHex, '#2B3A54'))
+        : isNeutralVenue
+        ? new THREE.Color(interior.emptySeatHex)
         : new THREE.Color(interior.emptySeatHex).lerp(new THREE.Color(hostPrimary), 0.18);
       const vipChairCol = new THREE.Color('#27324A').lerp(new THREE.Color('#D4AF37'), 0.28);
 
-      // Rich vibrant multi-tone jersey palette per team (like the red/maroon/white/pink sea in the reference!)
-      const hostPriCol = new THREE.Color(hostPrimary);
-      const hostDeepCol = new THREE.Color(hostPrimary).multiplyScalar(0.66);
-      const hostLightCol = new THREE.Color(hostPrimary).lerp(new THREE.Color('#FFFFFF'), 0.45);
+      // Authentic home supporter palette (handles white-primary clubs like THW Kiel & dark-primary clubs cleanly)
+      const hostPalette = resolveHostFanPalette({
+        hostPrimaryHex: hostPrimary,
+        hostSecondaryHex: hostSecondary,
+      });
+      const hostPriCol = new THREE.Color(hostPalette.primaryHex);
+      const hostDeepCol = new THREE.Color(hostPalette.deepHex);
+      const hostLightCol = new THREE.Color(hostPalette.lightHex);
       const hostWhiteCol = new THREE.Color('#F8FAFC');
-      const hostSecCol = new THREE.Color(hostSecondary);
+      const hostSecCol = new THREE.Color(hostPalette.secondaryHex);
+      const hostFlagPriCol = new THREE.Color(hostPalette.flagPrimaryHex);
+      const hostFlagSecCol = new THREE.Color(hostPalette.flagSecondaryHex);
 
-      // Ensure the northeast away corner pops distinctly even in same-color derbies
-      const rawVisCol = new THREE.Color(visitorPrimary);
-      const colorDist = Math.hypot(
-        rawVisCol.r - hostPriCol.r,
-        rawVisCol.g - hostPriCol.g,
-        rawVisCol.b - hostPriCol.b
-      );
-      const visPriCol =
-        colorDist < 0.42
-          ? new THREE.Color(
-              p.visitorKit?.primary && p.visitorKit.primary !== hostPrimary
-                ? normalizeHexColor(p.visitorKit.primary, '#FACC15')
-                : '#FACC15'
-            )
-          : rawVisCol;
-      const visDeepCol =
-        colorDist < 0.42
-          ? new THREE.Color(normalizeHexColor(p.visitorKit?.accent || '#1E293B', '#1E293B'))
-          : visPriCol.clone().multiplyScalar(0.72);
+      // Visiting supporters wear their club's authentic primary & secondary club colors
+      const awayPalette = resolveAwayFanPalette({
+        hostPrimaryHex: hostPrimary,
+        visitorPrimaryHex: visitorPrimary,
+        visitorSecondaryHex: p.visitorSecondaryHex,
+      });
+      const visPriCol = new THREE.Color(awayPalette.primaryHex);
+      const visDeepCol = new THREE.Color(awayPalette.deepHex);
+      const visSecCol = new THREE.Color(awayPalette.secondaryHex);
+      const visFlagPriCol = new THREE.Color(awayPalette.flagPrimaryHex);
+      const visFlagSecCol = new THREE.Color(awayPalette.flagSecondaryHex);
       const vipExecDarkCol = new THREE.Color('#1E293B');
       const vipExecNavyCol = new THREE.Color('#1E3A5F');
       // Grounded European broadcast crowd casual outerwear tones (charcoal, navy, slate, heather, denim, warm stone)
@@ -4050,19 +4092,34 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const isAway = assigned.role === 'away_fan';
 
           if (assigned.role === 'ultras_supporter') {
-            const torsoColor =
-              h2 < 480
+            const torsoColor = hostPalette.isLightPrimary
+              ? h2 < 460
                 ? hostPriCol
-                : h2 < 680
-                ? hostDeepCol
-                : h2 < 810
-                ? hostWhiteCol
-                : h2 < 890
-                ? hostLightCol
-                : h2 < 940
+                : h2 < 820
                 ? hostSecCol
-                : casualJacketCols[h % casualJacketCols.length];
-            const flagColor = h % 3 === 0 ? hostPriCol : h % 3 === 1 ? hostLightCol : hostSecCol;
+                : h2 < 920
+                ? hostLightCol
+                : casualJacketCols[h % casualJacketCols.length]
+              : h2 < 480
+              ? hostPriCol
+              : h2 < 680
+              ? hostDeepCol
+              : h2 < 810
+              ? hostWhiteCol
+              : h2 < 890
+              ? hostLightCol
+              : h2 < 940
+              ? hostSecCol
+              : casualJacketCols[h % casualJacketCols.length];
+            const flagColor = hostPalette.isLightPrimary
+              ? h % 2 === 0
+                ? hostFlagPriCol
+                : hostFlagSecCol
+              : h % 3 === 0
+              ? hostFlagPriCol
+              : h % 3 === 1
+              ? hostLightCol
+              : hostFlagSecCol;
             ultrasFans.push({
               x: sp.x,
               y: sp.y + 0.36,
@@ -4083,20 +4140,29 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             });
           } else {
             let torsoColor = hostPriCol;
-            let flagColor = hostPriCol;
+            let flagColor = hostFlagPriCol;
             let flagChance = 210;
 
             if (isAway) {
-              torsoColor =
-                h2 < 620
+              const isNeutralAwayEnd =
+                isNeutralVenue && sp.seat.zone === 'baseline' && sp.seat.tier === 'lower';
+              torsoColor = isNeutralVenue && !isNeutralAwayEnd
+                ? h2 < 280
+                  ? casualJacketCols[(h + h2) % casualJacketCols.length]
+                  : h2 < 640
                   ? visPriCol
-                  : h2 < 800
+                  : h2 < 820
                   ? visDeepCol
-                  : h2 < 900
-                  ? hostWhiteCol
-                  : casualJacketCols[h % casualJacketCols.length];
-              flagColor = h % 2 === 0 ? visPriCol : hostWhiteCol;
-              flagChance = 480;
+                  : visSecCol
+                : h2 < 540
+                ? visPriCol
+                : h2 < 740
+                ? visDeepCol
+                : h2 < 920
+                ? visSecCol
+                : casualJacketCols[h % casualJacketCols.length];
+              flagColor = h % 3 === 0 ? visFlagSecCol : visFlagPriCol;
+              flagChance = isNeutralAwayEnd ? 540 : isNeutralVenue ? 240 : 480;
             } else if (assigned.role === 'vip_executive') {
               torsoColor =
                 h2 < 460
@@ -4109,31 +4175,51 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               flagColor = hostLightCol;
               flagChance = 70;
             } else if (assigned.role === 'home_secondary') {
-              // Authentic mix: ~45% everyday European arena jackets/hoodies + ~55% white/secondary club shirts
-              torsoColor =
-                h2 < 440
+              // Authentic mix: ~45% everyday European arena jackets/hoodies + ~55% secondary/white club shirts
+              torsoColor = hostPalette.isLightPrimary
+                ? h2 < 360
                   ? casualJacketCols[h % casualJacketCols.length]
-                  : h2 < 720
-                  ? hostWhiteCol
-                  : h2 < 880
-                  ? hostLightCol
-                  : hostSecCol;
-              flagColor = h % 2 === 0 ? hostPriCol : hostLightCol;
+                  : h2 < 700
+                  ? hostSecCol
+                  : hostPriCol
+                : h2 < 440
+                ? casualJacketCols[h % casualJacketCols.length]
+                : h2 < 720
+                ? hostWhiteCol
+                : h2 < 880
+                ? hostLightCol
+                : hostSecCol;
+              flagColor = h % 2 === 0 ? hostFlagPriCol : hostFlagSecCol;
             } else {
-              // Regular home fans: ~34% realistic dark/neutral European outerwear + ~66% club colors & whites
-              torsoColor =
-                h2 < 340
+              // Regular home fans: ~34% realistic dark/neutral European outerwear + ~66% club colors
+              torsoColor = hostPalette.isLightPrimary
+                ? h2 < 240
                   ? casualJacketCols[(h + h2) % casualJacketCols.length]
-                  : h2 < 620
+                  : h2 < 600
                   ? hostPriCol
-                  : h2 < 760
-                  ? hostDeepCol
-                  : h2 < 890
-                  ? hostWhiteCol
-                  : h2 < 955
-                  ? hostLightCol
-                  : hostSecCol;
-              flagColor = h % 3 === 0 ? hostPriCol : h % 3 === 1 ? hostLightCol : hostWhiteCol;
+                  : h2 < 900
+                  ? hostSecCol
+                  : hostLightCol
+                : h2 < 340
+                ? casualJacketCols[(h + h2) % casualJacketCols.length]
+                : h2 < 620
+                ? hostPriCol
+                : h2 < 760
+                ? hostDeepCol
+                : h2 < 890
+                ? hostWhiteCol
+                : h2 < 955
+                ? hostLightCol
+                : hostSecCol;
+              flagColor = hostPalette.isLightPrimary
+                ? h % 2 === 0
+                  ? hostFlagPriCol
+                  : hostFlagSecCol
+                : h % 3 === 0
+                ? hostFlagPriCol
+                : h % 3 === 1
+                ? hostLightCol
+                : hostFlagSecCol;
             }
 
             regularFans.push({
@@ -4404,7 +4490,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const boothShellMat = makeToonMat('#1E293B');
         const boothGlowMat = new THREE.MeshBasicMaterial({ color: '#FEF08A' });
         const counterMat = makeToonMat('#F8FAFC');
-        const awningPriMat = makeToonMat(hostPrimary);
+        const awningPriMat = makeToonMat(isNeutralVenue ? '#1E293B' : hostPrimary);
         const awningWhiteMat = makeToonMat('#FFFFFF');
         const vendorApronMat = makeToonMat('#0F172A');
         const vendorHeadMat = makeToonMat('#E5B58B');
@@ -4565,15 +4651,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           stadiumGroup.add(bMesh);
         }
 
-        // Animated Moving Fans (Stair Walkers, Concourse Strollers & Concession Patrons)
+        // Animated Moving Fans (Stair Walkers, Indoor Concourse Strollers, Concession Walkers & Patrons)
+        renderer.domElement.dataset.lifeAgentsCount = String(
+          shouldRenderCrowd ? lifeLayout.agents.length : 0
+        );
         if (shouldRenderCrowd && lifeLayout.agents.length > 0) {
           lifeAgents = lifeLayout.agents;
-          const lifeTorsoGeo = new THREE.BoxGeometry(0.5, 0.62, 0.36);
-          const lifeHeadGeo = new THREE.SphereGeometry(0.21, 8, 7);
-          const lifeCupGeo = new THREE.CylinderGeometry(0.08, 0.06, 0.22, 6);
+          const lifeTorsoGeo = new THREE.BoxGeometry(0.58, 0.7, 0.44);
+          const lifeHeadGeo = new THREE.SphereGeometry(0.24, 9, 8);
+          const lifeCupGeo = new THREE.CylinderGeometry(0.1, 0.075, 0.26, 7);
           const ltMat = makeToonMat('#FFFFFF');
           const lhMat = makeToonMat('#FFFFFF');
-          const lcMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
+          const lcMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
 
           const tInst = new THREE.InstancedMesh(lifeTorsoGeo, ltMat, lifeAgents.length);
           const hInst = new THREE.InstancedMesh(lifeHeadGeo, lhMat, lifeAgents.length);
@@ -4582,10 +4671,17 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           for (let i = 0; i < lifeAgents.length; i++) {
             const ag = lifeAgents[i];
             const pose = evaluateArenaLifeAgent(ag, 0.2);
-            const torsoCol = ag.isAwayFan
+            const agentIsAway = isNeutralVenue ? pose.x >= 0 : ag.isAwayFan;
+            const torsoCol = agentIsAway
+              ? ag.jerseyVariant % 3 === 0
+                ? visSecCol
+                : ag.jerseyVariant % 3 === 1
+                ? visDeepCol
+                : visPriCol
+              : hostPalette.isLightPrimary
               ? ag.jerseyVariant % 2 === 0
-                ? visPriCol
-                : hostWhiteCol
+                ? hostPriCol
+                : hostSecCol
               : ag.jerseyVariant === 0
               ? hostPriCol
               : ag.jerseyVariant === 1
@@ -4597,14 +4693,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               : hostSecCol;
             const headCol = skinColors[ag.skinVariant % skinColors.length];
 
-            lifeDummy.position.set(pose.x, pose.y + 0.34 * ag.heightScale, pose.z);
+            lifeDummy.position.set(pose.x, pose.y + 0.37 * ag.heightScale, pose.z);
             lifeDummy.rotation.set(0, pose.rotY, 0);
             lifeDummy.scale.set(1, ag.heightScale, 1);
             lifeDummy.updateMatrix();
             tInst.setMatrixAt(i, lifeDummy.matrix);
             tInst.setColorAt(i, torsoCol);
 
-            lifeDummy.position.set(pose.x, pose.y + 0.78 * ag.heightScale, pose.z);
+            lifeDummy.position.set(pose.x, pose.y + 0.86 * ag.heightScale, pose.z);
             lifeDummy.rotation.set(0, pose.rotY, 0);
             lifeDummy.scale.set(1, 1, 1);
             lifeDummy.updateMatrix();
@@ -5078,19 +5174,23 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         flashInstancedMesh.instanceMatrix.needsUpdate = true;
       }
 
-      // Lively Moving Arena Fans (climbing/descending aisle stairs, strolling concourses & mingling inside concessions)
+      // Lively Moving Arena Fans (climbing/descending aisle stairs, strolling indoor concourses & walking to/from concessions)
       if (lifeTorsoInst && lifeHeadInst && lifeAgents.length > 0) {
         for (let i = 0; i < lifeAgents.length; i++) {
           const ag = lifeAgents[i];
           const pose = evaluateArenaLifeAgent(ag, elapsedSec);
-          lifeDummy.position.set(pose.x, pose.y + 0.34 * ag.heightScale, pose.z);
-          lifeDummy.rotation.set(0, pose.rotY, 0);
+          const strideLean =
+            ag.role !== 'concession_patron' && pose.bobY > 0.002
+              ? Math.sin(pose.stridePhase) * 0.085
+              : 0;
+          lifeDummy.position.set(pose.x, pose.y + 0.37 * ag.heightScale, pose.z);
+          lifeDummy.rotation.set(0, pose.rotY, strideLean);
           lifeDummy.scale.set(1, ag.heightScale, 1);
           lifeDummy.updateMatrix();
           lifeTorsoInst.setMatrixAt(i, lifeDummy.matrix);
 
-          lifeDummy.position.set(pose.x, pose.y + 0.78 * ag.heightScale, pose.z);
-          lifeDummy.rotation.set(0, pose.rotY, 0);
+          lifeDummy.position.set(pose.x, pose.y + 0.86 * ag.heightScale, pose.z);
+          lifeDummy.rotation.set(0, pose.rotY, strideLean * 0.5);
           lifeDummy.scale.set(1, 1, 1);
           lifeDummy.updateMatrix();
           lifeHeadInst.setMatrixAt(i, lifeDummy.matrix);
@@ -5102,11 +5202,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           for (let ci = 0; ci < lifeCupIndices.length; ci++) {
             const ag = lifeAgents[lifeCupIndices[ci]];
             const pose = evaluateArenaLifeAgent(ag, elapsedSec);
-            const sideX = Math.cos(pose.rotY) * 0.3;
-            const sideZ = -Math.sin(pose.rotY) * 0.3;
+            const sideX = Math.cos(pose.rotY) * 0.34;
+            const sideZ = -Math.sin(pose.rotY) * 0.34;
             lifeDummy.position.set(
               pose.x + sideX,
-              pose.y + 0.48 * ag.heightScale,
+              pose.y + 0.52 * ag.heightScale,
               pose.z + sideZ
             );
             lifeDummy.rotation.set(0, pose.rotY, 0);
@@ -5218,18 +5318,24 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       });
     };
 
+    let loopRunning = false;
     const loop = () => {
-      if (disposed) return;
-      if (propsRef.current.isEmptyInfrastructure) {
+      if (disposed) {
+        loopRunning = false;
+        return;
+      }
+      if (propsRef.current.isEmptyInfrastructure && !propsRef.current.showCrowd) {
+        loopRunning = false;
         drawSingleFrame();
         return;
       }
+      loopRunning = true;
       drawSingleFrame();
       afterDraw(loop);
     };
 
     controls.addEventListener('change', () => {
-      if (propsRef.current.isEmptyInfrastructure) {
+      if (propsRef.current.isEmptyInfrastructure && !propsRef.current.showCrowd) {
         requestRender();
       }
     });
@@ -5251,7 +5357,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         activeCamera.lookAt(controls.target);
         if (controls.enabled) controls.update();
       }
-      requestRender();
+      if (
+        (!propsRef.current.isEmptyInfrastructure || propsRef.current.showCrowd) &&
+        !loopRunning
+      ) {
+        loop();
+      } else {
+        requestRender();
+      }
     };
     rebuildPlayersRef.current = () => {
       buildPlayersAndBall();
@@ -5404,10 +5517,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.arenaModel.fanStrategy,
     props.venueName,
     props.hostClubName,
+    props.hostClubCode,
+    props.visitorClubName,
+    props.visitorClubCode,
+    props.hostKit.primary,
+    props.hostKit.secondary,
+    props.visitorKit.primary,
+    props.visitorKit.secondary,
     props.hostPrimaryHex,
     props.hostSecondaryHex,
     props.visitorPrimaryHex,
+    props.visitorSecondaryHex,
     props.isHomeGame,
+    props.venueMode,
     props.isEmptyInfrastructure,
     props.showCrowd,
     props.scoreHome,
@@ -5481,11 +5603,27 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   }
 
   const canOrbitNow = resolveOrbitInteractiveState(props.orbitEnabled, props.isSimulatingLive);
+  const effectiveVenueMode = props.venueMode ?? (props.isHomeGame ? 'home' : 'away');
+  const resolvedHostPreview = resolveHostFanPalette({
+    hostPrimaryHex: props.hostPrimaryHex,
+    hostSecondaryHex: props.hostSecondaryHex,
+  });
+  const resolvedAwayPreview = resolveAwayFanPalette({
+    hostPrimaryHex: props.hostPrimaryHex,
+    visitorPrimaryHex: props.visitorPrimaryHex,
+    visitorSecondaryHex: props.visitorSecondaryHex,
+  });
 
   return (
     <div
       ref={mountRef}
       data-orbit-state={canOrbitNow ? 'active' : 'locked'}
+      data-venue-mode={effectiveVenueMode}
+      data-host-fan-primary={resolvedHostPreview.primaryHex}
+      data-host-fan-secondary={resolvedHostPreview.secondaryHex}
+      data-away-fan-primary={resolvedAwayPreview.primaryHex}
+      data-away-fan-secondary={resolvedAwayPreview.secondaryHex}
+      data-center-logo-url={effectiveVenueMode === 'neutral' ? '' : props.clubLogoUrl || ''}
       className={`absolute inset-0 w-full h-full ${
         canOrbitNow ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-default'
       }`}

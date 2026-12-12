@@ -109,3 +109,86 @@ test('Champions League Final4 resolves to neutral showcase venue with high capac
   assert.equal(resolved.capacity, 19750);
   assert.equal(resolved.venueContext.interiorId, 'cyber_obsidian_arena');
 });
+
+test('Key Match venue isolates neutral features, preserves home custom features, handles umlaut tri-codes, and avoids forced white color2', () => {
+  const fuechse = {
+    id: 103,
+    name: 'Füchse Berlin',
+    color: '009944',
+    color2: 'ffffff',
+    country: 'GER',
+    stadium: 9000,
+    tier: 1,
+    baseOvr: 92,
+  };
+  const whitePrimaryClub = {
+    id: 104,
+    name: 'THW Kiel',
+    color: 'ffffff',
+    color2: undefined,
+    country: 'GER',
+    stadium: 10285,
+    tier: 1,
+    baseOvr: 91,
+  };
+
+  // Neutral Supercup must NOT inherit user's open-corners/no-jumbotron home toggles, and Füchse Berlin must not turn into 'FCH'
+  const neutralRes = resolveKeyMatchArenaContext({
+    matchData: {
+      type: 'domestic_supercup',
+      isAway: false,
+      playerClubName: whitePrimaryClub.name,
+      opponentName: fuechse.name,
+      opponentOvr: fuechse.baseOvr,
+    },
+    playerClub: whitePrimaryClub,
+    oppClub: fuechse,
+    hostArena: 'SAP Arena, Mannheim',
+    hostCapacity: 13200,
+    isDecisionDay: false,
+    isAmateurCup: false,
+    userInteriorFeatures: {
+      filledCorners: false,
+      centerJumbotron: false,
+      vipSuites: false,
+      standingTerrace: true,
+    },
+  });
+
+  assert.equal(neutralRes.venueMode, 'neutral');
+  assert.equal(neutralRes.venueContext.features.filledCorners, true);
+  assert.equal(neutralRes.venueContext.features.centerJumbotron, true);
+  assert.equal(neutralRes.venueContext.features.standingTerrace, false);
+  assert.notEqual(neutralRes.venueContext.visitorClubCode, 'FCH');
+  assert.equal(neutralRes.venueContext.visitorClubCode, 'FBE');
+  // White-primary club without color2 gets dark contrast secondary rather than forced #FFFFFF on #FFFFFF
+  assert.notEqual(neutralRes.venueContext.hostSecondaryHex.toUpperCase(), '#FFFFFF');
+
+  // Home Cup QF MUST preserve the user's custom interior features on venueContext.features
+  const homeRes = resolveKeyMatchArenaContext({
+    matchData: {
+      type: 'cup_qf',
+      isAway: false,
+      playerClubName: magdeburg.name,
+      opponentName: fuechse.name,
+      opponentOvr: fuechse.baseOvr,
+    },
+    playerClub: magdeburg,
+    oppClub: fuechse,
+    hostArena: 'GETEC Arena, Magdeburg',
+    hostCapacity: 6600,
+    isDecisionDay: false,
+    isAmateurCup: false,
+    userInteriorFeatures: {
+      filledCorners: true,
+      standingTerrace: true,
+      centerJumbotron: false,
+    },
+  });
+
+  assert.equal(homeRes.venueMode, 'home');
+  assert.equal(homeRes.venueContext.features.filledCorners, true);
+  assert.equal(homeRes.venueContext.features.standingTerrace, true);
+  assert.equal(homeRes.venueContext.features.centerJumbotron, false);
+});
+

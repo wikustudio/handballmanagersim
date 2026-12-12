@@ -496,17 +496,18 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       keyMatchVenue.venueContext.hostPrimaryHex,
       keyMatchVenue.venueContext.hostSecondaryHex,
       keyMatchVenue.venueContext.visitorPrimaryHex,
-      '#FFFFFF'
+      keyMatchVenue.venueContext.visitorSecondaryHex
     );
     return buildArenaArchitectureModel({
       capacity: keyMatchVenue.venueContext.capacity,
       attendance: keyMatchVenue.venueContext.attendance,
       interiorId: keyMatchVenue.venueContext.interiorId,
       designId: keyMatchVenue.venueContext.designId,
-      interiorFeatures: keyMatchVenue.venueContext.interiorFeatures,
+      interiorFeatures: keyMatchVenue.venueContext.features,
       clubColors,
       customConfig: keyMatchVenue.venueContext.customConfig,
-      fanStrategy: clubState?.fanStrategy,
+      vipEnabled: keyMatchVenue.venueMode === 'home' && clubState?.fanStrategy === 'corporate',
+      fanStrategy: keyMatchVenue.venueMode === 'home' ? clubState?.fanStrategy : 'balanced',
     });
   }, [keyMatchVenue, clubState?.fanStrategy]);
 
@@ -1919,7 +1920,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
                 hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
                 visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
-                isHomeGame={keyMatchVenue.venueMode !== 'away'}
+                visitorSecondaryHex={keyMatchVenue.venueContext.visitorSecondaryHex}
+                isHomeGame={keyMatchVenue.venueMode === 'home'}
+                venueMode={keyMatchVenue.venueMode}
                 cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
                 cameraMode={arenaCamera}
                 orbitEnabled={false}
@@ -1928,11 +1931,17 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 isEmptyInfrastructure={false}
                 showCrowd={true}
                 isSimulatingLive={true}
-                sponsors={keyMatchSponsors}
-                kitMakerLabel={kitMakerDeal?.brandName}
+                sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : []}
+                kitMakerLabel={keyMatchVenue.venueMode === 'home' ? kitMakerDeal?.brandName : undefined}
                 scoreHome={arenaScoreHome}
                 scoreVisitor={arenaScoreVisitor}
-                clubLogoUrl={playerClub?.logo}
+                clubLogoUrl={
+                  keyMatchVenue.venueMode === 'home'
+                    ? playerClub?.logo
+                    : keyMatchVenue.venueMode === 'away'
+                    ? oppClub?.logo || matchData.opponentLogo
+                    : undefined
+                }
                 stakesBoost={1.35}
               />
 
@@ -2098,7 +2107,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
                 hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
                 visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
-                isHomeGame={keyMatchVenue.venueMode !== 'away'}
+                visitorSecondaryHex={keyMatchVenue.venueContext.visitorSecondaryHex}
+                isHomeGame={keyMatchVenue.venueMode === 'home'}
+                venueMode={keyMatchVenue.venueMode}
                 cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
                 cameraMode="endzone"
                 orbitEnabled={false}
@@ -2107,11 +2118,17 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 isEmptyInfrastructure={false}
                 showCrowd={true}
                 isSimulatingLive={true}
-                sponsors={keyMatchSponsors}
-                kitMakerLabel={kitMakerDeal?.brandName}
+                sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : []}
+                kitMakerLabel={keyMatchVenue.venueMode === 'home' ? kitMakerDeal?.brandName : undefined}
                 scoreHome={arenaScoreHome}
                 scoreVisitor={arenaScoreVisitor}
-                clubLogoUrl={playerClub?.logo}
+                clubLogoUrl={
+                  keyMatchVenue.venueMode === 'home'
+                    ? playerClub?.logo
+                    : keyMatchVenue.venueMode === 'away'
+                    ? oppClub?.logo || matchData.opponentLogo
+                    : undefined
+                }
                 stakesBoost={1.6}
               />
               <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">

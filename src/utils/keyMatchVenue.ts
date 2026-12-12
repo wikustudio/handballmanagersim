@@ -8,6 +8,7 @@ import {
   resolveDefaultArenaInterior,
   resolveMatchdayVenueContext,
 } from './arenaArchitecture';
+import { getClubTriCode } from './courtsideStats';
 import type { ArenaVenueCustomConfig } from '../types';
 
 export type KeyMatchVenueMode = 'home' | 'away' | 'neutral';
@@ -137,22 +138,34 @@ export function resolveKeyMatchArenaContext(params: {
     resolvedCapacity * (venueMode === 'neutral' ? 0.99 : isDecisionDay ? 0.98 : 0.95)
   );
 
-  const userCode = String(playerClub?.shortName || playerClub?.name || 'HOM')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .slice(0, 3)
-    .toUpperCase() || 'HOM';
-  const oppCode = String(oppClub?.shortName || matchData?.opponentName || 'AWY')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .slice(0, 3)
-    .toUpperCase() || 'AWY';
+  const resolveCleanCode = (shortName: unknown, fullName: string, fallback: string): string => {
+    const rawShort = typeof shortName === 'string' ? shortName.trim() : '';
+    if (/^[A-Za-zÄÖÜäöüß0-9]{2,4}$/.test(rawShort)) {
+      return rawShort.slice(0, 3).toUpperCase();
+    }
+    return getClubTriCode(fullName || fallback);
+  };
+
+  const userName = playerClub?.name || matchData?.playerClubName || 'Your Club';
+  const oppName = oppClub?.name || matchData?.opponentName || 'Opponent';
+  const userCode = resolveCleanCode(playerClub?.shortName, userName, 'HOM');
+  const oppCode = resolveCleanCode(oppClub?.shortName, oppName, 'AWY');
+
+  const neutralShowcaseFeatures: Partial<ArenaInteriorFeatures> = {
+    filledCorners: true,
+    vipSuites: true,
+    pressSeats: true,
+    centerJumbotron: true,
+    standingTerrace: false,
+  };
 
   const baseCtx = resolveMatchdayVenueContext({
     isHomeGame: venueMode !== 'away',
     userClub: {
       id: playerClub?.id ?? 'user',
-      name: playerClub?.name || matchData?.playerClubName || 'Your Club',
+      name: userName,
       color: playerClub?.color || '#009036',
-      color2: playerClub?.color2 || '#FFFFFF',
+      color2: playerClub?.color2 || undefined,
       country: playerClub?.country || 'GER',
       kits: playerClub?.kits,
     },
@@ -168,14 +181,14 @@ export function resolveKeyMatchArenaContext(params: {
       venueMode === 'neutral'
         ? 'championship_taraflex'
         : userDesignId || resolveDefaultArenaDesign(playerClub),
-    userFeatures: userInteriorFeatures,
+    userFeatures: venueMode === 'neutral' ? neutralShowcaseFeatures : userInteriorFeatures,
     userCustomConfig: venueMode === 'neutral' ? undefined : userClubCustomConfig,
     opponent: {
       id: oppClub?.id ?? 'opp',
-      name: oppClub?.name || matchData?.opponentName || 'Opponent',
+      name: oppName,
       code: oppCode,
       color: oppClub?.color || '#C83232',
-      color2: oppClub?.color2 || '#FFFFFF',
+      color2: oppClub?.color2 || undefined,
       country: oppClub?.country || playerClub?.country || 'GER',
       stadium: oppCapacity,
       arenaName: oppArena || hostArena,

@@ -3,6 +3,7 @@ import { ArenaVenueCustomConfig, GameState, Language } from '../types';
 import {
   CourtsideAnalytics,
   LiveSeasonProgress,
+  getClubTriCode,
   resolveArenaColorScheme,
   resolveMatchdayCtaState,
 } from '../utils/courtsideStats';
@@ -145,6 +146,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     opponentName: string;
     opponentColor?: string;
     opponentColor2?: string;
+    opponentLogo?: string;
     opponentStadium?: number;
     opponentCountry?: string;
   } | null>(null);
@@ -174,6 +176,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         opponentName: fixture.opponent.name,
         opponentColor: fixture.opponent.color,
         opponentColor2: fixture.opponent.color2,
+        opponentLogo: fixture.opponent.logo,
         opponentStadium: fixture.opponent.stadium,
         opponentCountry: fixture.opponent.country,
       });
@@ -312,9 +315,15 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         opponent: {
           id: liveFixtureState?.opponentId ?? analytics.featuredMatch.opponentId,
           name: oppNameResolved,
-          code: analytics.featuredMatch.opponentCode,
-          color: liveFixtureState?.opponentColor || analytics.featuredMatch.opponentColor,
-          color2: liveFixtureState?.opponentColor2 || analytics.featuredMatch.opponentColor2,
+          code: liveFixtureState
+            ? getClubTriCode(oppNameResolved)
+            : analytics.featuredMatch.opponentCode,
+          color: liveFixtureState
+            ? liveFixtureState.opponentColor || '#1E293B'
+            : analytics.featuredMatch.opponentColor,
+          color2: liveFixtureState
+            ? liveFixtureState.opponentColor2
+            : analytics.featuredMatch.opponentColor2,
           country: oppCountryResolved,
           stadium: liveFixtureState?.opponentStadium ?? analytics.featuredMatch.opponentStadium,
           arenaName: oppRealArenaName,
@@ -488,6 +497,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             hostPrimaryHex={venueContext.hostPrimaryHex}
             hostSecondaryHex={venueContext.hostSecondaryHex}
             visitorPrimaryHex={venueContext.visitorPrimaryHex}
+            visitorSecondaryHex={venueContext.visitorSecondaryHex}
             isHomeGame={true}
             cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
             cameraMode={camera}
@@ -652,7 +662,9 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         hostPrimaryHex={venueContext.hostPrimaryHex}
         hostSecondaryHex={venueContext.hostSecondaryHex}
         visitorPrimaryHex={venueContext.visitorPrimaryHex}
+        visitorSecondaryHex={venueContext.visitorSecondaryHex}
         isHomeGame={effectiveIsHomeGame}
+        venueMode={effectiveIsHomeGame ? 'home' : 'away'}
         cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
         cameraMode={camera}
         orbitEnabled={!isSimulatingLive}
@@ -661,11 +673,15 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         isEmptyInfrastructure={isEmptyInfrastructure}
         showCrowd={effectiveShowCrowd}
         isSimulatingLive={isSimulatingLive}
-        sponsors={activeSponsors}
-        kitMakerLabel={activeKitMaker.displayName}
+        sponsors={effectiveIsHomeGame ? activeSponsors : []}
+        kitMakerLabel={effectiveIsHomeGame ? activeKitMaker.displayName : undefined}
         scoreHome={scoreHome}
         scoreVisitor={scoreVisitor}
-        clubLogoUrl={club?.logo || analytics.clubLogo}
+        clubLogoUrl={
+          effectiveIsHomeGame
+            ? club?.logo || analytics.clubLogo
+            : liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
+        }
         stakesBoost={Math.min(
           0.65,
           stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)

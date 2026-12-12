@@ -1495,19 +1495,31 @@ export function buildCourtsideAnalytics(
 
   // 4. Featured Matchup, Scoreboard & Color Matching
   const liveFix = isCurrentActiveSeason ? liveProgress?.latestFixture : undefined;
+  const liveClubFallback = liveFix
+    ? registryPool.find(
+        (c) =>
+          (liveFix.opponentId !== undefined && String(c.id) === String(liveFix.opponentId)) ||
+          (c.name && liveFix.opponentName && c.name.toLowerCase() === liveFix.opponentName.toLowerCase())
+      ) ||
+      ALL_CLUBS.find(
+        (c) =>
+          (liveFix.opponentId !== undefined && String(c.id) === String(liveFix.opponentId)) ||
+          (c.name && liveFix.opponentName && c.name.toLowerCase() === liveFix.opponentName.toLowerCase())
+      )
+    : undefined;
   const primaryOpp = liveFix
     ? {
         id: `fix-live-${liveProgress?.matchday}`,
-        opponentId: liveFix.opponentId,
+        opponentId: liveFix.opponentId ?? liveClubFallback?.id,
         opponentName: liveFix.opponentName,
         opponentShort: getShortClubLabel(liveFix.opponentName),
         opponentCode: getClubTriCode(liveFix.opponentName),
-        opponentColor: liveFix.opponentColor || '#1E293B',
-        opponentColor2: liveFix.opponentColor2,
-        opponentLogo: liveFix.opponentLogo,
-        opponentFallbackLogo: liveFix.opponentFallbackLogo,
+        opponentColor: liveFix.opponentColor || liveClubFallback?.color || '#1E293B',
+        opponentColor2: liveFix.opponentColor2 ?? liveClubFallback?.color2,
+        opponentLogo: liveFix.opponentLogo || liveClubFallback?.logo,
+        opponentFallbackLogo: liveFix.opponentFallbackLogo || liveClubFallback?.fallbackLogo,
         opponentOvr: liveFix.opponentOvr || avgPeerOvr,
-        opponentStadium: liveFix.opponentStadium,
+        opponentStadium: liveFix.opponentStadium ?? liveClubFallback?.stadium,
         isHome: liveFix.isHome ?? true,
         dayLabel: 'Live',
         timeLabel: 'Live',
@@ -1520,8 +1532,8 @@ export function buildCourtsideAnalytics(
         opponentName: 'THW Kiel',
         opponentShort: 'Kiel',
         opponentCode: 'KIE',
-        opponentColor: '#1E293B',
-        opponentColor2: '#FFFFFF',
+        opponentColor: '#FFFFFF',
+        opponentColor2: '#000000',
         opponentLogo: undefined,
         opponentFallbackLogo: undefined,
         opponentOvr: 84,

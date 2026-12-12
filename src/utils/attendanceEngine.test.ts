@@ -558,4 +558,33 @@ test('Non-capped attendance fluctuates across matchdays, opponents, derbies & se
   assert.equal(soldOutArchive, 10285);
 });
 
+test('populateArenaSeatsRanked splits neutral final venues 50/50 across host and visitor halves', () => {
+  const baseSeats = buildSyntheticBowlSeats();
+  const splitSeats: RankableArenaSeat[] = baseSeats.map((s, idx) => ({
+    ...s,
+    isVisitorHalf: idx % 2 === 1,
+  }));
 
+  const neutralMap = populateArenaSeatsRanked(splitSeats, {
+    occupancyRatio: 0.99,
+    fanStrategy: 'ultras',
+    isEuropeanCulture: true,
+    isNeutralVenue: true,
+    seed: 2026,
+  });
+
+  let hostSideCount = 0;
+  let awaySideCount = 0;
+  for (const a of neutralMap.values()) {
+    if (!a.occupied || a.role === 'vip_executive') continue;
+    if (a.role === 'away_fan') awaySideCount++;
+    else hostSideCount++;
+  }
+
+  const totalNonVip = hostSideCount + awaySideCount;
+  const awayShare = awaySideCount / Math.max(1, totalNonVip);
+  assert.ok(
+    awayShare >= 0.42 && awayShare <= 0.58,
+    `Expected balanced ~50/50 neutral crowd split, got away share ${(awayShare * 100).toFixed(1)}%`
+  );
+});

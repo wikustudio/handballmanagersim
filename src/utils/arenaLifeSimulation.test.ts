@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildArenaLifeLayout,
   evaluateArenaLifeAgent,
+  resolveArenaLifeTrafficCounts,
   resolveArenaSponsorSignage,
   resolveConcessionScaleProfile,
   resolveOrbitInteractiveState,
@@ -135,6 +136,7 @@ describe('arenaLifeSimulation', () => {
 
       const roles = new Set(layout.agents.map((a) => a.role));
       assert.ok(roles.has('stair_walker'), `${bowlGeometry} should include stair walkers`);
+      assert.ok(roles.has('concession_walker'), `${bowlGeometry} should include concession walkers`);
       assert.ok(roles.has('concession_patron'), `${bowlGeometry} should include concession patrons`);
       assert.ok(roles.has('concourse_stroller'), `${bowlGeometry} should include concourse strollers`);
     }
@@ -330,4 +332,162 @@ describe('arenaLifeSimulation', () => {
     assert.equal(Math.abs(eastStair.endX), Math.abs(westStair.endX));
     assert.equal(eastStair.endY, westStair.endY);
   });
+
+  it('never leaks user kit maker or home sponsors onto away or neutral arenas', () => {
+    const awayPanels = resolveArenaSponsorSignage({
+      sponsors: [{ slot: 0, name: 'My Home Sponsor', tierTag: 'Megadeal' }],
+      kitMakerLabel: 'Hummel',
+      hostClubName: 'THW Kiel',
+      isHomeGame: false,
+      venueMode: 'away',
+    });
+    const awayLabels = awayPanels.map((p) => p.label);
+    assert.ok(!awayLabels.includes('HUMMEL'), 'User kit maker must not leak onto away arena boards');
+    assert.ok(!awayLabels.includes('MY HOME SPONSOR'), 'User sponsors must not leak onto away arena boards');
+    assert.ok(awayLabels.includes('THW KIEL'), 'Away arena boards should display the away host club');
+
+    const neutralPanels = resolveArenaSponsorSignage({
+      sponsors: [{ slot: 0, name: 'My Home Sponsor', tierTag: 'Megadeal' }],
+      kitMakerLabel: 'Hummel',
+      hostClubName: 'SC Magdeburg',
+      isHomeGame: false,
+      venueMode: 'neutral',
+    });
+    const neutralLabels = neutralPanels.map((p) => p.label);
+    assert.ok(!neutralLabels.includes('HUMMEL'), 'User kit maker must not appear on neutral final boards');
+    assert.ok(!neutralLabels.includes('MY HOME SPONSOR'), 'User sponsors must not appear on neutral final boards');
+    assert.ok(!neutralLabels.includes('SC MAGDEBURG'), 'Single club name must not dominate neutral final boards');
+    assert.ok(neutralLabels.includes('CHAMPIONSHIP FINAL'));
+  });
+
+  it('scales indoor walkers and concession traffic monotonically with attendance occupancy and arena capacity', () => {
+    const empty = resolveArenaLifeTrafficCounts({
+      occupancyRatio: 0,
+      capacity: 10000,
+      stairFlightCount: 8,
+      boothCount: 4,
+    });
+    assert.equal(empty.stairWalkersPerFlight, 0);
+    assert.equal(empty.indoorStrollers, 0);
+    assert.equal(empty.concessionWalkersPerBooth, 0);
+    assert.equal(empty.exteriorPromenadeWalkers, 0);
+    assert.equal(empty.concessionPatronsPerBooth, 0);
+
+    const lowOcc = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 10000,
+      lowerRows: 7,
+      endLowerRows: 5,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      occupancyRatio: 0.25,
+      seed: 51,
+    });
+    const midOcc = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 10000,
+      lowerRows: 7,
+      endLowerRows: 5,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      occupancyRatio: 0.6,
+      seed: 51,
+    });
+    const highOcc = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 10000,
+      lowerRows: 7,
+      endLowerRows: 5,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      occupancyRatio: 0.95,
+      seed: 51,
+    });
+    assert.ok(
+      lowOcc.agents.length < midOcc.agents.length && midOcc.agents.length < highOcc.agents.length,
+      `Expected monotonic attendance scaling: ${lowOcc.agents.length} < ${midOcc.agents.length} < ${highOcc.agents.length}`
+    );
+
+    const smallHall = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 2000,
+      scaleTierId: 'sportshalle',
+      lowerRows: 4,
+      endLowerRows: 3,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      occupancyRatio: 0.85,
+      seed: 88,
+    });
+    const midArena = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 6600,
+      scaleTierId: 'bundesliga_cauldron',
+      lowerRows: 6,
+      endLowerRows: 5,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      occupancyRatio: 0.85,
+      seed: 88,
+    });
+    const megaDome = buildArenaLifeLayout({
+      bowlGeometry: 'multi_purpose_bowl',
+      capacity: 19500,
+      scaleTierId: 'pinnacle_dome',
+      lowerRows: 8,
+      endLowerRows: 7,
+      rowStepH: 0.64,
+      rowStepD: 1.05,
+      occupancyRatio: 0.85,
+      seed: 88,
+    });
+    assert.ok(
+      smallHall.agents.length < midArena.agents.length &&
+        midArena.agents.length < megaDome.agents.length,
+      `Expected monotonic capacity scaling: ${smallHall.agents.length} < ${midArena.agents.length} < ${megaDome.agents.length}`
+    );
+  });
+
+  it('walks indoor strollers across all 4 orthogonal concourse sides and animates concession walkers along real paths', () => {
+    const ortho = buildArenaLifeLayout({
+      bowlGeometry: 'euro_cauldron',
+      capacity: 9500,
+      scaleTierId: 'bundesliga_cauldron',
+      lowerRows: 7,
+      endLowerRows: 6,
+      rowStepH: 0.68,
+      rowStepD: 1.05,
+      occupancyRatio: 0.88,
+      seed: 314,
+    });
+
+    const strollers = ortho.agents.filter((a) => a.role === 'concourse_stroller');
+    assert.ok(strollers.some((a) => a.startZ > 10), 'Orthogonal bowls should include South indoor concourse walkers');
+    assert.ok(strollers.some((a) => a.startZ < -10), 'Orthogonal bowls should include North indoor concourse walkers');
+    assert.ok(strollers.some((a) => a.startX > 20), 'Orthogonal bowls should include East indoor concourse walkers');
+    assert.ok(strollers.some((a) => a.startX < -20), 'Orthogonal bowls should include West indoor concourse walkers');
+
+    const boothWalker = ortho.agents.find(
+      (a) => a.role === 'concession_walker' && a.midX !== undefined
+    );
+    assert.ok(boothWalker, 'Expected an archway-to-concession walker with mid-waypoint');
+
+    const p0 = evaluateArenaLifeAgent(boothWalker, 0.5);
+    const pMid = evaluateArenaLifeAgent(boothWalker, 3.2);
+    const pLater = evaluateArenaLifeAgent(boothWalker, 6.4);
+    for (const pose of [p0, pMid, pLater]) {
+      assert.ok(Number.isFinite(pose.x));
+      assert.ok(Number.isFinite(pose.y));
+      assert.ok(Number.isFinite(pose.z));
+      assert.ok(Number.isFinite(pose.rotY));
+    }
+    const maxStep = Math.max(
+      Math.hypot(pMid.x - p0.x, pMid.z - p0.z),
+      Math.hypot(pLater.x - pMid.x, pLater.z - pMid.z),
+      Math.hypot(pLater.x - p0.x, pLater.z - p0.z)
+    );
+    assert.ok(maxStep > 1.0, `Concession walker should walk visibly along path (moved ${maxStep.toFixed(2)}m)`);
+  });
 });
+
+

@@ -68,6 +68,8 @@ export interface RankableArenaSeat {
   isAwayBenchPocket?: boolean;
   /** True for lower behind-goal home supporter standing/ultras wall */
   isHomeUltrasEnd?: boolean;
+  /** True when the seat sits on the visitor/east half of the bowl (x >= 0), used for 50/50 neutral finals */
+  isVisitorHalf?: boolean;
   /** Section index for subtle natural per-section variation */
   sectionIndex: number;
   /** Seat column index along the row for deterministic 2-4 person pair-clustering */
@@ -403,6 +405,7 @@ export function populateArenaSeatsRanked(
     occupancyRatio: number;
     fanStrategy?: FanStrategy | string;
     isEuropeanCulture?: boolean;
+    isNeutralVenue?: boolean;
     seed?: number;
   }
 ): Map<number, RankedSeatAssignment> {
@@ -413,6 +416,7 @@ export function populateArenaSeatsRanked(
   const clampedOcc = Math.max(0, Math.min(1, options.occupancyRatio));
   const strat = (options.fanStrategy || 'balanced') as FanStrategy;
   const seed = options.seed ?? 41;
+  const isNeutral = Boolean(options.isNeutralVenue);
   const targetFilled = clampedOcc <= 0.001 ? 0 : clampedOcc >= 0.999 ? total : Math.round(total * clampedOcc);
 
   const scored = seats.map((seat) => ({
@@ -441,7 +445,35 @@ export function populateArenaSeatsRanked(
     const r = deterministicHash(seat.id, seat.colIndex * 5, seat.rowIndex * 3, seed + 101);
     let role: SeatOccupantRole = 'home_primary';
 
-    if (seat.isAwayBenchPocket) {
+    if (isNeutral) {
+      // Neutral Finals (Supercup / Cup Final / Final4): balanced 50/50 stadium split
+      const onVisitorHalf =
+        seat.isVisitorHalf !== undefined
+          ? seat.isVisitorHalf
+          : Boolean(seat.isAwayBenchPocket || (seat.zone === 'baseline' && !seat.isHomeUltrasEnd));
+
+      if (seat.tier === 'club' || seat.zone === 'club_vip') {
+        role =
+          r < 0.6
+            ? 'vip_executive'
+            : onVisitorHalf
+            ? 'away_fan'
+            : r < 0.82
+            ? 'home_primary'
+            : 'home_secondary';
+      } else if (seat.zone === 'baseline' && seat.tier === 'lower') {
+        // Dedicated passionate supporter wall behind each team's goal
+        role = onVisitorHalf
+          ? 'away_fan'
+          : r < 0.86
+          ? 'ultras_supporter'
+          : 'home_secondary';
+      } else if (onVisitorHalf) {
+        role = 'away_fan';
+      } else {
+        role = r < 0.24 ? 'home_secondary' : 'home_primary';
+      }
+    } else if (seat.isAwayBenchPocket) {
       role = r < 0.92 ? 'away_fan' : 'home_primary';
     } else if (seat.tier === 'club' || seat.zone === 'club_vip' || (strat === 'corporate' && seat.tier === 'courtside')) {
       role = r < 0.68 ? 'vip_executive' : r < 0.88 ? 'home_primary' : 'home_secondary';
