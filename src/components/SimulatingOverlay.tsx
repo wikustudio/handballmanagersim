@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { t } from '../data/translations';
 import { Language, GameState } from '../types';
@@ -856,7 +856,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     onLiveFixtureChangeRef.current = onLiveFixtureChange;
   }, [onLiveFixtureChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (currentFixture && onLiveFixtureChangeRef.current) {
       onLiveFixtureChangeRef.current(currentFixture, matchday, targetEnd, {
         matchday,

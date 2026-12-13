@@ -32,6 +32,7 @@ interface BoardroomTableCardProps {
   archetype: string;
   skillPoints: number;
   impactScore: number;
+  boardConfidence?: number;
   immunityShields: number;
   reputation: number;
   mediaScore: number;
@@ -420,6 +421,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
   clubFallbackLogo,
   managerName,
   impactScore,
+  boardConfidence,
   reputation,
   mediaScore,
   trophyTotal,
@@ -431,13 +433,14 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [camera, setCamera] = useState<BoardroomCameraMode>('isometric');
+  const effectiveTrust = Math.max(0, Math.min(100, Math.round(boardConfidence ?? impactScore)));
 
   const boardModel: BoardroomArchitectureModel = useMemo(
     () =>
       buildBoardroomArchitectureModel({
         tier: club?.tier ?? 1,
         isPublic: Boolean(club?.isPublic),
-        impactScore,
+        impactScore: effectiveTrust,
         reputation,
         mediaPressure: mediaScore,
         signedSponsorCount,
@@ -450,7 +453,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     [
       club?.tier,
       club?.isPublic,
-      impactScore,
+      effectiveTrust,
       reputation,
       mediaScore,
       signedSponsorCount,
@@ -481,7 +484,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
   const scenePropsRef = useRef({
     boardModel,
     clubShortName,
-    impactScore,
+    impactScore: effectiveTrust,
     reputation,
     mediaScore,
     trophyTotal,
@@ -493,7 +496,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     scenePropsRef.current = {
       boardModel,
       clubShortName,
-      impactScore,
+      impactScore: effectiveTrust,
       reputation,
       mediaScore,
       trophyTotal,
@@ -504,7 +507,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
   }, [
     boardModel,
     clubShortName,
-    impactScore,
+    effectiveTrust,
     reputation,
     mediaScore,
     trophyTotal,
@@ -1085,15 +1088,15 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
         <button
           type="button"
           onClick={onOpenImpact}
-          aria-label={`Board mood ${boardModel.moodLabel}, Trust ${impactScore}%`}
+          aria-label={`Board mood ${boardModel.moodLabel}, Trust ${effectiveTrust}%`}
           className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3 sm:px-3.5 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-2 text-[11px] font-semibold text-[#14161D] transition cursor-pointer whitespace-nowrap touch-manipulation"
         >
           <span
             aria-hidden="true"
             className={`w-2 h-2 rounded-full shrink-0 ${
-              impactScore >= 65
+              effectiveTrust >= 65
                 ? 'bg-emerald-500'
-                : impactScore >= 40
+                : effectiveTrust >= 40
                 ? 'bg-amber-500'
                 : 'bg-rose-500'
             }`}
@@ -1102,7 +1105,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
           <span aria-hidden="true" className="text-[#8A8F9D]">
             ·
           </span>
-          <span className="font-bold tabular-nums">Trust {impactScore}%</span>
+          <span className="font-bold tabular-nums">Trust {effectiveTrust}%</span>
         </button>
       </div>
     </section>

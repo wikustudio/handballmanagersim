@@ -219,6 +219,7 @@ export interface CourtsideAnalytics {
     philosophy: string;
     careerWinRate: number;
     tenureYears: number;
+    completedSeasonsAtClub: number;
     coachHeat: number;
     skillPoints: number;
   };
@@ -1290,8 +1291,13 @@ export function buildCourtsideAnalytics(
       fullLeagueTable
     );
     rankPos = fullLeagueTable.find((r) => r.isUser)?.pos || rankPos;
-  } else if (isCurrentActiveSeason && !isFirstHalf) {
-    // Mid-season (Winter Break completed, awaiting 2nd half simulation)
+  } else if (
+    isCurrentActiveSeason &&
+    (!isFirstHalf ||
+      (Array.isArray((state?.pendingSeasonState as any)?._meta?.firstHalfOutcomes) &&
+        (state?.pendingSeasonState as any)._meta.firstHalfOutcomes.length > 0))
+  ) {
+    // Mid-season (1st half simulated — either during cup/event modals or after Winter Break, awaiting 2nd half)
     const pendingMeta = (state?.pendingSeasonState as any)?._meta;
     const fhOutcomes: ('W' | 'D' | 'L')[] | undefined = pendingMeta?.firstHalfOutcomes;
     const midStats = (state as any)?.midSeasonStats;
@@ -1843,12 +1849,17 @@ export function buildCourtsideAnalytics(
       : coachName.slice(0, 2).toUpperCase();
   const totalCareerMatches = state?.totals?.matches || 0;
   const totalCareerWins = state?.totals?.wins || 0;
-  const careerWinRate =
-    totalCareerMatches > 0
-      ? Math.round((totalCareerWins / totalCareerMatches) * 100)
-      : gamesPlayed > 0
-      ? Math.round(winRateNum)
-      : 0;
+  const careerWinRate = computeCareerWinRatePct({
+    totalCareerMatches,
+    totalCareerWins,
+    currentSeasonGames: gamesPlayed,
+    currentSeasonWins: wins,
+    isCurrentActiveSeason,
+    isSeasonArchived: Boolean(matchedHistory),
+  });
+
+  const completedSeasonsAtClub = Math.max(0, state?.tenureYears || 0);
+  const currentSeasonAtClub = completedSeasonsAtClub + 1;
 
   const coachSummary = {
     gmName,
@@ -1864,7 +1875,8 @@ export function buildCourtsideAnalytics(
     tactic,
     philosophy,
     careerWinRate,
-    tenureYears: state?.tenureYears || 1,
+    tenureYears: currentSeasonAtClub,
+    completedSeasonsAtClub,
     coachHeat: Math.round(state?.coachHeat ?? 18),
     skillPoints: state?.skillPoints || 0,
   };
@@ -2040,4 +2052,51 @@ export function isClubInActiveRelegationZone(params: {
   const relegationLine = leagueSize - relegationSlots + 1;
   return rankPos >= relegationLine;
 }
+
+/**
+ * Computes the manager's career-to-date win percentage.
+ * During an active unarchived season, state.totals only reflects completed prior seasons
+ * plus mid-season key matches (Supercup/Cups), while live/1st-half league games reside
+ * in currentSeasonGames/currentSeasonWins until end-of-season archive. Combining both
+ * ensures mid-season Win % never drops to cup-only games.
+ */
+export function computeCareerWinRatePct(params: {
+  totalCareerMatches: number;
+  totalCareerWins: number;
+  currentSeasonGames: number;
+  currentSeasonWins: number;
+  isCurrentActiveSeason: boolean;
+  isSeasonArchived: boolean;
+}): number {
+  const baseMatches = Math.max(0, Math.round(params.totalCareerMatches || 0));
+  const baseWins = Math.max(0, Math.round(params.totalCareerWins || 0));
+  const addCurrentLeague = params.isCurrentActiveSeason && !params.isSeasonArchived;
+  const combinedMatches =
+    baseMatches + (addCurrentLeague ? Math.max(0, Math.round(params.currentSeasonGames || 0)) : 0);
+  const combinedWins =
+    baseWins + (addCurrentLeague ? Math.max(0, Math.round(params.currentSeasonWins || 0)) : 0);
+  if (combinedMatches <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((combinedWins / combinedMatches) * 100)));
+}
+
+/**
+ * Resolves the manager's Job Market career standing label from authoritative
+ * Board Confidence (with Club Impact as secondary safeguard) so newly appointed
+ * managers starting with high Board Confidence (70–85%) appear In Good Standing.
+ */
+export function resolveBoardCareerStanding(
+  boardConfidence: number,
+  impactScore: number = 50
+): 'In Good Standing' | 'Under Review' | 'Hot Seat' {
+  const trust = Math.max(0, Math.min(100, Math.round(boardConfidence)));
+  const impact = Math.max(0, Math.min(100, Math.round(impactScore)));
+  if (trust >= 65 || (trust >= 55 && impact >= 55)) {
+    return 'In Good Standing';
+  }
+  if (trust >= 40) {
+    return 'Under Review';
+  }
+  return 'Hot Seat';
+}
+
 

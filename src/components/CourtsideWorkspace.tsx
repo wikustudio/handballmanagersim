@@ -19,7 +19,11 @@ import {
   getLeagueScaledVal,
   MANAGER_SKILLS,
 } from '../data/gameConstants';
-import { buildCourtsideAnalytics, LiveSeasonProgress } from '../utils/courtsideStats';
+import {
+  buildCourtsideAnalytics,
+  LiveSeasonProgress,
+  resolveBoardCareerStanding,
+} from '../utils/courtsideStats';
 import {
   ARENA_BOARD_OPTIONS,
   ARENA_DESIGN_LIST,
@@ -990,6 +994,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 isFirstHalf={isFirstHalf}
                 hasSupercup={Boolean(supercupMatch && isFirstHalf)}
                 supercupTitle={supercupMatch?.title}
+                supercupMatch={supercupMatch}
                 isRelegationFight={isRelegationFight}
                 mediaPressureScore={mediaScore}
                 disabled={simulateDisabled}
@@ -1799,11 +1804,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                       {activeKitMaker.displayName}
                       {state.kitMakerDeal && state.kitMakerDeal.yearsRemaining > 0 ? (
                         <span className="text-[11px] font-semibold text-[#15803D] ml-1.5 tabular-nums">
-                          +{formatMoney(state.kitMakerDeal.annualPayout, country)}/yr · {state.kitMakerDeal.yearsRemaining}y
+                          {' · '}+{formatMoney(state.kitMakerDeal.annualPayout, country)}/yr · {state.kitMakerDeal.yearsRemaining}y
                         </span>
                       ) : (
                         <span className="text-[11px] font-medium text-[#6E7381] ml-1.5">
-                          Negotiate apparel deal
+                          {' · '}Negotiate apparel deal
                         </span>
                       )}
                     </span>
@@ -3459,9 +3464,12 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   {state.managerName || 'General Manager'}
                 </span>
                 <span className="text-[12px] text-[#525866] mt-0.5 tabular-nums">
-                  {analytics.coachSummary.tenureYears}{' '}
-                  {analytics.coachSummary.tenureYears === 1 ? 'season' : 'seasons'} managed ·{' '}
-                  {state.totals?.trophies || 0}{' '}
+                  {analytics.coachSummary.completedSeasonsAtClub === 0
+                    ? 'Season 1 (Inaugural)'
+                    : `${analytics.coachSummary.completedSeasonsAtClub} ${
+                        analytics.coachSummary.completedSeasonsAtClub === 1 ? 'season' : 'seasons'
+                      } managed`}{' '}
+                  · {state.totals?.trophies || 0}{' '}
                   {(state.totals?.trophies || 0) === 1 ? 'trophy' : 'trophies'}
                 </span>
               </div>
@@ -3610,6 +3618,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 archetype={analytics.coachSummary.gmArchetype}
                 skillPoints={state.skillPoints || 0}
                 impactScore={analytics.executiveRatings.impactScore}
+                boardConfidence={boardRoadmapSummary.confidence}
                 immunityShields={analytics.executiveRatings.immunityShields}
                 reputation={analytics.executiveRatings.reputation}
                 mediaScore={mediaScore}
@@ -3633,22 +3642,23 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <div className="flex flex-col gap-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
-                      Club Impact
+                      Board Trust &amp; Impact
                     </h3>
                     <span className="text-[13px] font-extrabold text-[#14161D] tabular-nums">
-                      {analytics.executiveRatings.impactScore}%
+                      {boardRoadmapSummary.confidence}%
                     </span>
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-[11px] font-medium text-[#525866]">
-                      Board Confidence
-                    </span>
+                    <div className="flex items-center justify-between text-[11px] font-medium text-[#525866] tabular-nums">
+                      <span>Board Confidence</span>
+                      <span>Club Impact {analytics.executiveRatings.impactScore}/100</span>
+                    </div>
                     <div className="h-2.5 w-full rounded-full bg-[#EFECE5] overflow-hidden">
                       <div
                         className="h-full rounded-full bg-[#18191F] transition-all duration-300"
                         style={{
-                          width: `${Math.min(100, Math.max(0, analytics.executiveRatings.impactScore))}%`,
+                          width: `${Math.min(100, Math.max(0, boardRoadmapSummary.confidence))}%`,
                         }}
                       />
                     </div>
@@ -3777,11 +3787,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     Career Standing
                   </span>
                   <span className="text-[17px] font-extrabold text-[#14161D] block mt-0.5 leading-tight">
-                    {analytics.executiveRatings.impactScore >= 55
-                      ? 'In Good Standing'
-                      : analytics.executiveRatings.impactScore >= 35
-                      ? 'Under Review'
-                      : 'Hot Seat'}
+                    {resolveBoardCareerStanding(
+                      boardRoadmapSummary.confidence,
+                      analytics.executiveRatings.impactScore
+                    )}
                   </span>
                 </div>
 

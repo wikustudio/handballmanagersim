@@ -18,6 +18,7 @@ import {
   resolveMatchdayVenueContext,
 } from '../utils/arenaArchitecture';
 import { getClubHomeArena } from '../data/gameConstants';
+import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
 import { resolveActiveKitMaker } from '../utils/kitSystem';
 import { isAnyModActive } from '../utils/modManager';
 import { ClubLogo } from './ClubLogo';
@@ -42,6 +43,7 @@ interface CourtSimulationCardProps {
   isFirstHalf: boolean;
   hasSupercup: boolean;
   supercupTitle?: string;
+  supercupMatch?: any;
   isRelegationFight?: boolean;
   mediaPressureScore: number;
   disabled?: boolean;
@@ -79,6 +81,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   isFirstHalf,
   hasSupercup,
   supercupTitle,
+  supercupMatch,
   isRelegationFight = false,
   disabled = false,
   lang = 'en',
@@ -293,75 +296,123 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     country: oppCountryResolved,
   });
 
-  const venueContext = useMemo(
-    () =>
-      resolveMatchdayVenueContext({
-        isHomeGame: effectiveIsHomeGame,
-        userClub: {
+  const isNeutralSupercupPreview = Boolean(
+    !isEmptyInfrastructure && hasSupercup && isFirstHalf && !isSimulatingLive && supercupMatch
+  );
+
+  const venueContext = useMemo(() => {
+    if (isNeutralSupercupPreview) {
+      const oppClubObj = {
+        id: analytics.featuredMatch.opponentId,
+        name: supercupMatch?.opponentName || analytics.featuredMatch.opponentName,
+        shortName: analytics.featuredMatch.opponentCode,
+        color: analytics.featuredMatch.opponentColor,
+        color2: analytics.featuredMatch.opponentColor2,
+        country: club?.country || 'GER',
+        stadium: analytics.featuredMatch.opponentStadium || 6000,
+        baseOvr: supercupMatch?.opponentOvr || analytics.featuredMatch.opponentOvr,
+      };
+      const resolvedNeutral = resolveKeyMatchArenaContext({
+        matchData: {
+          ...supercupMatch,
+          type: supercupMatch?.type || 'domestic_supercup',
+        },
+        playerClub: {
+          ...club,
           id: club?.id ?? analytics.clubId,
           name: analytics.clubFullName,
+          shortName: analytics.clubCode,
           color: club?.color || analytics.clubColor,
           color2: club?.color2 || analytics.clubColor2,
           country: club?.country || 'GER',
+          stadium: userCapacity,
           kits: club?.kits,
         },
-        userArenaName: effectiveUserArenaName,
-        userCapacity,
-        userAttendance,
+        oppClub: oppClubObj,
+        hostArena: supercupMatch?.hostArena || supercupMatch?.arena || 'National Supercup Arena',
+        hostCapacity: supercupMatch?.hostCapacity || supercupMatch?.capacity || 13200,
+        isDecisionDay: false,
+        isAmateurCup: false,
+        userClubCustomConfig: userCustomConfig,
+        userInteriorFeatures,
         userInteriorId,
         userDesignId,
-        userFeatures: userInteriorFeatures,
-        userCustomConfig,
-        opponent: {
-          id: liveFixtureState?.opponentId ?? analytics.featuredMatch.opponentId,
-          name: oppNameResolved,
-          code: liveFixtureState
-            ? getClubTriCode(oppNameResolved)
-            : analytics.featuredMatch.opponentCode,
-          color: liveFixtureState
-            ? liveFixtureState.opponentColor || '#1E293B'
-            : analytics.featuredMatch.opponentColor,
-          color2: liveFixtureState
-            ? liveFixtureState.opponentColor2
-            : analytics.featuredMatch.opponentColor2,
-          country: oppCountryResolved,
-          stadium: liveFixtureState?.opponentStadium ?? analytics.featuredMatch.opponentStadium,
-          arenaName: oppRealArenaName,
-          tier: club?.tier ?? 1,
-          baseOvr: analytics.featuredMatch.opponentOvr,
-        },
-        userCode: analytics.clubCode,
-      }),
-    [
-      effectiveIsHomeGame,
-      club?.id,
-      club?.color,
-      club?.color2,
-      club?.country,
-      club?.kits,
-      analytics.clubId,
-      analytics.clubFullName,
-      analytics.clubColor,
-      analytics.clubColor2,
-      effectiveUserArenaName,
-      analytics.clubCode,
-      analytics.featuredMatch.opponentId,
-      oppNameResolved,
-      oppCountryResolved,
-      oppRealArenaName,
-      analytics.featuredMatch.opponentCode,
-      analytics.featuredMatch.opponentColor,
-      analytics.featuredMatch.opponentColor2,
-      analytics.featuredMatch.opponentStadium,
+      });
+      return resolvedNeutral.venueContext;
+    }
+
+    return resolveMatchdayVenueContext({
+      isHomeGame: effectiveIsHomeGame,
+      userClub: {
+        id: club?.id ?? analytics.clubId,
+        name: analytics.clubFullName,
+        color: club?.color || analytics.clubColor,
+        color2: club?.color2 || analytics.clubColor2,
+        country: club?.country || 'GER',
+        kits: club?.kits,
+      },
+      userArenaName: effectiveUserArenaName,
       userCapacity,
       userAttendance,
       userInteriorId,
       userDesignId,
-      userInteriorFeatures,
+      userFeatures: userInteriorFeatures,
       userCustomConfig,
-      liveFixtureState,
-    ]
-  );
+      opponent: {
+        id: liveFixtureState?.opponentId ?? analytics.featuredMatch.opponentId,
+        name: oppNameResolved,
+        code: liveFixtureState
+          ? getClubTriCode(oppNameResolved)
+          : analytics.featuredMatch.opponentCode,
+        color: liveFixtureState
+          ? liveFixtureState.opponentColor || '#1E293B'
+          : analytics.featuredMatch.opponentColor,
+        color2: liveFixtureState
+          ? liveFixtureState.opponentColor2
+          : analytics.featuredMatch.opponentColor2,
+        country: oppCountryResolved,
+        stadium: liveFixtureState?.opponentStadium ?? analytics.featuredMatch.opponentStadium,
+        arenaName: oppRealArenaName,
+        tier: club?.tier ?? 1,
+        baseOvr: analytics.featuredMatch.opponentOvr,
+      },
+      userCode: analytics.clubCode,
+    });
+  }, [
+    isNeutralSupercupPreview,
+    supercupMatch,
+    effectiveIsHomeGame,
+    club,
+    analytics.clubId,
+    analytics.clubFullName,
+    analytics.clubColor,
+    analytics.clubColor2,
+    effectiveUserArenaName,
+    analytics.clubCode,
+    analytics.featuredMatch.opponentId,
+    analytics.featuredMatch.opponentName,
+    analytics.featuredMatch.opponentOvr,
+    oppNameResolved,
+    oppCountryResolved,
+    oppRealArenaName,
+    analytics.featuredMatch.opponentCode,
+    analytics.featuredMatch.opponentColor,
+    analytics.featuredMatch.opponentColor2,
+    analytics.featuredMatch.opponentStadium,
+    userCapacity,
+    userAttendance,
+    userInteriorId,
+    userDesignId,
+    userInteriorFeatures,
+    userCustomConfig,
+    liveFixtureState,
+  ]);
+
+  const effectiveVenueMode: 'home' | 'away' | 'neutral' = isNeutralSupercupPreview
+    ? 'neutral'
+    : effectiveIsHomeGame
+    ? 'home'
+    : 'away';
 
   const activeColors = useMemo(
     () =>
@@ -474,6 +525,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         data-arena-board={arenaModel.effectiveBoardStyle}
         data-arena-tier={arenaModel.tier.id}
         data-arena-name={venueContext.venueName}
+        data-arena-country={venueContext.hostCountry}
         data-arena-venue-side="home"
         data-arena-capacity={String(arenaModel.capacity)}
         data-arena-utilization={String(arenaModel.utilizationPct)}
@@ -492,6 +544,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             hostClubCode={venueContext.hostClubCode}
             visitorClubName={venueContext.visitorClubName}
             visitorClubCode={venueContext.visitorClubCode}
+            hostCountry={venueContext.hostCountry}
+            visitorCountry={venueContext.visitorCountry}
             hostKit={venueContext.hostKit}
             visitorKit={venueContext.visitorKit}
             hostPrimaryHex={venueContext.hostPrimaryHex}
@@ -638,7 +692,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       data-arena-board={arenaModel.effectiveBoardStyle}
       data-arena-tier={arenaModel.tier.id}
       data-arena-name={venueContext.venueName}
-      data-arena-venue-side={effectiveIsHomeGame ? 'home' : 'away'}
+      data-arena-country={venueContext.hostCountry}
+      data-arena-venue-side={effectiveVenueMode}
       data-arena-capacity={String(arenaModel.capacity)}
       data-arena-utilization={String(arenaModel.utilizationPct)}
       data-arena-fan-strategy={arenaModel.fanStrategy}
@@ -657,14 +712,16 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         hostClubCode={venueContext.hostClubCode}
         visitorClubName={venueContext.visitorClubName}
         visitorClubCode={venueContext.visitorClubCode}
+        hostCountry={venueContext.hostCountry}
+        visitorCountry={venueContext.visitorCountry}
         hostKit={venueContext.hostKit}
         visitorKit={venueContext.visitorKit}
         hostPrimaryHex={venueContext.hostPrimaryHex}
         hostSecondaryHex={venueContext.hostSecondaryHex}
         visitorPrimaryHex={venueContext.visitorPrimaryHex}
         visitorSecondaryHex={venueContext.visitorSecondaryHex}
-        isHomeGame={effectiveIsHomeGame}
-        venueMode={effectiveIsHomeGame ? 'home' : 'away'}
+        isHomeGame={effectiveVenueMode === 'home'}
+        venueMode={effectiveVenueMode}
         cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
         cameraMode={camera}
         orbitEnabled={!isSimulatingLive}
@@ -673,14 +730,16 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         isEmptyInfrastructure={isEmptyInfrastructure}
         showCrowd={effectiveShowCrowd}
         isSimulatingLive={isSimulatingLive}
-        sponsors={effectiveIsHomeGame ? activeSponsors : []}
-        kitMakerLabel={effectiveIsHomeGame ? activeKitMaker.displayName : undefined}
+        sponsors={effectiveVenueMode === 'home' ? activeSponsors : []}
+        kitMakerLabel={effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined}
         scoreHome={scoreHome}
         scoreVisitor={scoreVisitor}
         clubLogoUrl={
-          effectiveIsHomeGame
+          effectiveVenueMode === 'home'
             ? club?.logo || analytics.clubLogo
-            : liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
+            : effectiveVenueMode === 'away'
+            ? liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
+            : undefined
         }
         stakesBoost={Math.min(
           0.65,
@@ -749,7 +808,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                       </button>
                     </h2>
                     <span className="text-[10px] text-[#525866] truncate block">
-                      {effectiveIsHomeGame ? 'HOME' : 'AWAY'} · {venueContext.venueName}
+                      {effectiveVenueMode === 'neutral'
+                        ? 'NEUTRAL'
+                        : effectiveIsHomeGame
+                        ? 'HOME'
+                        : 'AWAY'}{' '}
+                      · {venueContext.venueName}
                     </span>
                   </div>
                 </div>
@@ -1029,7 +1093,13 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             {/* Top-Right Floating Scoreboard Card with Active Kit Swatches */}
             <div className="pointer-events-auto bg-white/95 rounded-[22px] px-3.5 py-3 shadow-[0_10px_28px_rgba(15,23,42,0.14)] border border-black/[0.05] sm:min-w-[198px] xl:min-w-[228px] shrink-0">
               <div className="flex items-center justify-between gap-3 text-[11px] font-medium text-[#525866] mb-2">
-                <span>{effectiveIsHomeGame ? 'Home Match' : 'Away Venue'}</span>
+                <span>
+                  {effectiveVenueMode === 'neutral'
+                    ? 'Neutral Venue'
+                    : effectiveIsHomeGame
+                    ? 'Home Match'
+                    : 'Away Venue'}
+                </span>
                 <span>{analytics.featuredMatch.halfLabel}</span>
               </div>
 

@@ -1546,6 +1546,8 @@ export interface MatchdayVenueContext {
   visitorClubName: string;
   hostClubCode: string;
   visitorClubCode: string;
+  hostCountry: string;
+  visitorCountry: string;
   hostPrimaryHex: string;
   hostSecondaryHex: string;
   visitorPrimaryHex: string;
@@ -1834,6 +1836,8 @@ export function resolveMatchdayVenueContext(params: {
       visitorClubName: params.opponent.name,
       hostClubCode: params.userCode,
       visitorClubCode: params.opponent.code,
+      hostCountry: params.userClub.country || 'GER',
+      visitorCountry: params.opponent.country || params.userClub.country || 'GER',
       hostPrimaryHex: userClubKits.home.primary,
       hostSecondaryHex: userClubKits.home.secondary,
       visitorPrimaryHex: oppClubKits.home.primary,
@@ -1886,6 +1890,8 @@ export function resolveMatchdayVenueContext(params: {
     visitorClubName: params.userClub.name,
     hostClubCode: params.opponent.code,
     visitorClubCode: params.userCode,
+    hostCountry: params.opponent.country || params.userClub.country || 'GER',
+    visitorCountry: params.userClub.country || 'GER',
     hostPrimaryHex: oppClubKits.home.primary,
     hostSecondaryHex: oppClubKits.home.secondary,
     visitorPrimaryHex: userClubKits.home.primary,

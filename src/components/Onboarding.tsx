@@ -1512,7 +1512,9 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                   <span>Board Confidence</span>
                 </div>
                 <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="text-lg font-bold text-[#15803D] tabular-nums">100%</span>
+                  <span className="text-lg font-bold text-[#15803D] tabular-nums">
+                    {Math.round(activeRoadmap?.boardConfidence ?? 80)}%
+                  </span>
                   <span className="text-[11px] text-[#525866] font-medium">Approval</span>
                 </div>
               </div>

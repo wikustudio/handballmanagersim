@@ -33,6 +33,11 @@ import {
   sampleUniformEllipseSeats,
   sampleUniformOctagonSeats,
 } from '../utils/arenaSeatLayout';
+import {
+  assignMiniUltraFanProp,
+  resolveRegionalUltraProfile,
+  selectMiniUltraSeatIds,
+} from '../utils/ultraSectionCulture';
 
 export type ArenaCameraMode = 'isometric' | 'broadcast' | 'court' | 'sky' | 'topdown' | 'endzone';
 
@@ -43,6 +48,8 @@ export interface Arena3DViewportProps {
   hostClubCode: string;
   visitorClubName: string;
   visitorClubCode: string;
+  hostCountry?: string;
+  visitorCountry?: string;
   hostKit: ClubKitDesign;
   visitorKit: ClubKitDesign;
   hostPrimaryHex: string;
@@ -1150,6 +1157,82 @@ function buildCompositePlayer(
   return { root, body, leftLeg, rightLeg, leftArm, rightArm, shadow, torsoMesh: torso };
 }
 
+function createStripedFlagTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 84;
+  const ctx = c.getContext('2d')!;
+  const pri = normalizeHexColor(primaryHex, '#C8102E');
+  const sec = normalizeHexColor(secondaryHex, '#F8FAFC');
+
+  // 3-band horizontal supporter flag (Primary / Secondary / Primary)
+  ctx.fillStyle = pri;
+  ctx.fillRect(0, 0, 128, 84);
+  ctx.fillStyle = sec;
+  ctx.fillRect(0, 26, 128, 32);
+
+  // Subtle vertical cloth ripple shading
+  const waveGrad = ctx.createLinearGradient(0, 0, 128, 0);
+  waveGrad.addColorStop(0, 'rgba(0,0,0,0.16)');
+  waveGrad.addColorStop(0.28, 'rgba(255,255,255,0.14)');
+  waveGrad.addColorStop(0.58, 'rgba(0,0,0,0.12)');
+  waveGrad.addColorStop(0.84, 'rgba(255,255,255,0.12)');
+  waveGrad.addColorStop(1, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = waveGrad;
+  ctx.fillRect(0, 0, 128, 84);
+
+  // Crisp cel border
+  ctx.strokeStyle = 'rgba(10,14,24,0.82)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 124, 80);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createStripedScarfTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 40;
+  const ctx = c.getContext('2d')!;
+  const pri = normalizeHexColor(primaryHex, '#C8102E');
+  const sec = normalizeHexColor(secondaryHex, '#F8FAFC');
+
+  // Authentic knitted alternating club bar scarf with crisp white fringes at both tips
+  ctx.fillStyle = pri;
+  ctx.fillRect(0, 0, 160, 40);
+
+  const stripeW = 16;
+  for (let x = 12; x < 148; x += stripeW * 2) {
+    ctx.fillStyle = sec;
+    ctx.fillRect(x, 0, stripeW, 40);
+  }
+
+  // Thin horizontal accent trim lines along top & bottom edges of scarf
+  ctx.fillStyle = sec;
+  ctx.fillRect(10, 3, 140, 3);
+  ctx.fillRect(10, 34, 140, 3);
+
+  // Fringe tassels on left and right ends
+  ctx.fillStyle = '#F8FAFC';
+  for (let y = 2; y < 38; y += 6) {
+    ctx.fillRect(0, y, 10, 3);
+    ctx.fillRect(150, y, 10, 3);
+  }
+
+  // Subtle fabric contour shading + ink edge
+  ctx.strokeStyle = 'rgba(10,14,24,0.78)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, 157, 37);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function disposeObjectTree(obj: THREE.Object3D, protectedTextures?: Set<THREE.Texture>) {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -1539,7 +1622,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     let regYOffsets = new Float32Array(0);
     let ultraYOffsets = new Float32Array(0);
     let flagInst: THREE.InstancedMesh | null = null;
+    let flagPoleInst: THREE.InstancedMesh | null = null;
     let flagAnchors: { x: number; y: number; z: number; rotY: number; tilt: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+    let awayFlagInst: THREE.InstancedMesh | null = null;
+    let awayFlagPoleInst: THREE.InstancedMesh | null = null;
+    let awayFlagAnchors: { x: number; y: number; z: number; rotY: number; tilt: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+    let scarfInst: THREE.InstancedMesh | null = null;
+    let scarfAnchors: { x: number; y: number; z: number; rotY: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+    let awayScarfInst: THREE.InstancedMesh | null = null;
+    let awayScarfAnchors: { x: number; y: number; z: number; rotY: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+    let hostUltraEnergyMult = 1.0;
     let clapperInst: THREE.InstancedMesh | null = null;
     let clapperAnchors: { x: number; y: number; z: number; rotY: number; phase: number; fanIdx: number; isAway: boolean }[] = [];
     let flashInstancedMesh: THREE.InstancedMesh | null = null;
@@ -1581,6 +1673,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     const lifeDummy = new THREE.Object3D();
     const flashDummy = new THREE.Object3D();
     const flagDummy = new THREE.Object3D();
+    const flagPoleDummy = new THREE.Object3D();
+    const scarfDummy = new THREE.Object3D();
     const clapperDummy = new THREE.Object3D();
 
     let transitionActive = false;
@@ -1613,7 +1707,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       regYOffsets = new Float32Array(0);
       ultraYOffsets = new Float32Array(0);
       flagInst = null;
+      flagPoleInst = null;
       flagAnchors = [];
+      awayFlagInst = null;
+      awayFlagPoleInst = null;
+      awayFlagAnchors = [];
+      scarfInst = null;
+      scarfAnchors = [];
+      awayScarfInst = null;
+      awayScarfAnchors = [];
+      hostUltraEnergyMult = 1.0;
       clapperInst = null;
       clapperAnchors = [];
       flashInstancedMesh = null;
@@ -1666,6 +1769,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
       const isNeutralVenue = effectiveVenueMode === 'neutral';
       const isHomeBranding = effectiveVenueMode === 'home';
+
+      const hostUltraProfile = resolveRegionalUltraProfile({
+        country: p.hostCountry,
+        fanStrategy: isNeutralVenue ? 'balanced' : model.fanStrategy,
+        stakesBoost: p.stakesBoost,
+      });
+      const visitorUltraProfile = resolveRegionalUltraProfile({
+        country: p.visitorCountry ?? p.hostCountry,
+        fanStrategy: 'balanced',
+        stakesBoost: p.stakesBoost,
+      });
+      hostUltraEnergyMult = hostUltraProfile.chantEnergyMultiplier;
 
       const sponsorPanels = resolveArenaSponsorSignage({
         sponsors: isHomeBranding ? p.sponsors : [],
@@ -2393,10 +2508,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           }
         }
 
-        // Home Ultras Standing Terrace rail & club tifo banner behind West goal (-X)
+        // Home Standing Terrace rail (plus tifo banner only for ultra-culture nations or explicit ultras strategy)
         if (features.standingTerrace) {
           const railMat = makeToonMat('#E2E8F0');
-          const bannerMat = makeToonMat(hostPrimary);
           for (let s = -4; s <= 4; s++) {
             const ang = Math.PI + s * 0.085;
             const rxBar = baseRx + 1.1;
@@ -2408,10 +2522,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             rail.rotation.y = Math.atan2(-bx, -bz);
             stadiumGroup.add(rail);
           }
-          const tifoBand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.82, 13.5), bannerMat);
-          tifoBand.position.set(-(concRx + 0.22), lowerTopY + 0.52, 0);
-          addInkEdges(tifoBand, 25, '#090D16', 0.8);
-          stadiumGroup.add(tifoBand);
+          if (hostUltraProfile.hasMiniUltraSection) {
+            const bannerMat = makeToonMat(hostPrimary);
+            const tifoBand = new THREE.Mesh(
+              new THREE.BoxGeometry(0.24, 0.72, Math.max(4.4, hostUltraProfile.bannerWidthMeters)),
+              bannerMat
+            );
+            tifoBand.position.set(-(concRx + 0.22), lowerTopY + 0.5, 0);
+            addInkEdges(tifoBand, 25, '#090D16', 0.8);
+            stadiumGroup.add(tifoBand);
+          }
         }
 
         // Upper Bowl Continuous Elliptical Tiers
@@ -2749,16 +2869,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           }
         }
 
-        // Home Ultras Standing Terrace rail & club tifo banner behind West goal (-X) on Halo Dome
+        // Home Standing Terrace rail (plus compact banner only for ultra-culture nations)
         if (features.standingTerrace) {
           const railMat = makeToonMat('#E2E8F0');
-          const tifoBand = new THREE.Mesh(
-            new THREE.BoxGeometry(0.24, 0.86, 13.5),
-            makeToonMat(hostPrimary)
-          );
-          tifoBand.position.set(-(concRx + 0.24), lowerTopY + 0.62, 0);
-          addInkEdges(tifoBand, 25, '#050810', 0.8);
-          stadiumGroup.add(tifoBand);
+          if (hostUltraProfile.hasMiniUltraSection) {
+            const tifoBand = new THREE.Mesh(
+              new THREE.BoxGeometry(0.24, 0.74, Math.max(4.4, hostUltraProfile.bannerWidthMeters)),
+              makeToonMat(hostPrimary)
+            );
+            tifoBand.position.set(-(concRx + 0.24), lowerTopY + 0.58, 0);
+            addInkEdges(tifoBand, 25, '#050810', 0.8);
+            stadiumGroup.add(tifoBand);
+          }
 
           const frontRail = new THREE.Mesh(
             new THREE.BoxGeometry(0.14, 0.16, 12.2),
@@ -2957,8 +3079,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             }
           }
 
-          // Euro Cauldron / Standing Terrace Home Ultras Tifo Wall & Crush Rails
-          if (isStandingTerrace || (isCauldron && axis === 'west')) {
+          // Standing Terrace crush rails (full tifo banner only for ultra-culture nations, never oversized in GER/Nordic bowls)
+          if (isStandingTerrace) {
             const railMat = makeToonMat('#CBD5E1');
             for (let r = 1; r < rowsLower; r += 2) {
               const d = baseDist + r * rowStepD + 0.08;
@@ -2970,23 +3092,25 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               rail.position.set(dir * d, elev, 0);
               stadiumGroup.add(rail);
             }
-            // Club-colored Tifo Banner along top of home supporter terrace
-            const tifoD = baseDist + rowsLower * rowStepD + 0.25;
-            const tifoY = rowsLower * rowStepH + 1.3;
-            const tifoBanner = new THREE.Mesh(
-              new THREE.BoxGeometry(0.26, 1.55, spanLen - 2.0),
-              makeToonMat(hostPrimary)
-            );
-            tifoBanner.position.set(dir * tifoD, tifoY, 0);
-            addInkEdges(tifoBanner, 25, '#090D16', 0.85);
-            stadiumGroup.add(tifoBanner);
+            if (hostUltraProfile.hasMiniUltraSection) {
+              const compactBannerW = Math.min(spanLen - 4.0, Math.max(4.6, hostUltraProfile.bannerWidthMeters + 0.8));
+              const tifoD = baseDist + rowsLower * rowStepD + 0.25;
+              const tifoY = rowsLower * rowStepH + 1.15;
+              const tifoBanner = new THREE.Mesh(
+                new THREE.BoxGeometry(0.24, 1.12, compactBannerW),
+                makeToonMat(hostPrimary)
+              );
+              tifoBanner.position.set(dir * tifoD, tifoY, 0);
+              addInkEdges(tifoBanner, 25, '#090D16', 0.85);
+              stadiumGroup.add(tifoBanner);
 
-            const tifoStripe = new THREE.Mesh(
-              new THREE.BoxGeometry(0.32, 0.34, spanLen - 2.4),
-              makeToonMat(hostSecondary)
-            );
-            tifoStripe.position.set(dir * tifoD, tifoY, 0);
-            stadiumGroup.add(tifoStripe);
+              const tifoStripe = new THREE.Mesh(
+                new THREE.BoxGeometry(0.30, 0.26, compactBannerW - 0.4),
+                makeToonMat(hostSecondary)
+              );
+              tifoStripe.position.set(dir * tifoD, tifoY, 0);
+              stadiumGroup.add(tifoStripe);
+            }
           }
 
           const lowerEndDist = baseDist + rowsLower * rowStepD;
@@ -3214,7 +3338,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           rowsLower: symDims.westLowerRows,
           rowsUpper: symDims.westUpperRows,
           cols: denseEndzoneCols,
-          isStandingTerrace: features.standingTerrace || isCauldron,
+          isStandingTerrace: features.standingTerrace,
         });
         const eastCrown = populateStand({
           axis: 'east',
@@ -3957,12 +4081,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         }
       }
 
-      // 9. Stage B Ranked Seat Population & 3-Part Cel-Shaded Crowd (Torsos + Skin-Toned Heads + Waving Flags!)
+      // 9. Stage B Ranked Seat Population & 3-Part Cel-Shaded Crowd (Torsos + Skin-Toned Heads + Regional Mini-Ultra Flags & Scarves!)
       const shouldRenderCrowd = p.showCrowd !== undefined ? p.showCrowd : !p.isEmptyInfrastructure;
       const effectiveOccupancy = shouldRenderCrowd ? model.occupancyRatio : 0;
 
-      const isEuropeanCulture =
-        geomStyle === 'euro_cauldron' || geomStyle === 'collegiate_pavilion';
+      const isEuropeanCulture = hostUltraProfile.hasMiniUltraSection;
 
       const assignments = populateArenaSeatsRanked(
         allSeats.map((s) => ({
@@ -3977,6 +4100,24 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           seed: Math.round(model.capacity * 0.37) + p.hostClubName.length * 19,
         }
       );
+
+      // Select compact country-authentic mini-ultra pocket behind the home goal (30-40 max ESP/POR, ~16-20 POL, 0 GER/Nordic)
+      const hostUltraCluster = selectMiniUltraSeatIds({
+        seats: allSeats,
+        assignments,
+        profile: hostUltraProfile,
+        occupancyRatio: effectiveOccupancy,
+        homeSide: true,
+      });
+      const neutralVisitorUltraCluster = isNeutralVenue
+        ? selectMiniUltraSeatIds({
+            seats: allSeats,
+            assignments,
+            profile: visitorUltraProfile,
+            occupancyRatio: effectiveOccupancy,
+            homeSide: false,
+          })
+        : { seatIds: new Set<number>(), targetCount: 0, bounds: null };
 
       // Bare chairs respect custom seatColorOverride or blend interior seat shell with club accent
       const baseChairCol = model.resolvedSeatHex && !isNeutralVenue
@@ -4058,6 +4199,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         headColor: THREE.Color;
         heightScale: number;
         hasFlag: boolean;
+        hasScarf: boolean;
         flagColor: THREE.Color;
         flagTilt: number;
         phase: number;
@@ -4070,6 +4212,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       const regularFans: FanInstanceRecord[] = [];
       const ultrasFans: FanInstanceRecord[] = [];
+      let awayFlagsPlaced = 0;
+      let awayScarvesPlaced = 0;
 
       if (shouldRenderCrowd && effectiveOccupancy > 0.001) {
         for (let i = 0; i < allSeats.length; i++) {
@@ -4088,29 +4232,24 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const waveDelay = distFromGoal * 1.15 + (h2 / 1000) * 0.55;
           const freq = 4.6 + (h / 1000) * 3.1;
           const ampScale = 0.65 + (h2 / 1000) * 0.7;
-          const burstSeed = ((h * 7 + h2 * 3) % 1000) / 1000 * Math.PI * 2;
+          const burstSeed = (((h * 7 + h2 * 3) % 1000) / 1000) * Math.PI * 2;
           const isAway = assigned.role === 'away_fan';
+          const isInHomeMiniUltra = hostUltraCluster.seatIds.has(sp.seat.id);
 
-          if (assigned.role === 'ultras_supporter') {
+          if (isInHomeMiniUltra) {
             const torsoColor = hostPalette.isLightPrimary
-              ? h2 < 460
+              ? h2 < 520
                 ? hostPriCol
-                : h2 < 820
+                : h2 < 880
                 ? hostSecCol
-                : h2 < 920
-                ? hostLightCol
-                : casualJacketCols[h % casualJacketCols.length]
-              : h2 < 480
+                : hostLightCol
+              : h2 < 560
               ? hostPriCol
-              : h2 < 680
+              : h2 < 740
               ? hostDeepCol
-              : h2 < 810
+              : h2 < 880
               ? hostWhiteCol
-              : h2 < 890
-              ? hostLightCol
-              : h2 < 940
-              ? hostSecCol
-              : casualJacketCols[h % casualJacketCols.length];
+              : hostSecCol;
             const flagColor = hostPalette.isLightPrimary
               ? h % 2 === 0
                 ? hostFlagPriCol
@@ -4120,20 +4259,22 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               : h % 3 === 1
               ? hostLightCol
               : hostFlagSecCol;
+            const prop = assignMiniUltraFanProp(sp.seat.id, hostUltraProfile, model.showCrowdFlags);
             ultrasFans.push({
               x: sp.x,
-              y: sp.y + 0.36,
+              y: sp.y + 0.37,
               z: sp.z,
               rotY: sp.rotY + yawJitter,
               torsoColor,
               headColor,
-              heightScale: heightScale * 1.05,
-              hasFlag: model.showCrowdFlags && h2 < 560,
+              heightScale: heightScale * 1.06,
+              hasFlag: prop.hasFlag,
+              hasScarf: prop.hasScarf,
               flagColor,
-              flagTilt: ((h % 15) - 7) * 0.06,
+              flagTilt: ((h % 13) - 6) * 0.045,
               phase: (h / 1000) * Math.PI * 2,
               freq: 5.4 + (h / 1000) * 2.2,
-              ampScale: 0.78 + (h2 / 1000) * 0.52,
+              ampScale: 0.8 + (h2 / 1000) * 0.5,
               waveDelay: waveDelay * 0.65,
               burstSeed,
               isAway: false,
@@ -4141,9 +4282,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           } else {
             let torsoColor = hostPriCol;
             let flagColor = hostFlagPriCol;
-            let flagChance = 210;
+            let hasFlag = false;
+            let hasScarf = false;
 
             if (isAway) {
+              const isNeutralAwayUltra = neutralVisitorUltraCluster.seatIds.has(sp.seat.id);
               const isNeutralAwayEnd =
                 isNeutralVenue && sp.seat.zone === 'baseline' && sp.seat.tier === 'lower';
               torsoColor = isNeutralVenue && !isNeutralAwayEnd
@@ -4162,7 +4305,26 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                 ? visSecCol
                 : casualJacketCols[h % casualJacketCols.length];
               flagColor = h % 3 === 0 ? visFlagSecCol : visFlagPriCol;
-              flagChance = isNeutralAwayEnd ? 540 : isNeutralVenue ? 240 : 480;
+
+              if (isNeutralAwayUltra) {
+                const prop = assignMiniUltraFanProp(sp.seat.id, visitorUltraProfile, model.showCrowdFlags);
+                hasFlag = prop.hasFlag;
+                hasScarf = prop.hasScarf;
+              } else if (
+                !isNeutralVenue &&
+                sp.seat.isAwayBenchPocket &&
+                visitorUltraProfile.hasMiniUltraSection
+              ) {
+                // Traveling fans from ultra-culture nations bring a small handful of club flags & scarves
+                const prop = assignMiniUltraFanProp(sp.seat.id, visitorUltraProfile, model.showCrowdFlags);
+                if (prop.hasFlag && awayFlagsPlaced < visitorUltraProfile.awayPocketMaxFlags) {
+                  hasFlag = true;
+                  awayFlagsPlaced++;
+                } else if (prop.hasScarf && awayScarvesPlaced < visitorUltraProfile.awayPocketMaxScarves) {
+                  hasScarf = true;
+                  awayScarvesPlaced++;
+                }
+              }
             } else if (assigned.role === 'vip_executive') {
               torsoColor =
                 h2 < 460
@@ -4173,7 +4335,6 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                   ? casualJacketCols[5]
                   : hostWhiteCol;
               flagColor = hostLightCol;
-              flagChance = 70;
             } else if (assigned.role === 'home_secondary') {
               // Authentic mix: ~45% everyday European arena jackets/hoodies + ~55% secondary/white club shirts
               torsoColor = hostPalette.isLightPrimary
@@ -4230,9 +4391,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               torsoColor,
               headColor,
               heightScale,
-              hasFlag: model.showCrowdFlags && h < flagChance,
+              hasFlag,
+              hasScarf,
               flagColor,
-              flagTilt: ((h2 % 17) - 8) * 0.06,
+              flagTilt: ((h2 % 15) - 7) * 0.045,
               phase: (h / 1000) * Math.PI * 2,
               freq,
               ampScale,
@@ -4339,33 +4501,72 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         ultrasHeadInst = uHead;
         stadiumGroup.add(uTorso);
         stadiumGroup.add(uHead);
+
+        // Compact club-colored ultra front banner framing the small 30-40 person pocket behind the goal
+        if (hostUltraCluster.bounds) {
+          const b = hostUltraCluster.bounds;
+          const bannerTex = createStripedFlagTexture(hostPalette.flagPrimaryHex, hostPalette.flagSecondaryHex);
+          const bannerMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: bannerTex });
+          const miniBanner = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, b.widthZ), bannerMat);
+          miniBanner.position.set(b.frontX + 0.46, Math.max(0.45, b.frontY + 0.16), b.centerZ);
+          addInkEdges(miniBanner, 25, '#090D16', 0.85);
+          stadiumGroup.add(miniBanner);
+        }
       }
 
-      // Waving Supporter Flags (behind-goal Ultras wall + away corner + cheering fans)
-      const flaggedRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
-      for (let i = 0; i < regularFans.length; i++) {
-        const fp = regularFans[i];
-        if (fp.hasFlag) flaggedRecords.push({ fp, isUltra: false, fanIdx: i });
-      }
+      // Waving Club Flags on Poles (concentrated in the compact behind-goal mini-ultra pocket + traveling ultra corner)
+      const hostFlagRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
+      const awayFlagRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
+      const hostScarfRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
+      const awayScarfRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
+
       for (let i = 0; i < ultrasFans.length; i++) {
         const fp = ultrasFans[i];
-        if (fp.hasFlag) flaggedRecords.push({ fp, isUltra: true, fanIdx: i });
+        if (fp.hasFlag) hostFlagRecords.push({ fp, isUltra: true, fanIdx: i });
+        else if (fp.hasScarf) hostScarfRecords.push({ fp, isUltra: true, fanIdx: i });
+      }
+      for (let i = 0; i < regularFans.length; i++) {
+        const fp = regularFans[i];
+        if (fp.hasFlag) {
+          if (fp.isAway) awayFlagRecords.push({ fp, isUltra: false, fanIdx: i });
+          else hostFlagRecords.push({ fp, isUltra: false, fanIdx: i });
+        } else if (fp.hasScarf) {
+          if (fp.isAway) awayScarfRecords.push({ fp, isUltra: false, fanIdx: i });
+          else hostScarfRecords.push({ fp, isUltra: false, fanIdx: i });
+        }
       }
 
-      if (flaggedRecords.length > 0) {
-        const cardGeo = new THREE.BoxGeometry(0.38, 0.52, 0.06);
-        const cardMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
-        const fInst = new THREE.InstancedMesh(cardGeo, cardMat, flaggedRecords.length);
+      const buildFlagGroup = (
+        records: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[],
+        priHex: string,
+        secHex: string
+      ) => {
+        const anchors: { x: number; y: number; z: number; rotY: number; tilt: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+        if (records.length === 0) {
+          return { clothInst: null as THREE.InstancedMesh | null, poleInst: null as THREE.InstancedMesh | null, anchors };
+        }
+        // Slender flagpole pivoted at its base (fan's raised hand)
+        const poleGeo = new THREE.CylinderGeometry(0.024, 0.032, 1.85, 5);
+        poleGeo.translate(0, 0.925, 0);
+        const poleMat = new THREE.MeshBasicMaterial({ color: '#E2E8F0' });
+        const pInst = new THREE.InstancedMesh(poleGeo, poleMat, records.length);
 
-        for (let i = 0; i < flaggedRecords.length; i++) {
-          const { fp, isUltra, fanIdx } = flaggedRecords[i];
-          const sideX = Math.cos(fp.rotY) * 0.26;
-          const sideZ = -Math.sin(fp.rotY) * 0.26;
+        // Two-tone striped cloth flag pivoted along the flagpole edge near the top of the pole
+        const clothGeo = new THREE.BoxGeometry(0.96, 0.62, 0.045);
+        clothGeo.translate(0.49, 1.54, 0);
+        const clothTex = createStripedFlagTexture(priHex, secHex);
+        const clothMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: clothTex });
+        const cInst = new THREE.InstancedMesh(clothGeo, clothMat, records.length);
+
+        for (let i = 0; i < records.length; i++) {
+          const { fp, isUltra, fanIdx } = records[i];
+          const sideX = Math.cos(fp.rotY) * 0.28;
+          const sideZ = -Math.sin(fp.rotY) * 0.28;
           const fx = fp.x + sideX;
-          const fy = fp.y + 0.74 * fp.heightScale;
+          const fy = fp.y + 0.36 * fp.heightScale;
           const fz = fp.z + sideZ;
 
-          flagAnchors.push({
+          anchors.push({
             x: fx,
             y: fy,
             z: fz,
@@ -4377,19 +4578,108 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             isAway: fp.isAway,
           });
 
+          flagPoleDummy.position.set(fx, fy, fz);
+          flagPoleDummy.rotation.set(0.14, fp.rotY, fp.flagTilt);
+          flagPoleDummy.scale.set(1, 1, 1);
+          flagPoleDummy.updateMatrix();
+          pInst.setMatrixAt(i, flagPoleDummy.matrix);
+
           flagDummy.position.set(fx, fy, fz);
-          flagDummy.rotation.set(0.18, fp.rotY, fp.flagTilt);
-          flagDummy.scale.set(isUltra ? 1.18 : 1, isUltra ? 1.2 : 1, 1);
+          flagDummy.rotation.set(0.14, fp.rotY, fp.flagTilt);
+          flagDummy.scale.set(1, 1, 1);
           flagDummy.updateMatrix();
-          fInst.setMatrixAt(i, flagDummy.matrix);
-          fInst.setColorAt(i, fp.flagColor);
+          cInst.setMatrixAt(i, flagDummy.matrix);
         }
-        fInst.instanceMatrix.needsUpdate = true;
-        if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
-        fInst.frustumCulled = false;
-        flagInst = fInst;
-        stadiumGroup.add(fInst);
-      }
+
+        pInst.instanceMatrix.needsUpdate = true;
+        cInst.instanceMatrix.needsUpdate = true;
+        pInst.frustumCulled = false;
+        cInst.frustumCulled = false;
+        stadiumGroup.add(pInst);
+        stadiumGroup.add(cInst);
+        return { clothInst: cInst, poleInst: pInst, anchors };
+      };
+
+      const hostFlagsBuilt = buildFlagGroup(
+        hostFlagRecords,
+        hostPalette.flagPrimaryHex,
+        hostPalette.flagSecondaryHex
+      );
+      flagInst = hostFlagsBuilt.clothInst;
+      flagPoleInst = hostFlagsBuilt.poleInst;
+      flagAnchors = hostFlagsBuilt.anchors;
+
+      const awayFlagsBuilt = buildFlagGroup(
+        awayFlagRecords,
+        awayPalette.flagPrimaryHex,
+        awayPalette.flagSecondaryHex
+      );
+      awayFlagInst = awayFlagsBuilt.clothInst;
+      awayFlagPoleInst = awayFlagsBuilt.poleInst;
+      awayFlagAnchors = awayFlagsBuilt.anchors;
+
+      // Raised Overhead Striped Club Scarves (held wide above heads by mini-ultra supporters!)
+      const buildScarfGroup = (
+        records: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[],
+        priHex: string,
+        secHex: string
+      ) => {
+        const anchors: { x: number; y: number; z: number; rotY: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
+        if (records.length === 0) {
+          return { mesh: null as THREE.InstancedMesh | null, anchors };
+        }
+        const scarfGeo = new THREE.BoxGeometry(1.02, 0.21, 0.068);
+        const scarfTex = createStripedScarfTexture(priHex, secHex);
+        const scarfMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: scarfTex });
+        const sInst = new THREE.InstancedMesh(scarfGeo, scarfMat, records.length);
+
+        for (let i = 0; i < records.length; i++) {
+          const { fp, isUltra, fanIdx } = records[i];
+          const sy = fp.y + 0.84 * fp.heightScale;
+          anchors.push({
+            x: fp.x,
+            y: sy,
+            z: fp.z,
+            rotY: fp.rotY,
+            phase: fp.phase,
+            isUltra,
+            fanIdx,
+            isAway: fp.isAway,
+          });
+          scarfDummy.position.set(fp.x, sy, fp.z);
+          scarfDummy.rotation.set(0.08, fp.rotY, 0);
+          scarfDummy.scale.set(1, 1, 1);
+          scarfDummy.updateMatrix();
+          sInst.setMatrixAt(i, scarfDummy.matrix);
+        }
+        sInst.instanceMatrix.needsUpdate = true;
+        sInst.frustumCulled = false;
+        stadiumGroup.add(sInst);
+        return { mesh: sInst, anchors };
+      };
+
+      const hostScarvesBuilt = buildScarfGroup(
+        hostScarfRecords,
+        hostPalette.flagPrimaryHex,
+        hostPalette.flagSecondaryHex
+      );
+      scarfInst = hostScarvesBuilt.mesh;
+      scarfAnchors = hostScarvesBuilt.anchors;
+
+      const awayScarvesBuilt = buildScarfGroup(
+        awayScarfRecords,
+        awayPalette.flagPrimaryHex,
+        awayPalette.flagSecondaryHex
+      );
+      awayScarfInst = awayScarvesBuilt.mesh;
+      awayScarfAnchors = awayScarvesBuilt.anchors;
+
+      // Expose deterministic regional mini-ultra telemetry on canvas dataset for verification
+      renderer.domElement.dataset.ultraCulture = hostUltraProfile.tier;
+      renderer.domElement.dataset.ultraCountry = hostUltraProfile.countryCode;
+      renderer.domElement.dataset.ultraFans = String(ultrasFans.length);
+      renderer.domElement.dataset.ultraFlags = String(flagAnchors.length + awayFlagAnchors.length);
+      renderer.domElement.dataset.ultraScarves = String(scarfAnchors.length + awayScarfAnchors.length);
 
       // Dedicated Twirling Rally Towels / Handball Clappers Pool (pops up across lower bowl on excitement spikes!)
       const clapperPool: { fp: FanInstanceRecord; fanIdx: number }[] = [];
@@ -5090,12 +5380,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         fanHeadInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Behind-the-goal Ultras wall bounces in energetic staggered ripples (tighter rhythm than main bowl, never robotic)
+      // Behind-the-goal Mini-Ultra pocket bounces in energetic staggered ripples
       if (ultrasTorsoInst && ultrasHeadInst && ultrasFanAnim.length > 0) {
         const utArr = ultrasTorsoInst.instanceMatrix.array as Float32Array;
         const uhArr = ultrasHeadInst.instanceMatrix.array as Float32Array;
-        const ultraMult = isUltrasCulture ? 1.32 : 1.05;
-        const ultraBaseAmp = (0.09 + excite * 0.28) * ultraMult;
+        const ultraMult = (isUltrasCulture ? 1.26 : 1.05) * hostUltraEnergyMult;
+        const ultraBaseAmp = (0.08 + excite * 0.24) * ultraMult;
 
         for (let i = 0; i < ultrasFanAnim.length; i++) {
           const a = ultrasFanAnim[i];
@@ -5112,25 +5402,64 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         ultrasHeadInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Waving supporter flags track their owning fan's exact staggered jump offset!
-      if (flagInst && flagAnchors.length > 0) {
-        const waveAmp = 0.24 + excite * 0.34;
-        const waveFreqUltra = 5.4 + excite * 2.8;
-        const waveFreqReg = 3.4 + excite * 2.0;
-        for (let i = 0; i < flagAnchors.length; i++) {
-          const a = flagAnchors[i];
+      // Waving club flags on poles (zero-GC update for both home mini-ultra and traveling away ultra flags)
+      const animateFlagSet = (
+        cInst: THREE.InstancedMesh | null,
+        pInst: THREE.InstancedMesh | null,
+        anchors: typeof flagAnchors
+      ) => {
+        if (!cInst || !pInst || anchors.length === 0) return;
+        const waveAmp = 0.24 + excite * 0.28;
+        const waveFreq = 4.6 + excite * 2.4;
+        for (let i = 0; i < anchors.length; i++) {
+          const a = anchors[i];
           const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
-          const localExcite = a.isAway ? (isAwaySurge ? 1.3 : isHomeGoalSurge ? 0.25 : 0.65) : excite;
-          const wave = Math.sin(elapsedSec * (a.isUltra ? waveFreqUltra : waveFreqReg) + a.phase);
-          const sc = a.isUltra ? 1.18 + localExcite * 0.14 : 0.96 + localExcite * 0.14;
-          flagDummy.position.set(a.x, a.y + fanJump + Math.abs(wave) * 0.1 * localExcite, a.z);
-          flagDummy.rotation.set(0.18, a.rotY, a.tilt + wave * waveAmp * (a.isAway && isHomeGoalSurge ? 0.35 : 1));
-          flagDummy.scale.set(sc, sc, 1);
+          const localExcite = a.isAway ? (isAwaySurge ? 1.25 : isHomeGoalSurge ? 0.35 : 0.72) : Math.max(0.55, excite);
+          const sway = Math.sin(elapsedSec * waveFreq + a.phase);
+          const flutter = Math.cos(elapsedSec * (waveFreq * 1.65) + a.phase * 1.3);
+          const poleRoll = a.tilt + sway * waveAmp * (a.isAway && isHomeGoalSurge ? 0.4 : 1);
+          const baseY = a.y + fanJump + Math.abs(sway) * 0.06 * localExcite;
+
+          flagPoleDummy.position.set(a.x, baseY, a.z);
+          flagPoleDummy.rotation.set(0.14 + flutter * 0.08, a.rotY, poleRoll);
+          flagPoleDummy.scale.set(1, 1, 1);
+          flagPoleDummy.updateMatrix();
+          pInst.setMatrixAt(i, flagPoleDummy.matrix);
+
+          flagDummy.position.set(a.x, baseY, a.z);
+          flagDummy.rotation.set(0.14 + flutter * 0.14, a.rotY + flutter * 0.28, poleRoll);
+          flagDummy.scale.set(1 + Math.abs(sway) * 0.08, 1, 1);
           flagDummy.updateMatrix();
-          flagInst.setMatrixAt(i, flagDummy.matrix);
+          cInst.setMatrixAt(i, flagDummy.matrix);
         }
-        flagInst.instanceMatrix.needsUpdate = true;
-      }
+        pInst.instanceMatrix.needsUpdate = true;
+        cInst.instanceMatrix.needsUpdate = true;
+      };
+      animateFlagSet(flagInst, flagPoleInst, flagAnchors);
+      animateFlagSet(awayFlagInst, awayFlagPoleInst, awayFlagAnchors);
+
+      // Raised overhead striped club scarves swaying rhythmically above mini-ultra fans
+      const animateScarfSet = (
+        sInst: THREE.InstancedMesh | null,
+        anchors: typeof scarfAnchors
+      ) => {
+        if (!sInst || anchors.length === 0) return;
+        const chantFreq = 4.2 + excite * 1.9;
+        for (let i = 0; i < anchors.length; i++) {
+          const a = anchors[i];
+          const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
+          const sway = Math.sin(elapsedSec * chantFreq + a.phase);
+          const lift = Math.abs(Math.sin(elapsedSec * (chantFreq * 0.5) + a.phase)) * (0.09 + excite * 0.07);
+          scarfDummy.position.set(a.x, a.y + fanJump + lift, a.z);
+          scarfDummy.rotation.set(0.08 + sway * 0.06, a.rotY, sway * 0.16);
+          scarfDummy.scale.set(1, 1, 1);
+          scarfDummy.updateMatrix();
+          sInst.setMatrixAt(i, scarfDummy.matrix);
+        }
+        sInst.instanceMatrix.needsUpdate = true;
+      };
+      animateScarfSet(scarfInst, scarfAnchors);
+      animateScarfSet(awayScarfInst, awayScarfAnchors);
 
       // Twirling rally towels & handball clappers track their owning fan's jump offset
       if (clapperInst && clapperAnchors.length > 0) {
@@ -5520,6 +5849,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.hostClubCode,
     props.visitorClubName,
     props.visitorClubCode,
+    props.hostCountry,
+    props.visitorCountry,
     props.hostKit.primary,
     props.hostKit.secondary,
     props.visitorKit.primary,
@@ -5614,11 +5945,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     visitorSecondaryHex: props.visitorSecondaryHex,
   });
 
+  const resolvedHostUltraPreview = resolveRegionalUltraProfile({
+    country: props.hostCountry,
+    fanStrategy: effectiveVenueMode === 'neutral' ? 'balanced' : props.arenaModel.fanStrategy,
+    stakesBoost: props.stakesBoost,
+  });
+
   return (
     <div
       ref={mountRef}
       data-orbit-state={canOrbitNow ? 'active' : 'locked'}
       data-venue-mode={effectiveVenueMode}
+      data-ultra-culture={resolvedHostUltraPreview.tier}
+      data-ultra-country={resolvedHostUltraPreview.countryCode}
       data-host-fan-primary={resolvedHostPreview.primaryHex}
       data-host-fan-secondary={resolvedHostPreview.secondaryHex}
       data-away-fan-primary={resolvedAwayPreview.primaryHex}

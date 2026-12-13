@@ -53,6 +53,7 @@ import { ClubCustomizationModal } from "./ClubCustomizationModal";
 import { BoardRoadmapModal } from "./BoardRoadmapModal";
 import { PressureMomentModal } from "./PressureMomentModal";
 import { evaluateMidSeasonPressure, estimateMidSeasonStanding, generatePressureMoment, resolvePressureResponse } from "../engine/pressureEngine";
+import { resolveMidSeasonStanding } from "../utils/courtsideStats";
 import { evaluateRoadmapProgress, generateBoardRoadmap } from "../utils/roadmapManager";
 import { calculateLiveScore, saveHighscore } from "../utils/leaderboard";
 import { generateRandomEvent, resolveDynamicEvent, generateMidSeasonCrisis } from "../data/randomEvents";
@@ -612,6 +613,7 @@ export function Dashboard({
         ? 'Cheftrainer'
         : 'Head Coach');
 
+    const liveMidStanding = resolveMidSeasonStanding(liveMidState, clubsDb);
     const evalResult = evaluateMidSeasonPressure({
       clubId: liveMidState.club?.id,
       clubName: liveMidState.club?.name || 'Club',
@@ -619,7 +621,7 @@ export function Dashboard({
       year: liveMidState.year,
       tier,
       maxTier,
-      numTeams,
+      numTeams: liveMidStanding?.fromSimulation ? liveMidStanding.numTeams : numTeams,
       baseOvr: liveMidState.club?.baseOvr || 65,
       leagueAvgOvr,
       morale: liveMidState.club?.morale ?? 75,
@@ -633,6 +635,7 @@ export function Dashboard({
       currentCoachHeat: liveMidState.coachHeat,
       currentGmHeat: liveMidState.gmHeat,
       pendingSeasonState: liveMidState.pendingSeasonState,
+      midSeasonPosOverride: liveMidStanding?.fromSimulation ? liveMidStanding.pos : undefined,
     });
 
     useGameStore.getState().updateState({
@@ -698,10 +701,11 @@ export function Dashboard({
     const numTeams = getLeagueSize(tier, country, live.club?.id, tier, country, clubsDb);
     const leagueAvgOvr = Math.round(getDynamicLeagueAvgOvr(live, tier, country));
     const targetPos = live.boardTargetPos || Math.max(1, Math.floor(numTeams / 2));
+    const livePressStanding = resolveMidSeasonStanding(live, clubsDb);
     const standing = estimateMidSeasonStanding({
       clubId: live.club?.id,
       year: live.year,
-      numTeams,
+      numTeams: livePressStanding?.fromSimulation ? livePressStanding.numTeams : numTeams,
       baseOvr: live.club?.baseOvr || 65,
       leagueAvgOvr,
       morale: live.club?.morale ?? 75,
@@ -710,6 +714,7 @@ export function Dashboard({
       tier,
       maxTier,
       pendingSeasonState: live.pendingSeasonState,
+      midSeasonPosOverride: livePressStanding?.fromSimulation ? livePressStanding.pos : undefined,
     });
     const coachDisplay =
       live.currentCoach?.name ||
@@ -5351,6 +5356,15 @@ export function Dashboard({
             state={state} 
             toast={activeCelebrationToast} 
             onClose={handleCloseCelebrationToast}
+            ctaLabel={
+              queuedCupMatches.length > 0
+                ? 'Continue to Cup Finals'
+                : queuedEuroMatches.length > 0
+                ? 'Continue to European Finals'
+                : queuedSuperGlobeMatches.length > 0
+                ? 'Continue to Super Globe'
+                : 'Complete Season'
+            }
         />
       )}
 

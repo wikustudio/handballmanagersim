@@ -24,9 +24,10 @@ interface AchievementModalProps {
     opponentName?: string;
   };
   onClose: () => void;
+  ctaLabel?: string;
 }
 
-export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast, onClose }) => {
+export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast, onClose, ctaLabel = 'Complete Season' }) => {
   useModalDismiss(onClose);
   const rawMsg = toast.message || '';
   const userStandingRow = toast.standings?.find((r: any) => r.isPlayer || r.name === state?.club?.name);
@@ -694,7 +695,7 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
             onClick={onClose}
             className="w-full sm:w-auto min-w-[240px] py-3.5 px-10 rounded-2xl font-semibold text-sm tracking-wide text-white bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 shadow-[0_4px_20px_rgba(37,99,235,0.3)] border border-sky-300/30 transition-all duration-200 active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 group touch-manipulation"
           >
-            <span>Complete Season</span>
+            <span>{ctaLabel}</span>
             <i className="fas fa-chevron-right text-xs group-hover:translate-x-0.5 transition-transform" />
           </button>
         </div>
