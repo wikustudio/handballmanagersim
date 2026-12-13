@@ -43,6 +43,7 @@ export interface Club {
   globalFans?: number;
   isPublic?: boolean;
   ipoPrice?: number;
+  ipoYear?: number;
   stockPrice?: number;
   arenaDesign?:
     | 'chevron_parquet'
@@ -230,6 +231,14 @@ export interface SeasonHistory {
   userPlayedTier?: number;
   tactic?: string;
   isPreTenureClubArchive?: boolean;
+  stockPrice?: number;
+  netProfit?: number;
+  revenue?: number;
+  wages?: number;
+  mandatoryReinvestment?: number;
+  roadmapCashBonus?: number;
+  nextSeasonSponsorAdvance?: number;
+  closingSeasonBudget?: number;
 }
 
 export interface UniverseMovement {
@@ -424,6 +433,7 @@ export interface GameState {
   transferSpend?: number;
   facilitySpend?: number;
   youthSpend?: number;
+  otherCapexSpend?: number;
   sponsorIncome?: number;
   activePerformanceDeal?: boolean;
   seasonSponsorDeals?: Record<number, { status: 'signed' | 'failed' | 'available'; brandName: string; brandLogo: string; payout?: number; bonus?: number; contractYears?: 1 | 2 | 3; yearsRemaining?: number }>;

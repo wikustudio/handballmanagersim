@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GameState, Language } from '../types';
-import { formatMoney } from '../data/gameConstants';
+import { formatMoney, getBrandCampaignCost } from '../data/gameConstants';
 import { useModalDismiss } from '../utils/modalUtils';
 import { triggerRealisticConfetti } from '../utils/confettiHelper';
 import { useGameStore } from '../store/useGameStore';
@@ -113,9 +113,18 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
   const store = useGameStore();
   const budget = store.budget ?? 0;
   const dpAvailable = store.skillPoints ?? 0;
+  const country = store.club?.country || 'GER';
+  const tier = store.club?.tier || 1;
+  const fm = (val: number) => formatMoney(val, country);
   const isCampaignLimitReached = (store.brandCampaignsThisSeason ?? 0) >= 1;
 
-  const [selectedOption, setSelectedOption] = useState<CampaignOptionConfig>(CAMPAIGN_OPTIONS[0]);
+  const scaledOptions = CAMPAIGN_OPTIONS.map((opt) => ({
+    ...opt,
+    cost: getBrandCampaignCost(opt.id, tier, country),
+  }));
+
+  const [selectedOptionId, setSelectedOptionId] = useState<1 | 2 | 3>(1);
+  const selectedOption = scaledOptions.find((o) => o.id === selectedOptionId) || scaledOptions[0];
   const [isSpinning, setIsSpinning] = useState(false);
   const [wheelRotation, setWheelRotation] = useState(0);
   const [campaignResult, setCampaignResult] = useState<any | null>(null);
@@ -134,7 +143,7 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
       return;
     }
     if (budget < selectedOption.cost) {
-      setErrorMessage(t(`Insufficient treasury funds: requires ${formatMoney(selectedOption.cost)} (Current: ${formatMoney(budget)})`, `Nicht genügend Budget: benötigt ${formatMoney(selectedOption.cost)} (Aktuell: ${formatMoney(budget)})`));
+      setErrorMessage(t(`Insufficient treasury funds: requires ${fm(selectedOption.cost)} (Current: ${fm(budget)})`, `Nicht genügend Budget: benötigt ${fm(selectedOption.cost)} (Aktuell: ${fm(budget)})`));
       return;
     }
     if (dpAvailable < selectedOption.dpCost) {
@@ -236,7 +245,7 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {CAMPAIGN_OPTIONS.map((opt) => {
+              {scaledOptions.map((opt) => {
                 const isSelected = selectedOption.id === opt.id;
 
                 return (
@@ -244,7 +253,7 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
                     key={opt.id}
                     disabled={isSpinning || isCampaignLimitReached}
                     onClick={() => {
-                      setSelectedOption(opt);
+                      setSelectedOptionId(opt.id);
                       setCampaignResult(null);
                       setErrorMessage(null);
                     }}
@@ -278,7 +287,7 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
 
                     <div className="mt-3 pt-2.5 border-t border-white/[0.04] flex items-center justify-between text-xs">
                       <span className="font-semibold text-white tabular-nums">
-                        {formatMoney(opt.cost)}
+                        {fm(opt.cost)}
                       </span>
                       {opt.dpCost > 0 && (
                         <span className="text-[10px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded tabular-nums">
@@ -516,14 +525,14 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
               ) : isCampaignLimitReached ? (
                 <span>{t('Season Limit Reached (1/1)', 'Saison-Limit erreicht (1/1)')}</span>
               ) : budget < selectedOption.cost ? (
-                <span>{t('Insufficient Treasury Funds', 'Nicht genügend Budget')} ({formatMoney(selectedOption.cost)})</span>
+                <span>{t('Insufficient Treasury Funds', 'Nicht genügend Budget')} ({fm(selectedOption.cost)})</span>
               ) : dpAvailable < selectedOption.dpCost ? (
                 <span>{t('Requires', 'Benötigt')} {selectedOption.dpCost} DP ({dpAvailable}/{selectedOption.dpCost})</span>
               ) : (
                 <>
                   <i className="fas fa-dice text-sm" />
                   <span>
-                    {t('Spin the Wheel', 'Rad drehen')} (-{formatMoney(selectedOption.cost)}{selectedOption.dpCost > 0 ? ` + ${selectedOption.dpCost} DP` : ''})
+                    {t('Spin the Wheel', 'Rad drehen')} (-{fm(selectedOption.cost)}{selectedOption.dpCost > 0 ? ` + ${selectedOption.dpCost} DP` : ''})
                   </span>
                 </>
               )}
@@ -534,7 +543,7 @@ export const MarketingPRModal: React.FC<MarketingPRModalProps> = ({
         {/* Footer */}
         <div className="p-4 sm:p-5 border-t border-white/[0.04] bg-[#10121a] flex justify-between items-center shrink-0">
           <div className="text-[11px] text-zinc-400">
-            <span>Treasury: <strong className="text-white font-semibold tabular-nums">{formatMoney(budget)}</strong></span>
+            <span>Treasury: <strong className="text-white font-semibold tabular-nums">{fm(budget)}</strong></span>
             <span className="mx-2 text-zinc-600">·</span>
             <span>Director Points: <strong className="text-amber-300 font-semibold tabular-nums">{dpAvailable} DP</strong></span>
           </div>

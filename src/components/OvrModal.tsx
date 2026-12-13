@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { GameState, Language } from '../types';
 import { getLeagueInfo, getDynamicLeagueAvgOvr, getOvrTierConfig } from '../data/gameConstants';
 import { useModalDismiss } from '../utils/modalUtils';
+import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 
 interface OvrModalProps {
   state: GameState;
@@ -48,6 +49,7 @@ export const OvrModal: React.FC<OvrModalProps> = ({ state, lang, onClose }) => {
   // Scale progress bar width based on 0 to 100 range
   const clubPercent = Math.min(100, Math.max(10, currentOvr));
   const avgPercent = Math.min(100, Math.max(10, leagueAvgOvr));
+  const atmosphereOvr = evaluateClubAtmosphereOvr(state);
 
   return (
     <div onClick={onClose} className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xl cursor-pointer">
@@ -183,6 +185,48 @@ export const OvrModal: React.FC<OvrModalProps> = ({ state, lang, onClose }) => {
                 {competitivenessText}
               </p>
             </div>
+          </div>
+
+          {/* Fan Synergy & Supporter Sentiment OVR Factor */}
+          <div className="bg-[#10121a] rounded-2xl p-4 border border-white/[0.04] flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
+                <i className={`fas fa-bullhorn ${atmosphereOvr.totalOvrDelta > 0 ? 'text-emerald-400' : atmosphereOvr.totalOvrDelta < 0 ? 'text-rose-400' : 'text-zinc-400'}`} />
+                Fan Synergy &amp; Sentiment
+              </span>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border tabular-nums ${
+                atmosphereOvr.totalOvrDelta > 0
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                  : atmosphereOvr.totalOvrDelta < 0
+                  ? 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                  : 'bg-white/[0.03] text-zinc-300 border-white/[0.06]'
+              }`}>
+                {atmosphereOvr.totalOvrDelta > 0 ? `+${atmosphereOvr.totalOvrDelta.toFixed(1)}` : atmosphereOvr.totalOvrDelta.toFixed(1)} Matchday OVR
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="bg-black/30 rounded-xl p-2.5 border border-white/[0.04]">
+                <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Philosophy Match</span>
+                <span className={`font-semibold tabular-nums block mt-0.5 ${
+                  atmosphereOvr.synergyOvr > 0 ? 'text-emerald-300' : atmosphereOvr.synergyOvr < 0 ? 'text-rose-300' : 'text-zinc-300'
+                }`}>
+                  {atmosphereOvr.synergyOvr > 0 ? `+${atmosphereOvr.synergyOvr.toFixed(1)}` : atmosphereOvr.synergyOvr.toFixed(1)} · {atmosphereOvr.synergyLabel}
+                </span>
+              </div>
+              <div className="bg-black/30 rounded-xl p-2.5 border border-white/[0.04]">
+                <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Supporter Mood</span>
+                <span className={`font-semibold tabular-nums block mt-0.5 ${
+                  atmosphereOvr.sentimentOvr > 0 ? 'text-emerald-300' : atmosphereOvr.sentimentOvr < 0 ? 'text-rose-300' : 'text-zinc-300'
+                }`}>
+                  {atmosphereOvr.sentimentOvr > 0 ? `+${atmosphereOvr.sentimentOvr.toFixed(1)}` : atmosphereOvr.sentimentOvr.toFixed(1)} · {atmosphereOvr.sentimentLabel}
+                </span>
+              </div>
+            </div>
+            {atmosphereOvr.reasons.length > 0 && (
+              <p className="text-[11px] text-zinc-400 leading-snug">
+                {atmosphereOvr.reasons.slice(0, 2).join(' · ')}
+              </p>
+            )}
           </div>
 
           {/* Season Rating Log Breakdown (if any logs exist this season) */}

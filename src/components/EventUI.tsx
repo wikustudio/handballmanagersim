@@ -161,7 +161,7 @@ export const EventUI: React.FC<EventUIProps> = ({ event, lang, onResolve }) => {
                 <div className="flex-1 bg-emerald-500/[0.05] border border-emerald-500/20 text-emerald-300 rounded-xl py-1.5 px-2.5 flex items-center justify-center gap-1.5 text-[11px] font-medium tabular-nums">
                   <i className="fas fa-building-columns text-[10px] text-emerald-400" />
                   <span className="truncate">
-                    {formatMoney(getStartingBudget(c.tier, c.country || 'GER'))}
+                    {formatMoney(getStartingBudget(c.tier, c.country || 'GER'), c.country || 'GER')}
                   </span>
                 </div>
               </div>
@@ -330,7 +330,7 @@ export const EventUI: React.FC<EventUIProps> = ({ event, lang, onResolve }) => {
             </div>
             <div className="flex justify-between items-center">
               <span className="text-zinc-400 font-normal">Initial Budget</span>
-              <span className="font-semibold text-emerald-400 tabular-nums">{formatMoney(event.amount || 0)}</span>
+              <span className="font-semibold text-emerald-400 tabular-nums">{formatMoney(event.amount || 0, event.newClub?.country || 'GER')}</span>
             </div>
           </div>
           <div className="mt-3.5 text-xs font-medium text-amber-300 bg-amber-500/[0.04] px-3 py-1.5 rounded-2xl text-center border border-amber-500/20">

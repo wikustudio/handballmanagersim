@@ -5,6 +5,8 @@ import { PHILOSOPHIES, getCountryFlag, formatMoney, getCountryMult } from '../da
 import { useModalDismiss } from '../utils/modalUtils';
 import { useGameStore } from '../store/useGameStore';
 import { CountUp } from './CountUp';
+import { calculateEarlyPayoffQuote } from '../utils/loanManager';
+import { evaluateClubAtmosphereOvr, evaluateFanPhilosophySynergy } from '../utils/clubAtmosphereOvr';
 
 interface PhilosophyModalProps {
   isOpen?: boolean;
@@ -62,7 +64,11 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
   const domTrophies = state.totals?.domTrophies || 0;
   const intTrophies = state.totals?.intTrophies || 0;
   const tenure = state.tenureYears || 1;
-  const countryFlag = getCountryFlag(state.nationality || state.club?.country || 'GER');
+  const clubCountry = state.club?.country || 'GER';
+  const fm = (v: number) => formatMoney(v, clubCountry);
+  const countryFlag = getCountryFlag(state.nationality || clubCountry);
+  const currentFanStrategy = (state.club?.fanStrategy || state.fanStrategy || 'balanced') as 'ultras' | 'community' | 'corporate' | 'balanced';
+  const atmosphereOvr = evaluateClubAtmosphereOvr(state);
 
   return (
     <div onClick={onClose} className="fixed inset-0 bg-black/80 backdrop-blur-xl z-[110] flex items-center justify-center p-3 sm:p-5 overflow-y-auto cursor-pointer">
@@ -373,8 +379,41 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                 transition={{ duration: 0.15 }}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-3.5"
               >
+                {/* Fan Strategy × Tactical Philosophy & Supporter Sentiment OVR Summary */}
+                <div className={`sm:col-span-2 rounded-2xl p-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                  atmosphereOvr.totalOvrDelta > 0
+                    ? 'bg-emerald-500/[0.05] border-emerald-500/20'
+                    : atmosphereOvr.totalOvrDelta < 0
+                    ? 'bg-rose-500/[0.05] border-rose-500/20'
+                    : 'bg-white/[0.02] border-white/[0.05]'
+                }`}>
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        {t('Fan Identity & Terrace OVR Impact', 'Fan-Identität & Tribünen-GES-Faktor')}
+                      </span>
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-zinc-300 capitalize">
+                        {currentFanStrategy}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 leading-snug">
+                      {atmosphereOvr.synergyLabel} ({atmosphereOvr.synergyOvr > 0 ? `+${atmosphereOvr.synergyOvr.toFixed(1)}` : atmosphereOvr.synergyOvr.toFixed(1)}) · {atmosphereOvr.sentimentLabel} ({atmosphereOvr.sentimentOvr > 0 ? `+${atmosphereOvr.sentimentOvr.toFixed(1)}` : atmosphereOvr.sentimentOvr.toFixed(1)})
+                    </p>
+                  </div>
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg border tabular-nums shrink-0 self-start sm:self-center ${
+                    atmosphereOvr.totalOvrDelta > 0
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                      : atmosphereOvr.totalOvrDelta < 0
+                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
+                  }`}>
+                    {atmosphereOvr.totalOvrDelta > 0 ? `+${atmosphereOvr.totalOvrDelta.toFixed(1)}` : atmosphereOvr.totalOvrDelta.toFixed(1)} OVR
+                  </span>
+                </div>
+
                 {Object.entries(PHILOSOPHIES).map(([key, info]: [string, PhilosophyInfo]) => {
                   const isActive = currentPhilosophyKey === key;
+                  const fanSynergy = evaluateFanPhilosophySynergy(currentFanStrategy, key);
 
                   return (
                     <div
@@ -411,12 +450,21 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                         </div>
 
                         {/* Stat Modifiers */}
-                        <div className="flex items-center gap-2 mb-3">
+                        <div className="flex items-center gap-2 flex-wrap mb-3">
                           <span className="bg-white/[0.02] border border-white/[0.05] text-zinc-300 text-[11px] font-normal px-2.5 py-1 rounded-lg tabular-nums">
                             <i className="fas fa-bullseye text-zinc-400 mr-1.5 text-[10px]" />GF ×{info.gfMod}
                           </span>
                           <span className="bg-white/[0.02] border border-white/[0.05] text-zinc-300 text-[11px] font-normal px-2.5 py-1 rounded-lg tabular-nums">
                             <i className="fas fa-shield text-zinc-400 mr-1.5 text-[10px]" />GA ×{info.gaMod}
+                          </span>
+                          <span className={`text-[11px] font-medium px-2.5 py-1 rounded-lg border tabular-nums ${
+                            fanSynergy.synergyOvr > 0
+                              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                              : fanSynergy.synergyOvr < 0
+                              ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                              : 'bg-white/[0.02] border-white/[0.05] text-zinc-400'
+                          }`}>
+                            {fanSynergy.synergyOvr > 0 ? `+${fanSynergy.synergyOvr.toFixed(1)}` : fanSynergy.synergyOvr.toFixed(1)} OVR · {fanSynergy.synergyLabel}
                           </span>
                         </div>
 
@@ -578,7 +626,7 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                           <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs ${isTransitionActive ? '' : 'mt-3'}`}>
                             <div className="bg-[#181924]/80 rounded-xl p-3 border border-white/[0.04] flex flex-col justify-between">
                               <span className="text-[10px] text-zinc-500 uppercase font-medium tracking-wider block mb-1">{t('Transfer Windfall', 'Ablöse-Erlös')}</span>
-                              <span className="text-emerald-400 font-semibold text-sm sm:text-base tabular-nums">+{formatMoney(windfall)}</span>
+                              <span className="text-emerald-400 font-semibold text-sm sm:text-base tabular-nums">+{fm(windfall)}</span>
                             </div>
                             <div className="bg-[#181924]/80 rounded-xl p-3 border border-white/[0.04] flex flex-col justify-between">
                               <span className="text-[10px] text-zinc-500 uppercase font-medium tracking-wider block mb-1">{t('Planned OVR Dip', 'Kalkulierter Knick')}</span>
@@ -605,8 +653,8 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                                   </div>
                                   <p className="text-[11px] text-zinc-400 leading-relaxed font-normal">
                                     {t(
-                                      `This will immediately sell ${veteransSold} veterans for +${formatMoney(windfall)}, lower base squad OVR by ${ovrDrop}, enroll 2 top prospects, and lock in 25% lower wages for 3 seasons.`,
-                                      `Verkauft ${veteransSold} Stars für +${formatMoney(windfall)}, senkt Kader-GES um ${ovrDrop}, beruft 2 Top-Talente und reduziert Gehälter 3 Jahre lang um 25%.`
+                                      `This will immediately sell ${veteransSold} veterans for +${fm(windfall)}, lower base squad OVR by ${ovrDrop}, enroll 2 top prospects, and lock in 25% lower wages for 3 seasons.`,
+                                      `Verkauft ${veteransSold} Stars für +${fm(windfall)}, senkt Kader-GES um ${ovrDrop}, beruft 2 Top-Talente und reduziert Gehälter 3 Jahre lang um 25%.`
                                     )}
                                   </p>
                                   <div className="flex items-center gap-2.5 pt-1">
@@ -680,7 +728,10 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                 {/* ============================================================== */}
                 {(() => {
                   const treasury = state.budget;
-                  const isTreasuryPrudent = treasury >= 10000000;
+                  const cMultFinance = getCountryMult(clubCountry);
+                  const reserveThreshold = Math.round(10000000 * cMultFinance);
+                  const reserveYieldCap = Math.round(2500000 * cMultFinance);
+                  const isTreasuryPrudent = treasury >= reserveThreshold;
                   const activeLoan = state.activeLoan;
                   const currentStrat = state.fanStrategy || state.club?.fanStrategy || 'balanced';
                   const isExpanded = expandedRebuild === 'finance';
@@ -708,14 +759,14 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                               {t('Financial & Wage Restructuring', 'Finanzielle Konsolidierung')}
                             </div>
                             <div className="text-[11px] text-zinc-500 truncate">
-                              {t('Hospitality pivot · Debt clearance · €10M+ reserve yields', 'Hospitality-Fokus · Schuldendienst tilgen · €10M+ Zinsdividende')}
+                              {t(`Hospitality pivot · Debt clearance · ${fm(reserveThreshold)}+ reserve yields`, `Hospitality-Fokus · Schuldendienst tilgen · ${fm(reserveThreshold)}+ Zinsdividende`)}
                             </div>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
                           <span className="text-xs text-zinc-300 font-medium tabular-nums bg-white/[0.03] border border-white/[0.06] px-2.5 py-1 rounded-lg">
-                            {formatMoney(treasury)}
+                            {fm(treasury)}
                           </span>
                           <i className={`fas ${isExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-zinc-500 text-xs transition-transform`} />
                         </div>
@@ -741,19 +792,19 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                             {/* Treasury Status */}
                             <div className="rounded-xl p-3.5 border border-white/[0.04] bg-[#181924]/80 flex flex-col justify-between">
                               <div className="flex items-center justify-between">
-                                <span className="text-[10px] uppercase font-semibold tracking-wider text-zinc-400">{t('Treasury Target (€10M+)', 'Reserve-Ziel (€10M+)')}</span>
+                                <span className="text-[10px] uppercase font-semibold tracking-wider text-zinc-400">{t(`Treasury Target (${fm(reserveThreshold)}+)`, `Reserve-Ziel (${fm(reserveThreshold)}+)`)}</span>
                                 <span className="flex items-center gap-1.5 text-xs text-zinc-400">
                                   <span className={`w-1.5 h-1.5 rounded-full ${isTreasuryPrudent ? 'bg-emerald-400' : 'bg-sky-400'}`} />
                                   <i className="fas fa-vault text-[10px] text-zinc-500" />
                                 </span>
                               </div>
                               <div className="text-base font-semibold text-white my-1 tabular-nums">
-                                {formatMoney(treasury)} <span className="text-xs text-zinc-500 font-normal">/ €10.0M</span>
+                                {fm(treasury)} <span className="text-xs text-zinc-500 font-normal">/ {fm(reserveThreshold)}</span>
                               </div>
                               <p className="text-[11px] text-zinc-400 leading-snug">
                                 {isTreasuryPrudent
-                                  ? t(`Prudent Reserve Active: +2% annual dividend (+${formatMoney(Math.min(2500000, Math.floor(treasury * 0.02)))}/yr).`, `Prämienrendite aktiv: +2% Jahresdividende (+${formatMoney(Math.min(2500000, Math.floor(treasury * 0.02)))}/Jahr).`)
-                                  : t('Maintain €10M+ in cash treasury to unlock 2% annual interest yield.', 'Ab €10M Barreserve werden 2% Zinsdividende p.a. ausgeschüttet.')}
+                                  ? t(`Prudent Reserve Active: +2% annual dividend (+${fm(Math.min(reserveYieldCap, Math.floor(treasury * 0.02)))}/yr).`, `Prämienrendite aktiv: +2% Jahresdividende (+${fm(Math.min(reserveYieldCap, Math.floor(treasury * 0.02)))}/Jahr).`)
+                                  : t(`Maintain ${fm(reserveThreshold)}+ in cash treasury to unlock 2% annual interest yield.`, `Ab ${fm(reserveThreshold)} Barreserve werden 2% Zinsdividende p.a. ausgeschüttet.`)}
                               </p>
                             </div>
 
@@ -765,13 +816,15 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                               </div>
                               {(() => {
                                 const loanBalance = activeLoan ? (activeLoan.remainingBalance ?? (activeLoan as any).principalRemaining ?? 0) : 0;
-                                const payoffAmount = Math.round(loanBalance * 0.92);
+                                const payoffQuote = activeLoan ? calculateEarlyPayoffQuote(activeLoan) : { fullPayoffCost: 0, rebateRate: 0 };
+                                const payoffAmount = payoffQuote.fullPayoffCost;
+                                const rebatePct = Math.round(payoffQuote.rebateRate * 100);
 
                                 return activeLoan && loanBalance > 0 ? (
                                   <div>
                                     <div className="text-sm font-semibold text-amber-300 my-1 tabular-nums flex items-center gap-1.5">
                                       <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                                      -{formatMoney(activeLoan.annualPayment)}/yr ({formatMoney(loanBalance)} left)
+                                      -{fm(activeLoan.annualPayment)}/yr ({fm(loanBalance)} left)
                                     </div>
                                     <p className="text-[11px] text-zinc-500 mb-2.5">
                                       {activeLoan.yearsRemaining} {t('years remaining on credit facility.', 'Jahre Restlaufzeit.')}
@@ -787,11 +840,13 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                                         }}
                                         className="w-full py-2 px-3 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/25 text-sky-300 font-medium text-xs transition cursor-pointer active:scale-[0.99]"
                                       >
-                                        {t('Repay Debt in Full (8% Discount)', 'Vorzeitig tilgen (8% Rabatt)')}
+                                        {rebatePct > 0
+                                          ? t(`Repay Debt in Full (${rebatePct}% Rebate)`, `Vorzeitig tilgen (${rebatePct}% Rabatt)`)
+                                          : t('Repay Debt in Full', 'Vollständig tilgen')}
                                       </button>
                                     ) : (
                                       <span className="text-[11px] text-zinc-500 block">
-                                        {t(`Requires ${formatMoney(payoffAmount)} to repay in full.`, `Erfordert ${formatMoney(payoffAmount)} zur Volltilgung.`)}
+                                        {t(`Requires ${fm(payoffAmount)} to repay in full.`, `Erfordert ${fm(payoffAmount)} zur Volltilgung.`)}
                                       </span>
                                     )}
                                   </div>
@@ -799,7 +854,7 @@ export const PhilosophyModal: React.FC<PhilosophyModalProps> = ({
                                   <div>
                                     <div className="text-sm font-medium text-emerald-400 my-1 flex items-center gap-1.5">
                                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                                      {t('€0 Debt Service (Debt Free)', '€0 Schuldendienst (Schuldenfrei)')}
+                                      {t(`${fm(0)} Debt Service (Debt Free)`, `${fm(0)} Schuldendienst (Schuldenfrei)`)}
                                     </div>
                                     <p className="text-[11px] text-zinc-500">
                                       {t('Balance sheet unencumbered by bank liabilities.', 'Keine Bankzinslasten belasten den Etat.')}

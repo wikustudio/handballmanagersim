@@ -8,6 +8,7 @@ import { useGameStore, POSTSEASON_CHECKPOINT_KEY, pruneCareerHistoryForStorage }
 import { isReserveClub } from "../data/gameConstants";
 import { getLeagueSize } from "../engine/engine";
 import { calculateKeyMatchWinProb } from "../engine/matchOdds";
+import { evaluateClubAtmosphereOvr } from "../utils/clubAtmosphereOvr";
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from "../utils/modManager";
 import { generateLeagueTable, getDecisionDayStandingsSlice } from "../utils/leagueTableGenerator";
 import { getBroadcastingPackage } from "../data/broadcastingPackages";
@@ -123,12 +124,13 @@ export function Dashboard({
 
   useEffect(() => {
     if (!state) return;
-    if ((state.seasonsInDebt || 0) >= 3 && (state.budget || 0) < 0 && !state.bankruptcyPending) {
-      useGameStore.getState().updateState({ bankruptcyPending: true, seasonsInDebt: 3 });
-    } else if ((state.seasonsInDebt || 0) > 3) {
-      useGameStore.getState().updateState({ seasonsInDebt: 3 });
+    const debtStrikeLimit = state.tactic === 'Aggressive 6-0' ? 4 : 3;
+    if ((state.seasonsInDebt || 0) >= debtStrikeLimit && (state.budget || 0) < 0 && !state.bankruptcyPending) {
+      useGameStore.getState().updateState({ bankruptcyPending: true, seasonsInDebt: debtStrikeLimit });
+    } else if ((state.seasonsInDebt || 0) > debtStrikeLimit) {
+      useGameStore.getState().updateState({ seasonsInDebt: debtStrikeLimit });
     }
-  }, [state?.seasonsInDebt, state?.budget, state?.bankruptcyPending]);
+  }, [state?.seasonsInDebt, state?.budget, state?.bankruptcyPending, state?.tactic]);
   const [showAcademy, setShowAcademy] = useState(false);
   const [showOvrModal, setShowOvrModal] = useState(false);
   const [showTeamBonding, setShowTeamBonding] = useState(false);
@@ -986,6 +988,7 @@ export function Dashboard({
       headCoachArchetype: state.headCoachArchetype,
       managerSkills: state.managerSkills,
       morale: state.club.morale,
+      atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
       isHome: false,
     }).baseWinProb;
     return {
@@ -1143,8 +1146,9 @@ export function Dashboard({
 
   const handleSimulate = () => {
     if (isSimulatingRef.current || isSimulating || showSimulatingOverlay) return;
-    if (state.bankruptcyPending || ((state.seasonsInDebt || 0) >= 3 && (state.budget || 0) < 0)) {
-      useGameStore.getState().updateState({ bankruptcyPending: true, seasonsInDebt: 3 });
+    const debtStrikeLimit = state.tactic === 'Aggressive 6-0' ? 4 : 3;
+    if (state.bankruptcyPending || ((state.seasonsInDebt || 0) >= debtStrikeLimit && (state.budget || 0) < 0)) {
+      useGameStore.getState().updateState({ bankruptcyPending: true, seasonsInDebt: Math.max(state.seasonsInDebt || 0, debtStrikeLimit) });
       return;
     }
     if (state.year > winterBreakSeenYear && !state.isSacked && qualifiedSupercups.length > 0) {
@@ -1262,6 +1266,7 @@ export function Dashboard({
               managerSkills: state.managerSkills,
               morale: state.club.morale,
               fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+              atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
               isHome: !qfIsAway,
             }).baseWinProb,
           };
@@ -1328,6 +1333,7 @@ export function Dashboard({
                 managerSkills: state.managerSkills,
                 morale: state.club.morale,
                 fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                 isHome: !euroQfIsAway,
               }).baseWinProb,
             };
@@ -1444,6 +1450,7 @@ export function Dashboard({
                    headCoachArchetype: state.headCoachArchetype,
                    managerSkills: state.managerSkills,
                    morale: state.club.morale,
+                   atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                    isHome: false,
                  }).baseWinProb,
              });
@@ -1504,6 +1511,7 @@ export function Dashboard({
                    headCoachArchetype: state.headCoachArchetype,
                    managerSkills: state.managerSkills,
                    morale: state.club.morale,
+                   atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                    isHome: false,
                  }).baseWinProb,
              });
@@ -1637,6 +1645,7 @@ export function Dashboard({
                managerSkills: state.managerSkills,
                morale: state.club.morale,
                fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+               atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                isHome: !deciderIsAway,
                isDirect: directMatch,
              }).baseWinProb;
@@ -1705,6 +1714,7 @@ export function Dashboard({
                    managerSkills: state.managerSkills,
                    morale: state.club.morale,
                    fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                   atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                    isHome: !promoIsAway,
                  }).baseWinProb,
                  standings: getDecisionDayStandingsSlice(
@@ -1862,6 +1872,7 @@ export function Dashboard({
                      managerSkills: state.managerSkills,
                      morale: state.club.morale,
                      fanStrategy: (state.club as any)?.fanStrategy || state.fanStrategy,
+                     atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                      isHome: !relegIsAway,
                    }).baseWinProb,
                    standings: getDecisionDayStandingsSlice(
@@ -1919,6 +1930,7 @@ export function Dashboard({
                      headCoachArchetype: state.headCoachArchetype,
                      managerSkills: state.managerSkills,
                      morale: state.club.morale,
+                     atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                      isHome: false,
                    }).baseWinProb,
                });
@@ -1954,6 +1966,7 @@ export function Dashboard({
                      headCoachArchetype: state.headCoachArchetype,
                      managerSkills: state.managerSkills,
                      morale: state.club.morale,
+                     atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                      isHome: false,
                    }).baseWinProb,
                });
@@ -1989,6 +2002,7 @@ export function Dashboard({
                      headCoachArchetype: state.headCoachArchetype,
                      managerSkills: state.managerSkills,
                      morale: state.club.morale,
+                     atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                      isHome: false,
                    }).baseWinProb,
                });
@@ -2263,7 +2277,7 @@ export function Dashboard({
           type: "celebration",
           category: "board_roadmap",
           message: `🎯 ROADMAP GOAL ACHIEVED: ${g.titleEn}! (+${g.rewardMp} MP)`,
-          subtitle: `Strategic board milestone reached! Rewarded +${g.rewardMp} Manager Points${g.rewardCash ? ` and +${formatMoney(g.rewardCash)} budget` : ''}.`,
+          subtitle: `Strategic board milestone reached! Rewarded +${g.rewardMp} Manager Points${g.rewardCash ? ` and +${formatMoney(g.rewardCash, latestStore.club?.country || 'GER')} budget` : ''}.`,
           read: false
         }));
         if (finalEval.roadmapFinished && finalEval.success) {
@@ -2277,11 +2291,13 @@ export function Dashboard({
           });
         }
 
+        const nextSeasonAdvance = result.financials?.nextSeasonSponsorAdvance || 0;
+        const closingSeasonCashAfterRoadmap = finalBudget - nextSeasonAdvance;
         const nonRoadmapNotifs = (latestStore.notifications || []).filter((n: any) => n.category !== 'board_roadmap');
         latestStore.updateState({
           skillPoints: finalSp,
           budget: finalBudget,
-          ...(finalBudget >= 0 ? { seasonsInDebt: 0, bankruptcyPending: false } : {}),
+          ...(closingSeasonCashAfterRoadmap >= 0 ? { seasonsInDebt: 0, bankruptcyPending: false } : {}),
           club: { ...latestStore.club, currentBudget: finalBudget },
           boardRoadmap: nextPostRoadmap,
           notifications: [...roadmapNotifs, ...nonRoadmapNotifs].slice(0, 50)
@@ -2335,6 +2351,14 @@ export function Dashboard({
         revenue: result.financials.estRevenue,
         wages: result.financials.wages,
         debtInterest: result.financials.debtInterest,
+        loanInstallment: result.financials.loanInstallment,
+        luxuryTax: result.financials.luxuryTax,
+        shareholderDividend: result.financials.shareholderDividend,
+        prudenceBonus: result.financials.prudenceBonus,
+        mandatoryReinvestment: result.financials.mandatoryReinvestment,
+        roadmapCashBonus: result.financials.roadmapCashBonus ?? result._simRoadmapEarnedCash ?? 0,
+        nextSeasonSponsorAdvance: result.financials.nextSeasonSponsorAdvance,
+        closingSeasonBudget: result.financials.closingSeasonBudget,
         netProfit: result.financials.net,
         endBudget: useGameStore.getState().budget ?? result.newBudget,
         avgAttendance: result.financials.expectedAtt,
@@ -2385,7 +2409,8 @@ export function Dashboard({
       }
       setIsSimulating(false);
       const currentStore = useGameStore.getState();
-      if (currentStore.budget >= 0 && (currentStore.seasonsInDebt > 0 || currentStore.bankruptcyPending)) {
+      const closingSeasonCashFinal = currentStore.budget - (result.financials?.nextSeasonSponsorAdvance || 0);
+      if (closingSeasonCashFinal >= 0 && (currentStore.seasonsInDebt > 0 || currentStore.bankruptcyPending)) {
           currentStore.updateState({ seasonsInDebt: 0, bankruptcyPending: false });
       }
       // Note: performance deal result is integrated directly into SeasonFinishModal banner & notifications
@@ -2934,6 +2959,7 @@ export function Dashboard({
                     headCoachArchetype: state.headCoachArchetype,
                     managerSkills: state.managerSkills,
                     morale: state.club.morale,
+                    atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                     isHome: Boolean(match.isAmateurCup),
                   }).baseWinProb,
               });
@@ -2975,6 +3001,7 @@ export function Dashboard({
                    headCoachArchetype: state.headCoachArchetype,
                    managerSkills: state.managerSkills,
                    morale: Math.min(100, (state.club.morale || 75) + 15),
+                   atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                    isHome: false,
                  }).baseWinProb,
              }]);
@@ -3313,6 +3340,7 @@ export function Dashboard({
                     headCoachArchetype: state.headCoachArchetype,
                     managerSkills: state.managerSkills,
                     morale: state.club.morale,
+                    atmosphereOvrDelta: evaluateClubAtmosphereOvr(state).totalOvrDelta,
                     isHome: false,
                   }).baseWinProb,
               });
@@ -5534,7 +5562,7 @@ export function Dashboard({
             const afterOvr = useGameStore.getState().club.baseOvr || beforeOvr;
             const actualGain = afterOvr - beforeOvr;
             const impact = actualGain > 0 ? '+' + actualGain : actualGain;
-            useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `New Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
+            useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `New Signing Arrives for ${formatMoney(cost, liveState.club.country)}. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
           }}
           onBidKey={() => {
              const liveState = useGameStore.getState();
@@ -5567,7 +5595,7 @@ export function Dashboard({
                  setGachaRevealData({ type: 'key', cost, gain: actualGain, ovr: afterOvr, name: 'KEY SIGNING' });
              } else {
                  const impact = actualGain > 0 ? '+' + actualGain : actualGain;
-                 useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `Key Signing Arrives for €${(cost/1000000).toFixed(2)}M. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
+                 useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: actualGain >= 0 ? 'success' : 'error', message: `Key Signing Arrives for ${formatMoney(cost, liveState.club.country)}. Team OVR effect: ${impact} (Now ${afterOvr} OVR)`, read: false }, ...(useGameStore.getState().notifications || [])] });
              }
           }}
           onSuperstarTransfer={() => {
@@ -5621,8 +5649,8 @@ export function Dashboard({
              const afterOvr = useGameStore.getState().club.baseOvr || beforeOvr;
              const actualLoss = afterOvr - beforeOvr;
              const message = isUnderRestructuring
-               ? `Liquid Buyer Activated: 1. HBL/Top-tier club stepped in to purchase bench player for €${(sellValue/1000000).toFixed(2)}M and absorb wages! Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`
-               : `Bench Player Sold for €${(sellValue/1000000).toFixed(2)}M. Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`;
+               ? `Liquid Buyer Activated: 1. HBL/Top-tier club stepped in to purchase bench player for ${formatMoney(sellValue, liveState.club.country)} and absorb wages! Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`
+               : `Bench Player Sold for ${formatMoney(sellValue, liveState.club.country)}. Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`;
              useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: 'info', message, read: false }, ...(useGameStore.getState().notifications || [])] });
           }}
           onSellStarter={() => {
@@ -5642,8 +5670,8 @@ export function Dashboard({
              const afterOvr = useGameStore.getState().club.baseOvr || beforeOvr;
              const actualLoss = afterOvr - beforeOvr;
              const message = isUnderRestructuring
-               ? `Liquid Buyer Activated: Top-tier club stepped in to purchase starter for €${(sellValue/1000000).toFixed(2)}M and absorb wages! Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`
-               : `Starter Sold for €${(sellValue/1000000).toFixed(2)}M. Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`;
+               ? `Liquid Buyer Activated: Top-tier club stepped in to purchase starter for ${formatMoney(sellValue, liveState.club.country)} and absorb wages! Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`
+               : `Starter Sold for ${formatMoney(sellValue, liveState.club.country)}. Team OVR effect: ${actualLoss} (Now ${afterOvr} OVR)`;
              useGameStore.getState().updateState({ notifications: [{ id: Math.random().toString(), type: 'info', message, read: false }, ...(useGameStore.getState().notifications || [])] });
           }}
           onTerminateContractMutual={() => {

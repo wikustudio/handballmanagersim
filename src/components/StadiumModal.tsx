@@ -288,7 +288,7 @@ export const StadiumModal: React.FC<StadiumModalProps> = ({
 
                     <div className="text-right shrink-0">
                       <div className="font-semibold text-white text-sm sm:text-base tabular-nums">
-                        {formatMoney(opt.cost)}
+                        {formatMoney(opt.cost, country)}
                       </div>
                       {!affordable ? (
                         <div className="text-[10px] font-semibold text-rose-400 mt-0.5">

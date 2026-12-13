@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { triggerRealisticConfetti } from '../utils/confettiHelper';
 import * as htmlToImage from 'html-to-image';
 import { GameState, Language, TrophiesObj, getAcademySlotLimit } from '../types';
-import { getLeagueInfo, getLeagueScaledVal, getDomesticCupInfo, getDomesticSupercupInfo, getEuropeanSupercupInfo, TOURNAMENT_LOGOS, formatMoney, isReserveClub, getLeagueMaxAttendance, getMaxTier, getCountryFlag, getClubCatchmentCeiling, formatOrganicAttendance, getCountryEconomicProfile, calculateClubFinancials, normalizeCountry } from '../data/gameConstants';
+import { getLeagueInfo, getLeagueScaledVal, getDomesticCupInfo, getDomesticSupercupInfo, getEuropeanSupercupInfo, TOURNAMENT_LOGOS, formatMoney, isReserveClub, getLeagueMaxAttendance, getMaxTier, getCountryFlag, getClubCatchmentCeiling, formatOrganicAttendance, getCountryEconomicProfile, calculateClubFinancials, normalizeCountry, getHomeMatchCount } from '../data/gameConstants';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
 import { isAnyModActive } from '../utils/modManager';
 import { BroadcastLogo } from './BroadcastLogo';
@@ -48,6 +48,14 @@ interface SeasonFinishModalProps {
     }>;
     wages: number;
     debtInterest?: number;
+    loanInstallment?: number;
+    luxuryTax?: number;
+    shareholderDividend?: number;
+    prudenceBonus?: number;
+    mandatoryReinvestment?: number;
+    roadmapCashBonus?: number;
+    nextSeasonSponsorAdvance?: number;
+    closingSeasonBudget?: number;
     netProfit: number;
     endBudget: number;
     trophiesThisYear: TrophiesObj;
@@ -176,6 +184,7 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
   const t = (en: string, de?: string, _ignoredEs?: string) => (lang === 'de' ? (de || en) : en);
 
   const country = state.club.country || 'GER';
+  const fm = (v: number) => formatMoney(v, country);
   const maxTier = getMaxTier(country);
   const playedTier = seasonData.tier || 1;
   let nextTier = seasonData.nextTier || playedTier;
@@ -1337,7 +1346,7 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                           </div>
                           {(currentHist.pos === 1 || bBl || bLower) && (
                             <span className="text-[11px] text-zinc-300 font-medium tabular-nums">
-                              +{formatMoney(getLeagueScaledVal(currentHist.tier, ({ 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 } as Record<number, number>)[currentHist.tier] || 5000, currentHist.country || 'GER'))} League Prize
+                              +{formatMoney(getLeagueScaledVal(currentHist.tier, ({ 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 } as Record<number, number>)[currentHist.tier] || 5000, currentHist.country || country), currentHist.country || country)} League Prize
                             </span>
                           )}
                         </div>
@@ -1459,7 +1468,7 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                         </div>
                         {seasonData.performanceDealResult.success && (
                           <span className="text-xs font-semibold text-zinc-200 bg-white/[0.03] px-2.5 py-1 rounded-lg border border-white/[0.06] shrink-0 font-mono self-start sm:self-auto">
-                            +{formatMoney(seasonData.performanceDealResult.payout)}
+                            +{fm(seasonData.performanceDealResult.payout)}
                           </span>
                         )}
                       </div>
@@ -1522,10 +1531,10 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                     <div className="bg-[#10121a]/90 border border-white/[0.04] hover:border-white/[0.08] backdrop-blur-md rounded-xl p-3 flex flex-col justify-between">
                       <span className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">NET TREASURY</span>
                       <span className="text-lg font-semibold text-white mt-1 tabular-nums">
-                        {formatMoney(seasonData.endBudget)}
+                        {fm(seasonData.endBudget)}
                       </span>
                       <span className="text-[11px] text-zinc-400 font-medium tabular-nums">
-                        {seasonData.netProfit >= 0 ? '+' : ''}{formatMoney(seasonData.netProfit)} net
+                        {seasonData.netProfit >= 0 ? '+' : ''}{fm(seasonData.netProfit)} net
                       </span>
                     </div>
                   </div>
@@ -1812,12 +1821,12 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                           FINANCIAL AUDIT
                         </span>
                         <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/[0.06] text-zinc-300">
-                          {seasonData.netProfit >= 0 ? '+' : ''}{formatMoney(seasonData.netProfit)}
+                          {seasonData.netProfit >= 0 ? '+' : ''}{fm(seasonData.netProfit)}
                         </span>
                       </div>
                       <div className="flex items-baseline gap-1.5 mb-1">
                         <span className="text-2xl font-semibold tracking-tight tabular-nums text-white">
-                          {formatMoney(seasonData.endBudget)}
+                          {fm(seasonData.endBudget)}
                         </span>
                       </div>
                       <span className="text-xs text-zinc-400 block mb-3">Closing Treasury</span>
@@ -1826,11 +1835,11 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                     <div className="flex flex-col gap-1.5 text-xs text-zinc-300 border-t border-white/[0.04] pt-2.5">
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Total Revenue:</span>
-                        <span className="text-zinc-200 font-medium">+{formatMoney(seasonData.revenue)}</span>
+                        <span className="text-zinc-200 font-medium tabular-nums">+{fm(seasonData.revenue)}</span>
                       </div>
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Commercial & Pitched Sponsors:</span>
-                        <span className="text-sky-300 font-medium">+{formatMoney((seasonData.sponsorInc ?? currentHist.sponsorInc ?? 0) + (seasonData.extraSponsorInc ?? currentHist.extraSponsorInc ?? 0))}</span>
+                        <span className="text-sky-300 font-medium tabular-nums">+{fm((seasonData.sponsorInc ?? currentHist.sponsorInc ?? 0) + (seasonData.extraSponsorInc ?? currentHist.extraSponsorInc ?? 0))}</span>
                       </div>
                       {(() => {
                         const sDeals: any = seasonData.seasonSponsorDeals || currentHist.seasonSponsorDeals || state.seasonSponsorDeals;
@@ -1865,12 +1874,54 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                       })()}
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Payroll & Operations:</span>
-                        <span className="text-zinc-400 font-medium">-{formatMoney(Math.max(0, seasonData.wages - (seasonData.debtInterest || 0)))}</span>
+                        <span className="text-zinc-400 font-medium tabular-nums">-{fm(Math.max(0, seasonData.wages - (seasonData.debtInterest || 0) - (seasonData.loanInstallment || 0) - (seasonData.luxuryTax || 0) - (seasonData.shareholderDividend || 0)))}</span>
                       </div>
+                      {(seasonData.loanInstallment || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-zinc-400">Bank Loan Installment:</span>
+                          <span className="text-amber-300/90 font-medium tabular-nums">-{fm(seasonData.loanInstallment || 0)}</span>
+                        </div>
+                      )}
                       {(seasonData.debtInterest || 0) > 0 && (
                         <div className="flex justify-between items-center text-[11px]">
                           <span className="text-zinc-400">Debt Interest:</span>
-                          <span className="text-zinc-400 font-medium">-{formatMoney(seasonData.debtInterest || 0)}</span>
+                          <span className="text-rose-300/90 font-medium tabular-nums">-{fm(seasonData.debtInterest || 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.luxuryTax || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-zinc-400">Solidarity & Luxury Levy:</span>
+                          <span className="text-amber-300/90 font-medium tabular-nums">-{fm(seasonData.luxuryTax || 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.shareholderDividend || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-zinc-400">Shareholder Dividend:</span>
+                          <span className="text-amber-300/90 font-medium tabular-nums">-{fm(seasonData.shareholderDividend || 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.prudenceBonus || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-emerald-300/90">Prudence Bonus (+15%):</span>
+                          <span className="text-emerald-300 font-medium tabular-nums">+{fm(seasonData.prudenceBonus || 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.mandatoryReinvestment || currentHist?.mandatoryReinvestment || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-amber-300/90">Board Infra Reinvestment:</span>
+                          <span className="text-amber-300 font-medium tabular-nums">-{fm(seasonData.mandatoryReinvestment ?? currentHist?.mandatoryReinvestment ?? 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.roadmapCashBonus || currentHist?.roadmapCashBonus || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-emerald-300/90">Roadmap Milestone Bonus:</span>
+                          <span className="text-emerald-300 font-medium tabular-nums">+{fm(seasonData.roadmapCashBonus ?? currentHist?.roadmapCashBonus ?? 0)}</span>
+                        </div>
+                      )}
+                      {(seasonData.nextSeasonSponsorAdvance || currentHist?.nextSeasonSponsorAdvance || 0) > 0 && (
+                        <div className="flex justify-between items-center text-[11px]">
+                          <span className="text-sky-300/90">Next-Season Sponsor Advance:</span>
+                          <span className="text-sky-300 font-medium tabular-nums">+{fm(seasonData.nextSeasonSponsorAdvance ?? currentHist?.nextSeasonSponsorAdvance ?? 0)}</span>
                         </div>
                       )}
                     </div>
@@ -1901,10 +1952,10 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                     <div className="flex flex-col gap-1.5 text-xs text-zinc-300 border-t border-white/[0.04] pt-2.5">
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Est. Gate Revenue:</span>
-                        <span className="text-zinc-200 font-medium">
-                          +{formatMoney(
+                        <span className="text-zinc-200 font-medium tabular-nums">
+                          +{fm(
                             (seasonData as any).matchdayIncome ??
-                              Math.floor(avgAttendance * (getCountryEconomicProfile(state.club.country || 'GER').baseTicketYield[seasonData.tier] || 3) * 17)
+                              Math.floor(avgAttendance * (getCountryEconomicProfile(country).baseTicketYield[seasonData.tier] || 3) * getHomeMatchCount(seasonData.tier, country))
                           )}
                         </span>
                       </div>
@@ -2131,7 +2182,7 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                       </div>
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Annual Wage:</span>
-                        <span className="text-zinc-200 font-medium">{formatMoney(state.currentCoach?.wage || 85000)}/yr</span>
+                        <span className="text-zinc-200 font-medium">{fm(state.currentCoach?.wage || 85000)}/yr</span>
                       </div>
                     </div>
                   </div>

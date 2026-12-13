@@ -2351,6 +2351,31 @@ export const getRegionalTourCost = (tier: number, country: string = 'GER'): numb
   return Math.max(250, Math.round(base * getCountryMult(country)));
 };
 
+export const getBrandCampaignCost = (campaignId: 1 | 2 | 3, tier: number = 1, country: string = 'GER'): number => {
+  const tier1BaseCosts: Record<1 | 2 | 3, number> = {
+    1: 250000,
+    2: 1000000,
+    3: 3000000,
+  };
+  const base = tier1BaseCosts[campaignId] || 250000;
+  return Math.max(1000, Math.round(getLeagueScaledVal(tier, base, country)));
+};
+
+export const getHomeMatchCount = (tier: number = 1, country: string = 'GER'): number => {
+  const normCountry = normalizeCountry(country);
+  const activeClubs = getActiveClubs(normCountry);
+  const dbToUse = activeClubs.length > 0 ? activeClubs : ALL_CLUBS;
+  const count = dbToUse.filter(c => c.tier === tier && normalizeCountry(c.country || 'GER') === normCountry).length;
+  let leagueSize = count;
+  if (leagueSize <= 0) {
+    if (normCountry === 'GER') leagueSize = tier <= 2 ? 18 : 14;
+    else if (['FRA', 'ESP', 'CRO'].includes(normCountry)) leagueSize = tier === 1 ? 16 : 14;
+    else if (['DEN', 'POL', 'HUN', 'SWE', 'NOR'].includes(normCountry)) leagueSize = tier === 1 ? 14 : 12;
+    else leagueSize = 12;
+  }
+  return Math.max(7, Math.min(22, leagueSize - 1));
+};
+
 export const YOUTH_GRAD_ODDS: Record<number, number> = { 1: 0.40, 2: 0.60, 3: 0.75, 4: 0.88, 5: 0.95, 6: 0.98, 7: 1.0 };
 
 export const PHILOSOPHIES: Record<string, PhilosophyInfo> = {
@@ -2515,6 +2540,27 @@ export const formatMoney = (
     : `${formattedVal}${currency.spaceBetween ? ' ' : ''}${currency.symbol}`;
 
   return isNeg ? `-${result}` : result;
+};
+
+/**
+ * Formats an internal EUR share price into the club's local display currency,
+ * properly converting by ratePerEur and respecting prefix/suffix symbol placement.
+ */
+export const formatSharePrice = (
+  eurSharePrice: number,
+  countryCode?: string
+): string => {
+  const currency = getCurrencyForCountry(countryCode);
+  const safeVal = Number.isFinite(eurSharePrice) ? eurSharePrice : 0;
+  const isNeg = safeVal < 0;
+  const localVal = Math.abs(safeVal) * (currency.ratePerEur || 1);
+  const formatted = currency.ratePerEur >= 50
+    ? Math.round(localVal).toLocaleString('en-US')
+    : localVal.toFixed(2);
+  const combined = currency.symbolPosition === 'prefix'
+    ? `${currency.symbol}${currency.spaceBetween ? ' ' : ''}${formatted}`
+    : `${formatted}${currency.spaceBetween ? ' ' : ''}${currency.symbol}`;
+  return isNeg ? `-${combined}` : combined;
 };
 
 export const formatNum = (num: number): string => (num || 0).toLocaleString('en-US');
@@ -3331,7 +3377,8 @@ export const calculateClubFinancials = (state: {
   // Authentic Net Ticket Yield by Country & League Tier (in € per fan per match)
   const baseNetYield = profile.baseTicketYield[tier] || 3;
   const netTicketYield = Math.max(2, Math.round(baseNetYield * matchdayMult));
-  const matchdayIncomeK = Math.floor(expectedAtt * netTicketYield * 17);
+  const homeMatches = getHomeMatchCount(tier, country);
+  const matchdayIncomeK = Math.floor(expectedAtt * netTicketYield * homeMatches);
 
   // 2. Prize & TV Money
   // Domestic broadcast rights pools (e.g. Dyn Media in Germany ~€450K/club) and baseline league merit distributions
@@ -3406,10 +3453,11 @@ export const calculateClubFinancials = (state: {
   }
 
   // Multi-Season Commercial Renewal Cycle (deterministic by sCount and clubNameSeed; 1.0 on Day 1 baseline)
-  const marketSponsorCycle = sCount === 0
+  const completedClubSeasons = clubHistoryForSponsor.length;
+  const marketSponsorCycle = completedClubSeasons === 0
     ? 1.0
     : 0.97 + (((sCount * 37 + clubNameSeed * 13) % 71) / 1000);
-  const organicSponsorOffset = (isReserve || sCount === 0)
+  const organicSponsorOffset = (isReserve || completedClubSeasons === 0)
     ? 0
     : ((clubNameSeed * 19 + sCount * 43) % 19 - 9) * (tier <= 2 ? 180 : tier === 3 ? 40 : 10);
 
@@ -3513,32 +3561,23 @@ export const calculateClubFinancials = (state: {
   }
   if (rawFanCommercialRoyalty > 0) {
     sponsorDrivers.push({
-      labelEn: `Fan Brand Royalty (+${formatMoney(rawFanCommercialRoyalty)})`,
-      labelDe: `Fan-Markenerlös (+${formatMoney(rawFanCommercialRoyalty)})`,
+      labelEn: `Fan Brand Royalty (+${formatMoney(rawFanCommercialRoyalty, country)})`,
+      labelDe: `Fan-Markenerlös (+${formatMoney(rawFanCommercialRoyalty, country)})`,
       pct: 'Brand',
       positive: true,
     });
   }
   if (kitBaseMerchStream > 0 && activeKitDeal) {
     sponsorDrivers.push({
-      labelEn: `${activeKitDeal.brandName} Kit Merch (+${formatMoney(kitBaseMerchStream)})`,
-      labelDe: `${activeKitDeal.brandName} Trikot-Merch (+${formatMoney(kitBaseMerchStream)})`,
+      labelEn: `${activeKitDeal.brandName} Kit Merch (+${formatMoney(kitBaseMerchStream, country)})`,
+      labelDe: `${activeKitDeal.brandName} Trikot-Merch (+${formatMoney(kitBaseMerchStream, country)})`,
       pct: `+${kitMerchBoostPct}%`,
-      positive: true,
-    });
-  }
-  const activeNamingDeal = (state as any).namingRightsDeal;
-  if (activeNamingDeal && activeNamingDeal.yearsRemaining > 0 && activeNamingDeal.annualPayout > 0) {
-    sponsorDrivers.push({
-      labelEn: `Stadium Naming (${activeNamingDeal.arenaName})`,
-      labelDe: `Stadion-Namensrecht (${activeNamingDeal.arenaName})`,
-      pct: `+${formatMoney(activeNamingDeal.annualPayout)}/yr`,
       positive: true,
     });
   }
   
   // Austerity Rebuild / Treasury Prudence Yield:
-  // Maintaining €10M+ in cash treasury yields a 2% annual treasury management dividend (+€200k+), capped at €2.5M
+  // Maintaining country-scaled cash reserve threshold (€10M GER baseline) yields 2% annual interest on ACTUAL held cash (capped at €2.5M * cMult)
   const currentBudget = typeof state.budget === 'number' ? state.budget : 0;
   const preTransferTreasury =
     currentBudget +
@@ -3546,10 +3585,15 @@ export const calculateClubFinancials = (state: {
     Math.max(0, (state as any).facilitySpend || 0) +
     Math.max(0, (state as any).youthSpend || 0) +
     Math.max(0, (state as any).marketingSpend || 0) +
-    Math.max(0, (state as any).contractRenewalSpend || 0);
-  const treasuryReserveYield = preTransferTreasury >= 10000000 ? Math.min(2500000, Math.floor(preTransferTreasury * 0.02)) : 0;
+    Math.max(0, (state as any).contractRenewalSpend || 0) +
+    Math.max(0, (state as any).otherCapexSpend || 0);
+  const treasuryYieldThreshold = Math.round(10000000 * cMult);
+  const treasuryYieldCap = Math.round(2500000 * cMult);
+  const treasuryReserveYield = currentBudget >= treasuryYieldThreshold
+    ? Math.min(treasuryYieldCap, Math.floor(currentBudget * 0.02))
+    : 0;
 
-  const estRevenue = matchdayIncomeK + tvPrize + posPrizeK + sponsorInc + regionalGrant + euroRev + extraSponsorInc + treasuryReserveYield;
+  let estRevenue = matchdayIncomeK + tvPrize + posPrizeK + sponsorInc + regionalGrant + euroRev + extraSponsorInc + treasuryReserveYield;
 
   // 4. Operating Expenses Calculation (Real-world Handball Cost Structures)
   const squadSize = state.club.squadSize || 18;
@@ -3797,11 +3841,20 @@ export const calculateClubFinancials = (state: {
     ? Math.min(Math.floor(Math.abs(state.budget) * 0.035), Math.max(2500, Math.round(estRevenue * 0.12)))
     : 0;
   const totalExpenses = operatingExpenses + debtInterest + loanInstallment;
-  const net = estRevenue - totalExpenses;
+  const baseNet = estRevenue - totalExpenses;
+  // Financial Prudence club vision: +15% operating surplus bonus reflected live in Ledger & Settlement
+  const prudenceBonus = (state as any).clubVision === 'Financial Prudence' && baseNet > 0
+    ? Math.round(baseNet * 0.15)
+    : 0;
+  estRevenue += prudenceBonus;
+  const net = baseNet + prudenceBonus;
 
   return {
     extraSponsorInc,
     treasuryReserveYield,
+    treasuryYieldThreshold,
+    prudenceBonus,
+    homeMatches,
     wages: totalExpenses,
     pureWages,
     operatingExpenses,

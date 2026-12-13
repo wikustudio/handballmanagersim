@@ -22,6 +22,7 @@ import { buildArenaArchitectureModel } from '../utils/arenaArchitecture';
 import { resolveArenaColorScheme } from '../utils/courtsideStats';
 import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
+import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 
 interface KeyMatchModalProps {
   matchData: any;
@@ -133,6 +134,8 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     const pOvr = Math.max(30, Math.min(100, basePOvr + callMod.ovrDelta));
     const oOvr = typeof matchData.opponentOvr === 'number' && !Number.isNaN(matchData.opponentOvr) ? matchData.opponentOvr : 78;
     const effectiveMorale = Math.max(0, Math.min(100, (clubState?.morale ?? 75) + callMod.moraleDelta));
+    const liveStoreState = useGameStore.getState();
+    const atmosphereDelta = evaluateClubAtmosphereOvr(liveStoreState).totalOvrDelta;
     return calculateKeyMatchWinProb({
       matchType: matchData.type || 'cup_qf',
       playerOvr: pOvr,
@@ -142,6 +145,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       managerSkills,
       morale: effectiveMorale,
       fanStrategy: clubState?.fanStrategy,
+      atmosphereOvrDelta: atmosphereDelta,
       isHome: matchData.isAway === undefined ? undefined : !matchData.isAway,
     }).baseWinProb;
   }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.opponentName, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, matchdayCall, rivalClubName, headCoachArchetype, managerSkills]);

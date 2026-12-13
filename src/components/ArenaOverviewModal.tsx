@@ -16,8 +16,10 @@ import {
   getClubStartingAttendance, 
   getCalibratedStartingFanbase,
   getCreditLimit,
-  calculateClubFinancials
+  calculateClubFinancials,
+  getHomeMatchCount
 } from '../data/gameConstants';
+import { evaluateClubAtmosphereOvr, evaluateFanPhilosophySynergy } from '../utils/clubAtmosphereOvr';
 import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs } from '../utils/modManager';
 import { useGameStore } from '../store/useGameStore';
@@ -206,8 +208,9 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
   if (selectedStrategy === 'corporate') matchdayMult *= 1.20;
   else if (selectedStrategy === 'ultras') matchdayMult *= 0.94;
   const effectiveTicketPrice = Math.max(2, Math.round(baseNetYield * matchdayMult));
+  const homeMatches = getHomeMatchCount(tier, country);
   const avgMatchdayRev = currentYearAtt * effectiveTicketPrice;
-  const annualMatchdayRev = avgMatchdayRev * 17;
+  const annualMatchdayRev = avgMatchdayRev * homeMatches;
 
   // Addressable Market Analytics
   const demandRate = useMemo(() => {
@@ -239,7 +242,7 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
   const lockedOutFans = Math.max(0, matchdayDemand - cap);
   const effectiveDemandRatePct = Math.round((matchdayDemand / Math.max(1, fans)) * 100);
   const addressableDemandRatio = Math.round((matchdayDemand / Math.max(1, cap)) * 100);
-  const unrealizedRevenueAnnual = lockedOutFans * effectiveTicketPrice * 17;
+  const unrealizedRevenueAnnual = lockedOutFans * effectiveTicketPrice * homeMatches;
   const isSelloutBottleneck = !isPinnacleArena && lockedOutFans > 0 && matchdayDemand > cap;
 
   // Market context descriptors and human-centered narrative for all European cities
@@ -385,8 +388,8 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
       icon: 'fa-champagne-glasses',
       ovrBadge: '-1 Home OVR',
       revBadge: '+20% Ticket Yield · +8% Sponsors',
-      growthBadge: 'Executive Suites',
-      descEn: 'Executive lounges, premium corporate boxes, and high-margin catering. Boosts ticket yield and commercial sponsorship pitches at the cost of a quieter home bowl.',
+      growthBadge: '-12% Matchday Crowd',
+      descEn: 'Executive lounges, premium corporate boxes, and high-margin catering. Boosts ticket yield and commercial sponsorship pitches at the cost of a quieter, smaller home crowd.',
       pillColor: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
     },
     {
@@ -499,7 +502,7 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
             </span>
             <div className="flex items-baseline gap-1">
               <span className="text-base font-semibold text-emerald-400 tracking-tight tabular-nums truncate">
-                {formatMoney(annualMatchdayRev)}
+                {formatMoney(annualMatchdayRev, country)}
               </span>
             </div>
             <span className="text-[10px] text-zinc-500 truncate tabular-nums">
@@ -1285,10 +1288,78 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
                   </span>
                 </div>
 
+                {/* Live Fan Strategy × Tactical Philosophy Synergy & Fan Sentiment OVR Panel */}
+                {(() => {
+                  const previewAtmosphere = evaluateClubAtmosphereOvr({
+                    ...state,
+                    fanStrategy: selectedStrategy,
+                    club: { ...state.club, fanStrategy: selectedStrategy },
+                  });
+                  const delta = previewAtmosphere.totalOvrDelta;
+                  const deltaStr = `${delta > 0 ? '+' : ''}${delta.toFixed(1)} OVR`;
+                  const synStr = `${previewAtmosphere.synergyOvr > 0 ? '+' : ''}${previewAtmosphere.synergyOvr.toFixed(1)}`;
+                  const sentStr = `${previewAtmosphere.sentimentOvr > 0 ? '+' : ''}${previewAtmosphere.sentimentOvr.toFixed(1)}`;
+                  return (
+                    <div className={`rounded-2xl p-3.5 border flex flex-col gap-2 ${
+                      delta > 0
+                        ? 'bg-emerald-500/[0.05] border-emerald-500/20'
+                        : delta < 0
+                        ? 'bg-rose-500/[0.05] border-rose-500/20'
+                        : 'bg-[#10121a] border-white/[0.06]'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                            delta > 0
+                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              : delta < 0
+                              ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                              : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
+                          }`}>
+                            Matchday OVR Factor: {deltaStr}
+                          </span>
+                          <span className="text-[11px] text-zinc-400">
+                            vs <strong className="text-zinc-200 font-medium">{state.tactic || 'Balanced'}</strong>
+                          </span>
+                        </div>
+                        <span className={`text-[11px] font-semibold ${
+                          previewAtmosphere.sentimentOvr > 0 ? 'text-emerald-300' : previewAtmosphere.sentimentOvr < 0 ? 'text-rose-300' : 'text-zinc-400'
+                        }`}>
+                          {previewAtmosphere.sentimentLabel} ({sentStr})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <div className="bg-black/25 rounded-xl px-2.5 py-2 border border-white/[0.04] flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">Strategy × Philosophy</span>
+                          <span className={`font-semibold tabular-nums ${
+                            previewAtmosphere.synergyOvr > 0 ? 'text-emerald-300' : previewAtmosphere.synergyOvr < 0 ? 'text-rose-300' : 'text-zinc-300'
+                          }`}>
+                            {previewAtmosphere.synergyLabel} ({synStr})
+                          </span>
+                        </div>
+                        <div className="bg-black/25 rounded-xl px-2.5 py-2 border border-white/[0.04] flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">Terrace Mood</span>
+                          <span className={`font-semibold tabular-nums ${
+                            previewAtmosphere.sentimentOvr > 0 ? 'text-emerald-300' : previewAtmosphere.sentimentOvr < 0 ? 'text-rose-300' : 'text-zinc-300'
+                          }`}>
+                            {previewAtmosphere.sentimentLabel} ({sentStr})
+                          </span>
+                        </div>
+                      </div>
+                      {previewAtmosphere.reasons.length > 0 && (
+                        <p className="text-[11px] text-zinc-400 leading-snug">
+                          {previewAtmosphere.reasons.slice(0, 2).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Strategy Selection Cards Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {STRATEGIES.map((strat) => {
                     const isSelected = selectedStrategy === strat.id;
+                    const syn = evaluateFanPhilosophySynergy(strat.id, state.tactic);
 
                     return (
                       <div
@@ -1325,6 +1396,15 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${strat.pillColor}`}>
                             {strat.ovrBadge}
+                          </span>
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border tabular-nums ${
+                            syn.synergyOvr > 0
+                              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                              : syn.synergyOvr < 0
+                              ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                              : 'bg-white/[0.04] border-white/[0.06] text-zinc-400'
+                          }`}>
+                            {syn.synergyOvr > 0 ? `+${syn.synergyOvr.toFixed(1)}` : syn.synergyOvr.toFixed(1)} OVR · {syn.synergyLabel}
                           </span>
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.06] text-zinc-300">
                             {strat.revBadge}
@@ -1401,7 +1481,7 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
                     <span>{cap >= pinnacleCap ? 'Expansion Closed' : 'Available Expansion Packages'}</span>
                   </span>
                   <span className="text-[10px] text-zinc-400">
-                    Budget Available: <strong className="text-emerald-400 tabular-nums font-semibold">{formatMoney(state.budget + effectiveCreditLimit)}</strong>
+                    Budget Available: <strong className="text-emerald-400 tabular-nums font-semibold">{formatMoney(state.budget + effectiveCreditLimit, country)}</strong>
                   </span>
                 </div>
 
@@ -1455,7 +1535,7 @@ export const ArenaOverviewModal: React.FC<ArenaOverviewModalProps> = ({
                         <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/[0.04]">
                           <div className="text-left sm:text-right">
                             <div className="font-semibold text-white text-sm tabular-nums">
-                              {formatMoney(opt.cost)}
+                              {formatMoney(opt.cost, country)}
                             </div>
                             {isReserveBlocked ? (
                               <div className="text-[10px] font-semibold text-amber-400 mt-0.5">

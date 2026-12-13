@@ -14,6 +14,8 @@ export interface ProbabilisticSeasonOptions {
   headCoachArchetype?: string;
   directorArchetype?: string;
   fanStrategy?: string;
+  /** Combined OVR modifier from Fan Strategy × Philosophy synergy + Fan Sentiment/Backlash */
+  atmosphereOvrDelta?: number;
   previousSeasonRecord?: { wins?: number; draws?: number; losses?: number; gf?: number; ga?: number };
   recentHistoryRecords?: Array<{ wins?: number; draws?: number; losses?: number; pts?: number; gf?: number; ga?: number }>;
   clubsPool?: Club[];
@@ -38,6 +40,7 @@ export function calculateProbabilisticSeason(
   let hasTacticalMastermind = false;
   let headCoachArchetype = 'Standard';
   let fanStrategy = (team as any)?.fanStrategy || 'balanced';
+  let atmosphereOvrDelta = 0;
   let previousSeasonRecord: { wins?: number; draws?: number; losses?: number; gf?: number; ga?: number } | undefined = undefined;
   let recentHistoryRecords: Array<{ wins?: number; draws?: number; losses?: number; pts?: number; gf?: number; ga?: number }> = [];
   let customClubsPool: Club[] | undefined = undefined;
@@ -51,6 +54,9 @@ export function calculateProbabilisticSeason(
     hasTacticalMastermind = Boolean(isUserClubOrOptions.hasTacticalMastermind);
     headCoachArchetype = isUserClubOrOptions.headCoachArchetype || 'Standard';
     fanStrategy = isUserClubOrOptions.fanStrategy || (team as any)?.fanStrategy || 'balanced';
+    atmosphereOvrDelta = Number.isFinite(isUserClubOrOptions.atmosphereOvrDelta)
+      ? Number(isUserClubOrOptions.atmosphereOvrDelta)
+      : 0;
     previousSeasonRecord = isUserClubOrOptions.previousSeasonRecord;
     recentHistoryRecords = isUserClubOrOptions.recentHistoryRecords || [];
     customClubsPool = isUserClubOrOptions.clubsPool;
@@ -91,6 +97,11 @@ export function calculateProbabilisticSeason(
       ovrDiff += 1.0;
     } else if (fanStrategy === 'corporate') {
       ovrDiff -= 0.5;
+    }
+
+    // Fan Strategy × Philosophy synergy + Fan Sentiment (euphoria boost vs. backlash drag)
+    if (atmosphereOvrDelta !== 0) {
+      ovrDiff += atmosphereOvrDelta;
     }
   }
   

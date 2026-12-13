@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { calculateProbabilisticSeason, generateYouthProspect, getLeagueSize } from '../engine/engine';
 import { simulateGlobalLeagues } from '../engine/leagueSimulation';
-import { calculateClubFinancials, getLeagueScaledVal, getStartingBudget, getCreditLimit, formatMoney, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getCurrencyForCountry, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
+import { calculateClubFinancials, getLeagueScaledVal, getStartingBudget, getCreditLimit, formatMoney, formatSharePrice, getBrandCampaignCost, getAcademyUpgradeCost, getMedicalUpgradeCost, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getCurrencyForCountry, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
 import { generateLeagueTable, reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerator';
 import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
@@ -11,7 +11,7 @@ import { saveHighscore, calculateLiveScore } from '../utils/leaderboard';
 import { GameState, Club, SeasonHistory, StadiumNamingDeal, ClubKitsConfig, KitMakerDeal, getAcademySlotLimit } from '../types';
 import { trackEvent, setAnalyticsUserProperties } from '../utils/analytics';
 import { generateBoardRoadmap, evaluateRoadmapProgress, getOrGenerateRoadmap, isEuropeanPowerhouseClub } from '../utils/roadmapManager';
-import { createClubLoan, getBaseLoanPrincipal } from '../utils/loanManager';
+import { createClubLoan, getBaseLoanPrincipal, calculateEarlyPayoffQuote, calculateConsolidatedArenaLoan } from '../utils/loanManager';
 import { getLocalAssetPath } from '../data/teams';
 import { evaluatePostSeasonPressure, generatePressureMoment } from '../engine/pressureEngine';
 import { mergeNotificationsIntoHistory } from '../utils/notificationFeed';
@@ -20,6 +20,7 @@ import { calculateKitMakerContractAnnualPayout, getKitMakerById } from '../utils
 import { computeYouthPromotionOvrGain, computeEliteDynastyDecay, getTotalYouthPromotionsLimit, computeTransferOvrGain } from '../utils/difficultyBalance';
 import { applyMatchdayCallModifiers, MatchdayCallId } from '../utils/matchdayEngagement';
 import { computeSeasonArchiveAttendance } from '../utils/attendanceEngine';
+import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 
 export const getInitialBoardExpectations = (club?: Club, worldClubsArg: Record<string, Club> = {}) => {
     const cClub = club || defaultFallbackClub;
@@ -183,6 +184,7 @@ const initialState: GameState = {
     transferSpend: 0,
     facilitySpend: 0,
     youthSpend: 0,
+    otherCapexSpend: 0,
     immunityShields: 1,
     tenureYears: 0,
     investmentsThisSeason: 0,
@@ -859,6 +861,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             youthSpend: 0,
             contractRenewalSpend: 0,
             marketingSpend: 0,
+            otherCapexSpend: 0,
             sponsorIncome: 0,
             failedSponsorTargetNextSeason: false,
             reputation: Math.max(1, (r.reputation || 50) - penalty),
@@ -1072,7 +1075,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const fee = customFee !== undefined ? customFee : baseFee;
         const creditLimit = getCreditLimit(tier, country);
         if (state.budget + creditLimit < fee) {
-            return { success: false, message: `Insufficient funds to sign Veteran Ringer (Cost: ${formatMoney(fee)}).` };
+            return { success: false, message: `Insufficient funds to sign Veteran Ringer (Cost: ${formatMoney(fee, country)}).` };
         }
 
         const gain = customGain !== undefined ? customGain : (Math.floor(Math.random() * 3) + 3); // +3, +4, or +5
@@ -1369,29 +1372,35 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }
         };
 
-        const existingRemaining = o.activeLoan && o.activeLoan.yearsRemaining > 0 
-            ? o.activeLoan.remainingBalance 
-            : 0;
-        const combinedTotalRepayment = existingRemaining + totalRepayment;
-        const combinedAnnualPayment = Math.round(combinedTotalRepayment / termYears);
-        const combinedMonthlyPayment = Math.round(combinedAnnualPayment / 12);
+        const arenaInterestRate = termYears === 25 ? 0.045 : 0.038;
+        const consolidated = calculateConsolidatedArenaLoan(
+            o.activeLoan && o.activeLoan.yearsRemaining > 0 ? o.activeLoan : null,
+            principal,
+            totalRepayment,
+            termYears,
+            arenaInterestRate
+        );
+        const arenaCountry = o.club.country || 'GER';
 
         const newLoan: any = {
             id: `arena_syndicate_${Date.now()}_${termYears}y`,
-            principal: principal + existingRemaining,
-            remainingBalance: combinedTotalRepayment,
+            principal: consolidated.combinedPrincipal,
+            remainingBalance: consolidated.combinedTotalRepayment,
             termYears,
             yearsRemaining: termYears,
-            interestRate: termYears === 25 ? 0.045 : 0.038,
-            annualPayment: combinedAnnualPayment,
-            totalRepayment: combinedTotalRepayment,
+            interestRate: arenaInterestRate,
+            annualPayment: consolidated.combinedAnnualPayment,
+            totalRepayment: consolidated.combinedTotalRepayment,
             takenInYear: o.year,
             loanType: 'arena_syndicate',
-            monthlyPayment: combinedMonthlyPayment
+            monthlyPayment: consolidated.combinedMonthlyPayment
         };
 
         const currentImpact = o.clubImpactScore ?? 50;
         const currentShields = o.immunityShields ?? 1;
+        const refiNote = consolidated.refinanceFee > 0
+            ? ` Existing loan consolidated (+${formatMoney(consolidated.refinanceFee, arenaCountry)} refinancing carrying charge).`
+            : '';
 
         return {
             budget: o.budget - downPayment,
@@ -1409,8 +1418,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     type: 'celebration',
                     category: 'arena',
                     title: `🏟️ ${opt?.label || 'Grand Arena'} Structured Financing Approved!`,
-                    message: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
-                    subtitle: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment)} down payment. Credit: ${formatMoney(principal)} financed over ${termYears} years (${formatMoney(combinedMonthlyPayment)}/mo, ${formatMoney(combinedAnnualPayment)}/season).`,
+                    message: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment, arenaCountry)} down payment. Credit: ${formatMoney(principal, arenaCountry)} financed over ${termYears} years (${formatMoney(consolidated.combinedMonthlyPayment, arenaCountry)}/mo, ${formatMoney(consolidated.combinedAnnualPayment, arenaCountry)}/season).${refiNote}`,
+                    subtitle: `Deal Closed: ${cappedSeats.toLocaleString()} seats. -${formatMoney(downPayment, arenaCountry)} down payment. Credit: ${formatMoney(principal, arenaCountry)} financed over ${termYears} years (${formatMoney(consolidated.combinedMonthlyPayment, arenaCountry)}/mo, ${formatMoney(consolidated.combinedAnnualPayment, arenaCountry)}/season).${refiNote}`,
                     read: false
                 },
                 ...(o.notifications || [])
@@ -1427,9 +1436,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }
         };
         const strategyNames: Record<string, string> = {
-            ultras: 'Acoustic Hexenkessel (+2 Home OVR · +10% Crowd · -12% Ticket Yield)',
-            community: 'Grassroots & Family Movement (+25% Fan Growth · +8% Crowd · -6% Ticket Yield)',
-            corporate: 'VIP & Corporate Hospitality (+20% Ticket Yield · +8% Sponsors · -1 Home OVR)',
+            ultras: 'Acoustic Hexenkessel (+2 Home OVR · +15% Crowd · -6% Ticket Yield)',
+            community: 'Grassroots & Family Movement (+25% Fan Growth · +8% Crowd)',
+            corporate: 'VIP & Corporate Hospitality (+20% Ticket Yield · +8% Pitched / +6% Base Sponsors · -12% Crowd · -1 Home OVR)',
             balanced: 'Balanced Sporting Standard'
         };
         return {
@@ -1458,7 +1467,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 morale: i
             }
         };
-        return { budget: r.budget - n, club: updatedClub, worldClubs: updatedWorldClubs, teamBondingThisSeason: (r.teamBondingThisSeason || 0) + 1 };
+        return { budget: r.budget - n, otherCapexSpend: ((r as any).otherCapexSpend || 0) + n, club: updatedClub, worldClubs: updatedWorldClubs, teamBondingThisSeason: (r.teamBondingThisSeason || 0) + 1 };
     }),
     recruitYouth: (cost: number, customProspect?: any) => {
         const state = get();
@@ -1769,6 +1778,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             club: updatedClub,
             worldClubs: updatedWorldClubs,
             budget: state.budget - buyoutCost,
+            otherCapexSpend: ((state as any).otherCapexSpend || 0) + buyoutCost,
             notifications: [
                 ...(state.notifications || []),
                 {
@@ -1932,6 +1942,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             kitMakerDeal: null,
             club: updatedClub,
             budget: state.budget - buyoutCost,
+            otherCapexSpend: ((state as any).otherCapexSpend || 0) + buyoutCost,
             notifications: [
                 ...(state.notifications || []),
                 {
@@ -1966,9 +1977,10 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         }
 
         // Calculate the authentic "Fair Market Value" of the club's stock (assuming 1M shares issued)
-        // Hardened valuation formula nerfed by 40% to curb early IPO snowballing
+        // Cash is already in local economic scale (not double-scaled by country mult); commercial & squad enterprise value scales by country market
+        const ipoCountry = state.club.country || 'GER';
         const cashValuation = Math.max(0, state.budget);
-        const trueValuation = (cashValuation + (state.club.fanBase || 0) * 60 + ((state.club.baseOvr || 60) * 150000)) * getCountryMult(state.club.country || 'GER');
+        const trueValuation = Math.round(cashValuation + ((state.club.fanBase || 0) * 60 + ((state.club.baseOvr || 60) * 150000)) * getCountryMult(ipoCountry));
         const fairStockPrice = Math.max(1.00, Math.round((trueValuation / 1000000) * 100) / 100);
         const maxSafePrice = Math.round(fairStockPrice * 1.15 * 100) / 100;
 
@@ -1978,16 +1990,13 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         let toastMessage = '';
         let toastType: 'success' | 'error' = 'success';
 
-        const ipoCountry = state.club.country || 'GER';
-        const ipoCurrencySym = getCurrencyForCountry(ipoCountry).symbol;
-
         // The Gamble: Did the user get greedy?
         if (offeringPrice <= maxSafePrice + 0.001) {
             // Fully subscribed. The market accepts the valuation.
             raisedCapital = Math.floor(offeringPrice * 1000000);
             resultingStockPrice = offeringPrice; // Surges slightly or stabilizes
             toastTitle = '📈 SUCCESSFUL IPO';
-            toastMessage = `Initial Public Offering fully subscribed! Club raised ${formatMoney(raisedCapital, ipoCountry)} at ${ipoCurrencySym}${offeringPrice.toFixed(2)}/share.`;
+            toastMessage = `Initial Public Offering fully subscribed! Club raised ${formatMoney(raisedCapital, ipoCountry)} at ${formatSharePrice(offeringPrice, ipoCountry)}/share.`;
             toastType = 'success';
         } else {
             // Market backlash! The offering was overvalued.
@@ -1996,7 +2005,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             resultingStockPrice = Math.max(0.40, Math.round(fairStockPrice * discountPenalty * 100) / 100);
             raisedCapital = Math.floor(resultingStockPrice * 1000000 * 0.70); // only 70% subscribed at discount
             toastTitle = '📉 IPO VALUATION FLOP';
-            toastMessage = `The market rejected your inflated IPO valuation (${ipoCurrencySym}${offeringPrice.toFixed(2)}/share)! Institutional underwriters dumped shares, stock plummeted to ${ipoCurrencySym}${resultingStockPrice.toFixed(2)}/share, raising only ${formatMoney(raisedCapital, ipoCountry)}.`;
+            toastMessage = `The market rejected your inflated IPO valuation (${formatSharePrice(offeringPrice, ipoCountry)}/share)! Institutional underwriters dumped shares, stock plummeted to ${formatSharePrice(resultingStockPrice, ipoCountry)}/share, raising only ${formatMoney(raisedCapital, ipoCountry)}.`;
             toastType = 'error';
         }
 
@@ -2019,6 +2028,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 ...state.club,
                 isPublic: true,
                 ipoPrice: offeringPrice,
+                ipoYear: state.year,
                 stockPrice: resultingStockPrice,
                 currentBudget: nextIpoBudget
             },
@@ -2028,8 +2038,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     ...(state.worldClubs?.[state.club.id] || state.club),
                     isPublic: true,
                     ipoPrice: offeringPrice,
+                    ipoYear: state.year,
                     stockPrice: resultingStockPrice,
-                    currentBudget: state.budget + raisedCapital
+                    currentBudget: nextIpoBudget
                 }
             },
             notifications: newNotifications
@@ -2041,19 +2052,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             return { success: false, message: 'You can only launch one marketing & PR campaign per season.' };
         }
 
-        // Campaign specs:
-        // Option 1: Regional Fan Promo | Cost: €250,000 | DP: 0
-        // Odds: 60% Success (+15k Fans), 30% Break Even (+5k Fans), 10% Flop (-2k Fans).
-        // Option 2: Continental Summer Tour | Cost: €1,000,000 | DP: 1
-        // Odds: 20% Smash Hit (+80k Fans, +5 Morale), 50% Success (+40k Fans), 30% Logistical Nightmare (-10k Fans, -5 Morale).
-        // Option 3: Global "Viral" PR Campaign | Cost: €3,000,000 | DP: 3
-        // Odds: 10% Viral Jackpot (+350k Fans, +2 Rep, +10 Morale), 40% Solid ROI (+100k Fans), 30% Lukewarm (+25k Fans), 20% PR Disaster (-40k Fans, -10 Trust, -5 Morale).
-
-        const cost = campaignType === 1 ? 250000 : campaignType === 2 ? 1000000 : 3000000;
+        const campaignCountry = state.club.country || 'GER';
+        const cost = getBrandCampaignCost(campaignType, state.club.tier || 1, campaignCountry);
         const dpCost = campaignType === 1 ? 0 : campaignType === 2 ? 1 : 3;
 
         if (state.budget < cost) {
-            return { success: false, message: `Insufficient treasury funds (requires ${formatMoney(cost)}).` };
+            return { success: false, message: `Insufficient treasury funds (requires ${formatMoney(cost, campaignCountry)}).` };
         }
         if ((state.skillPoints || 0) < dpCost) {
             return { success: false, message: `Insufficient Director/Skill Points (requires ${dpCost} DP).` };
@@ -3033,6 +3037,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const recentTacticUsage = currentHist.slice(-4).filter((h: any) => h.tactic === state.tactic).length;
         const currentTacticTenure = Math.max(consecutiveTacticSeasons + 1, recentTacticUsage + 1);
 
+        const clubAtmosphere = evaluateClubAtmosphereOvr(state);
+
         // Safely deep-clone the pending state to prevent Zustand Strict Mode mutation crashes
         const rawSeasonStats = state.pendingSeasonState 
           ? JSON.parse(JSON.stringify(state.pendingSeasonState)) 
@@ -3053,6 +3059,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 headCoachArchetype: state.headCoachArchetype || 'Standard',
                 directorArchetype: state.directorArchetype || 'Standard',
                 fanStrategy: (club as any)?.fanStrategy || state.fanStrategy || 'balanced',
+                atmosphereOvrDelta: clubAtmosphere.totalOvrDelta,
                 previousSeasonRecord: currentHist.length > 0 ? {
                     wins: currentHist[currentHist.length - 1].wins,
                     draws: currentHist[currentHist.length - 1].draws,
@@ -3125,11 +3132,6 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             headCoachArchetype: state.headCoachArchetype
         } as any);
 
-        if (state.clubVision === 'Financial Prudence' && financials.net > 0) {
-            const prudenceBonus = Math.round(financials.net * 0.15);
-            financials.net += prudenceBonus;
-            financials.estRevenue += prudenceBonus;
-        }
         if (state.clubVision === 'Local Heritage') {
             const catchment = getClubCatchmentCeiling(club, state);
             const curHeritageFans = club.fanBase || 1000;
@@ -3176,12 +3178,31 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             financials.net += totalBonusIncome;
         }
 
+        const simCountry = club.country || 'GER';
         if (financials.luxuryTax && financials.luxuryTax > 0) {
             extraNotifications.push({
                 id: Math.random().toString(),
                 type: 'info',
                 title: 'LUXURY & SOLIDARITY TAX',
-                message: `🏛️ Competitive Balance Levy: -${formatMoney(financials.luxuryTax)} assessed under league parity regulations (Surplus Treasury: ${formatMoney((financials as any).treasuryLuxuryTax || 0)}, Excess Payroll: ${formatMoney((financials as any).payrollLuxuryTax || 0)}).`,
+                message: `🏛️ Competitive Balance Levy: -${formatMoney(financials.luxuryTax, simCountry)} assessed under league parity regulations (Surplus Treasury: ${formatMoney((financials as any).treasuryLuxuryTax || 0, simCountry)}, Excess Payroll: ${formatMoney((financials as any).payrollLuxuryTax || 0, simCountry)}).`,
+                read: false
+            });
+        }
+
+        if (clubAtmosphere.sentimentOvr <= -1.0 || clubAtmosphere.totalOvrDelta <= -1.25) {
+            extraNotifications.push({
+                id: Math.random().toString(),
+                type: 'warning',
+                title: 'SUPPORTER BACKLASH IMPACTED MATCHDAY FORM',
+                message: `🏟️ ${clubAtmosphere.sentimentLabel} & ${clubAtmosphere.synergyLabel}: Hostile arena atmosphere and fan unrest weighed on the squad (${clubAtmosphere.totalOvrDelta.toFixed(1)} OVR).`,
+                read: false
+            });
+        } else if (clubAtmosphere.totalOvrDelta >= 1.5) {
+            extraNotifications.push({
+                id: Math.random().toString(),
+                type: 'success',
+                title: 'ARENA CULTURE & PHILOSOPHY SYNERGY',
+                message: `🔥 ${clubAtmosphere.synergyLabel} (${clubAtmosphere.sentimentLabel}): Electrified stands lifted matchday execution (+${clubAtmosphere.totalOvrDelta.toFixed(1)} OVR).`,
                 read: false
             });
         }
@@ -3206,7 +3227,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(),
                     type: 'info',
                     title: 'LOAN AMORTIZATION',
-                    message: `Bank Loan Payment: -${formatMoney(installment)} deducted (${updatedActiveLoan.yearsRemaining} of ${updatedActiveLoan.termYears} years remaining).`,
+                    message: `Bank Loan Payment: -${formatMoney(installment, simCountry)} deducted (${updatedActiveLoan.yearsRemaining} of ${updatedActiveLoan.termYears} years remaining).`,
                     read: false
                 });
             }
@@ -3214,8 +3235,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
         let seasonsInDebt = state.seasonsInDebt || 0;
         let bankruptcyPending = state.bankruptcyPending || false;
+        let mandatoryReinvestment = 0;
         const isOperatingSurplus = financials.net >= 0;
-        const overdraftGrace = Math.round(getCreditLimit(tier, club.country || 'GER') * 0.15);
+        const creditLimitForTier = getCreditLimit(playedTier, simCountry);
+        const overdraftGrace = Math.round(creditLimitForTier * 0.15);
+        const debtStrikeLimit = state.tactic === 'Aggressive 6-0' ? 4 : 3;
         
         if (budget < -overdraftGrace) {
             if (isOperatingSurplus) {
@@ -3224,19 +3248,22 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(),
                     type: 'info',
                     title: 'HBL LICENSING COMPLIANT',
-                    message: `Financial Turnaround: Operating surplus of +${formatMoney(financials.net)} applied to debt reduction. Club remains compliant under the HBL debt recovery agreement.`,
+                    message: `Financial Turnaround: Operating surplus of +${formatMoney(financials.net, simCountry)} applied to debt reduction. Club remains compliant under the HBL debt recovery agreement.`,
                     read: false
                 });
             } else {
-                seasonsInDebt = Math.min(3, seasonsInDebt + 1);
+                seasonsInDebt = Math.min(debtStrikeLimit, seasonsInDebt + 1);
             }
         } else if (budget < 0) {
             seasonsInDebt = Math.max(0, seasonsInDebt);
         } else {
             seasonsInDebt = 0;
 
-            const infrastructureCapThreshold = tier === 1 ? 12000000 : 5000000;
-            const countryCap = isReserveClub(club.name) ? 1500 : getPinnacleArenaCapacity(club.country || 'GER');
+            const cMultSim = getCountryMult(simCountry);
+            const baseInfraThreshold = playedTier === 1 ? 12000000 : playedTier === 2 ? 5000000 : 2500000;
+            const infrastructureCapThreshold = Math.round(baseInfraThreshold * cMultSim);
+            const maxReinvestCap = Math.round(2500000 * cMultSim);
+            const countryCap = isReserveClub(club.name) ? 1500 : getPinnacleArenaCapacity(simCountry);
             const currentAcademy = club.academyLevel || 1;
             const currentMedical = club.medicalLevel || 1;
             const currentStad = club.stadium || 2000;
@@ -3244,27 +3271,44 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
             if (budget > infrastructureCapThreshold && !allFacilitiesMaxed) {
                 const surplus = budget - infrastructureCapThreshold;
-                const reinvestmentAmount = Math.min(2500000, Math.round(surplus * 0.35));
+                const rawReinvest = Math.min(maxReinvestCap, Math.round(surplus * 0.35));
+                const acadUpgradeCost = currentAcademy < 5
+                    ? getAcademyUpgradeCost(currentAcademy, playedTier, simCountry, state.directorArchetype === 'Scout')
+                    : Infinity;
+                const medUpgradeCost = currentMedical < 5
+                    ? getMedicalUpgradeCost(currentMedical, playedTier, simCountry)
+                    : Infinity;
+                const canAffordAcad = currentAcademy < 5 && rawReinvest >= acadUpgradeCost * 0.75;
+                const canAffordMed = currentMedical < 5 && rawReinvest >= medUpgradeCost * 0.75;
                 
                 let upgradeType: 'arena' | 'academy' | 'medical' | 'vip' = 'arena';
+                let reinvestmentAmount = rawReinvest;
                 
-                if (currentAcademy < 5 && (Math.random() < 0.4 || (currentStad >= countryCap && currentMedical >= 5))) {
+                if (canAffordAcad && (Math.random() < 0.4 || (currentStad >= countryCap && !canAffordMed))) {
                     upgradeType = 'academy';
+                    reinvestmentAmount = Math.min(surplus, acadUpgradeCost);
                     club.academyLevel = currentAcademy + 1;
-                } else if (currentMedical < 5 && (Math.random() < 0.3 || currentStad >= countryCap)) {
+                } else if (canAffordMed && (Math.random() < 0.3 || currentStad >= countryCap)) {
                     upgradeType = 'medical';
+                    reinvestmentAmount = Math.min(surplus, medUpgradeCost);
                     club.medicalLevel = currentMedical + 1;
                 } else if (currentStad < countryCap) {
                     upgradeType = 'arena';
-                    const addedSeats = Math.round(reinvestmentAmount / 2500);
+                    const seatCostPerSeat = Math.max(800, Math.round(2500 * cMultSim));
+                    const addedSeats = Math.max(50, Math.round(reinvestmentAmount / seatCostPerSeat));
                     const addedFans = Math.round(addedSeats * 2.2);
                     club.stadium = Math.min(countryCap, currentStad + addedSeats);
                     const catchment = getClubCatchmentCeiling(club, state);
                     const curReinvestFans = club.fanBase || 1000;
                     club.fanBase = Math.min(Math.max(catchment.maxCeiling, curReinvestFans), curReinvestFans + addedFans);
-                } else if (currentAcademy < 5) {
+                } else if (canAffordAcad) {
                     upgradeType = 'academy';
+                    reinvestmentAmount = Math.min(surplus, acadUpgradeCost);
                     club.academyLevel = currentAcademy + 1;
+                } else if (canAffordMed) {
+                    upgradeType = 'medical';
+                    reinvestmentAmount = Math.min(surplus, medUpgradeCost);
+                    club.medicalLevel = currentMedical + 1;
                 } else {
                     upgradeType = 'vip';
                     const catchment = getClubCatchmentCeiling(club, state);
@@ -3273,14 +3317,15 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 }
 
                 budget -= reinvestmentAmount;
+                mandatoryReinvestment = reinvestmentAmount;
 
                 const modernMessage = upgradeType === 'arena'
-                    ? `🏛️ Mandatory Arena Modernization: In compliance with elite licensing regulations for cash-surplus clubs, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount)}) from surplus treasury into arena seating and hospitality!`
+                    ? `🏛️ Mandatory Arena Modernization: In compliance with elite licensing regulations for cash-surplus clubs, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount, simCountry)}) from surplus treasury into arena seating and hospitality!`
                     : upgradeType === 'academy'
-                    ? `🏛️ Mandatory Academy Overhaul: In compliance with elite licensing regulations, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount)}) upgrading your Youth Academy to Level ${club.academyLevel}!`
+                    ? `🏛️ Mandatory Academy Overhaul: In compliance with elite licensing regulations, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount, simCountry)}) upgrading your Youth Academy to Level ${club.academyLevel}!`
                     : upgradeType === 'medical'
-                    ? `🏛️ Mandatory Medical Center Overhaul: In compliance with elite licensing regulations, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount)}) upgrading your Sports Science & Medical Center to Level ${club.medicalLevel}!`
-                    : `🏛️ Mandatory VIP & Hospitality Upgrade: In compliance with elite licensing regulations for maximum-capacity venues, the league mandated a facility upgrade (-${formatMoney(reinvestmentAmount)}) expanding VIP lounge and media suites!`;
+                    ? `🏛️ Mandatory Medical Center Overhaul: In compliance with elite licensing regulations, the league mandated an infrastructure reinvestment (-${formatMoney(reinvestmentAmount, simCountry)}) upgrading your Sports Science & Medical Center to Level ${club.medicalLevel}!`
+                    : `🏛️ Mandatory VIP & Hospitality Upgrade: In compliance with elite licensing regulations for maximum-capacity venues, the league mandated a facility upgrade (-${formatMoney(reinvestmentAmount, simCountry)}) expanding VIP lounge and media suites!`;
 
                 extraNotifications.push({
                     id: Math.random().toString(),
@@ -3301,9 +3346,15 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             } else if (seasonsInDebt === 2) {
                 pointsDeducted = 4;
                 debtPenaltyText = " (4 Pts Deducted for Expanding Deficit)";
-            } else if (seasonsInDebt >= 3) {
+            } else if (seasonsInDebt === 3 && debtStrikeLimit > 3) {
+                pointsDeducted = 6;
+                debtPenaltyText = " (6 Pts Deducted — Final Aggressive 6-0 Insolvency Grace)";
+            } else if (seasonsInDebt >= debtStrikeLimit) {
                 pointsDeducted = 6;
                 debtPenaltyText = " (6 Pts Deducted for Expanding Deficit)";
+                bankruptcyPending = true;
+            }
+            if (budget < -creditLimitForTier) {
                 bankruptcyPending = true;
             }
         }
@@ -3945,7 +3996,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     type: "celebration",
                     category: "board_roadmap",
                     message: `🎯 ROADMAP GOAL ACHIEVED: ${g.titleEn}! (+${g.rewardMp} MP)`,
-                    subtitle: `Strategic board milestone reached! Rewarded +${g.rewardMp} Manager Points${g.rewardCash ? ` and +${formatMoney(g.rewardCash)} budget` : ''}.`,
+                    subtitle: `Strategic board milestone reached! Rewarded +${g.rewardMp} Manager Points${g.rewardCash ? ` and +${formatMoney(g.rewardCash, simCountry)} budget` : ''}.`,
                     read: false
                 });
             });
@@ -4180,11 +4231,12 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         }
         if ((financials.treasuryReserveYield || 0) > 0) {
             const treasuryDiv = financials.treasuryReserveYield;
+            const yieldThreshold = (financials as any).treasuryYieldThreshold || 10000000;
             extraNotifications.push({
                 id: Math.random().toString(),
                 type: 'success',
                 title: 'AUSTERITY TREASURY DIVIDEND',
-                message: `💼 Prudent Treasury Yield: Earned +${formatMoney(treasuryDiv)} annual interest dividend from maintaining €10M+ cash reserves.`,
+                message: `💼 Prudent Treasury Yield: Earned +${formatMoney(treasuryDiv, simCountry)} annual interest dividend from maintaining ${formatMoney(yieldThreshold, simCountry)}+ cash reserves.`,
                 read: false
             });
         }
@@ -4247,7 +4299,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 id: Math.random().toString(),
                 type: stockPctChange >= 0 ? 'success' : 'warning',
                 title: stockPctChange >= 0 ? '📈 STOCK SURGE: ANNUAL SHAREHOLDER REPORT' : '📉 STOCK DIP: ANNUAL SHAREHOLDER REPORT',
-                message: `Capital Markets & Stock Exchange Update: Share price recalibrated to ${getCurrencyForCountry(club.country).symbol}${updatedStockPrice.toFixed(2)} (${diffFromIpo >= 0 ? '+' : ''}${diffFromIpo.toFixed(1)}% vs IPO). Annual shareholder dividend: -${formatMoney(financials.shareholderDividend || 0, club.country)}.`,
+                message: `Capital Markets & Stock Exchange Update: Share price recalibrated to ${formatSharePrice(updatedStockPrice, simCountry)} (${diffFromIpo >= 0 ? '+' : ''}${diffFromIpo.toFixed(1)}% vs IPO). Annual shareholder dividend: -${formatMoney(financials.shareholderDividend || 0, simCountry)}.`,
                 read: false
             });
         }
@@ -4355,21 +4407,40 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }
         }
 
+        // Evaluate debt clearance strictly on THIS season's closing treasury (including earned roadmap bonus),
+        // BEFORE crediting next season's multi-year sponsor advance so next year's upfront cash cannot erase this season's debt strikes/bankruptcy.
+        const closingSeasonBudget = budget + roadmapCashBonus;
+        if (closingSeasonBudget >= 0) {
+            seasonsInDebt = 0;
+            bankruptcyPending = false;
+        }
+
         if (recurringSponsorPayout > 0) {
             budget += recurringSponsorPayout;
             extraNotifications.push({
                 id: Math.random().toString(),
                 type: 'success',
                 title: 'MULTI-YEAR SPONSORSHIP INSTALLMENT',
-                message: `🤝 Active multi-year sponsorship contract(s) paid out +${formatMoney(recurringSponsorPayout)} into the club treasury for the new season.`,
+                message: `🤝 Active multi-year sponsorship contract(s) paid out +${formatMoney(recurringSponsorPayout, simCountry)} into the club treasury for the new season.`,
                 read: false
             });
         }
 
-        if (budget + roadmapCashBonus >= 0) {
-            seasonsInDebt = 0;
-            bankruptcyPending = false;
-        }
+        // Persist exact financial & stock archive onto histItem and financials for transparent audits & stock charts
+        histItem.stockPrice = updatedStockPrice;
+        histItem.netProfit = financials.net;
+        histItem.revenue = financials.estRevenue;
+        histItem.wages = financials.wages;
+        histItem.mandatoryReinvestment = mandatoryReinvestment;
+        histItem.roadmapCashBonus = roadmapCashBonus;
+        histItem.nextSeasonSponsorAdvance = recurringSponsorPayout;
+        histItem.closingSeasonBudget = budget + roadmapCashBonus;
+        (financials as any).mandatoryReinvestment = mandatoryReinvestment;
+        (financials as any).roadmapCashBonus = roadmapCashBonus;
+        (financials as any).nextSeasonSponsorAdvance = recurringSponsorPayout;
+        (financials as any).closingSeasonBudget = budget + roadmapCashBonus;
+
+        const homeMatchesPlayed = Math.max(1, Math.round(S / 2));
 
         const ue = {
             ...state,
@@ -4392,7 +4463,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             totals: {
                 matches: (state.totals?.matches || 0) + S,
                 wins: (state.totals?.wins || 0) + seasonStats.wins,
-                att: (state.totals?.att || 0) + (financials.expectedAtt * S),
+                att: (state.totals?.att || 0) + (financials.expectedAtt * homeMatchesPlayed),
                 trophies: (state.totals?.trophies || 0) + earnedTrophyStrings.length,
                 domTrophies: (state.totals?.domTrophies || 0) + (trophiesThisYear.dfb ? 1 : 0) + ((seasonStats.pos === 1 && playedTier === 1 && !isReserveClub(club.name)) || trophiesThisYear.bl ? 1 : 0),
                 intTrophies: (state.totals?.intTrophies || 0) + (trophiesThisYear.cl ? 1 : 0) + (trophiesThisYear.el ? 1 : 0) + (trophiesThisYear.ecl ? 1 : 0) + (trophiesThisYear.cwc ? 1 : 0),
@@ -4486,6 +4557,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             facilitySpend: 0,
             contractRenewalSpend: 0,
             marketingSpend: 0,
+            otherCapexSpend: 0,
             cupQualifiedForSf: state.cupQualifiedForSf,
             euroQualifiedForSf: state.euroQualifiedForSf,
             activeCupTournament: state.activeCupTournament,
@@ -4772,7 +4844,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         ue.totals = {
             matches: (state.totals?.matches || 0) + S,
             wins: (state.totals?.wins || 0) + seasonStats.wins,
-            att: (state.totals?.att || 0) + (financials.expectedAtt * S),
+            att: (state.totals?.att || 0) + (financials.expectedAtt * Math.max(1, w - 1)),
             trophies: (state.totals?.trophies || 0) + netNewTrophiesCount,
             domTrophies: (state.totals?.domTrophies || 0) + finalDomCount,
             intTrophies: (state.totals?.intTrophies || 0) + finalIntCount,
@@ -4960,8 +5032,27 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 }
             }
             
+            const shouldLiquidateCommercial = choice === 'insolvency' || choice === 'firesale';
+            if (shouldLiquidateCommercial) {
+                newClub.customArenaName = undefined;
+            }
             if (newClub && newClub.id) {
                 newWorldClubs[newClub.id] = { ...newClub };
+            }
+
+            // On firesale, standard operating loans are cleared by asset liquidation, while massive arena syndicate
+            // mortgages are restructured down by 50% instead of forgiven outright to prevent free-arena exploits.
+            let nextActiveLoan = null;
+            if (choice === 'firesale' && r.activeLoan && r.activeLoan.loanType === 'arena_syndicate' && r.activeLoan.remainingBalance > 0) {
+                const restructuredBal = Math.round(r.activeLoan.remainingBalance * 0.5);
+                const remYears = Math.max(1, r.activeLoan.yearsRemaining || 1);
+                const restructuredAnnual = Math.max(1000, Math.round(restructuredBal / remYears));
+                nextActiveLoan = {
+                    ...r.activeLoan,
+                    remainingBalance: restructuredBal,
+                    annualPayment: restructuredAnnual,
+                    monthlyPayment: Math.round(restructuredAnnual / 12)
+                };
             }
 
             const newExpectations = getInitialBoardExpectations(newClub, newWorldClubs);
@@ -4971,9 +5062,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(),
                     type: choice === 'insolvency' ? 'warning' : 'info',
                     message: choice === 'insolvency'
-                        ? `⚠️ Total Insolvency processed: Debts cleared, squad reset to 40 OVR. Club placed in ${getLeagueInfo(newClub.tier, newClub.country).name} (Tier ${newClub.tier}).`
+                        ? `⚠️ Total Insolvency processed: Debts & commercial deals cleared, squad reset to 40 OVR. Club placed in ${getLeagueInfo(newClub.tier, newClub.country).name} (Tier ${newClub.tier}).`
                         : choice === 'firesale'
-                        ? `📉 Emergency Firesale completed: Key assets liquidated to clear debts. Squad OVR reduced by 15. Division status maintained.`
+                        ? `📉 Emergency Firesale completed: Key assets & commercial rights liquidated to clear debts.${nextActiveLoan ? ' Arena mortgage restructured by 50%.' : ''} Squad OVR reduced by 15. Division status maintained.`
                         : `Resignation confirmed.`,
                     read: false
                 },
@@ -4986,13 +5077,15 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 history: i, 
                 budget: 0, 
                 sponsorIncome: 0,
-                ...(choice === 'insolvency' ? {
+                ...(shouldLiquidateCommercial ? {
                     sponsorsPitchedThisSeason: 0,
                     activePerformanceDeal: false,
                     seasonSponsorDeals: {},
-                    seasonSponsorDealsYear: r.year
+                    seasonSponsorDealsYear: r.year,
+                    namingRightsDeal: null,
+                    kitMakerDeal: null
                 } : {}),
-                activeLoan: null,
+                activeLoan: nextActiveLoan,
                 isSacked: newIsSacked,
                 club: { ...newClub, currentBudget: 0 },
                 worldClubs: newWorldClubs,
@@ -5250,7 +5343,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         
         const loanCountry = state.club.country || 'GER';
         const remainingBal = state.activeLoan.remainingBalance;
-        const fullPayoffDiscounted = Math.round(remainingBal * 0.92);
+        const quote = calculateEarlyPayoffQuote(state.activeLoan);
+        const fullPayoffDiscounted = quote.fullPayoffCost;
+        const rebatePctLabel = `${(quote.rebateRate * 100).toFixed(quote.rebateRate * 100 % 1 === 0 ? 0 : 1)}%`;
         
         let payoffAmount = customAmount && customAmount > 0 
             ? Math.round(customAmount) 
@@ -5268,10 +5363,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
         if (isFullPayoff) {
             const actualCashCharged = Math.min(payoffAmount, fullPayoffDiscounted);
-            const interestSaved = remainingBal - actualCashCharged;
+            const interestSaved = Math.max(0, remainingBal - actualCashCharged);
             const nextBudget = state.budget - actualCashCharged;
             set({
                 budget: nextBudget,
+                otherCapexSpend: ((state as any).otherCapexSpend || 0) + actualCashCharged,
                 club: { ...state.club, currentBudget: nextBudget },
                 activeLoan: null,
                 seasonsInDebt: 0,
@@ -5281,7 +5377,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                         id: Math.random().toString(),
                         type: 'celebration',
                         title: 'LOAN RETIRED EARLY & RESTRUCTURING EXITED',
-                        message: `🏆 Outstanding bank loan fully repaid (-${formatMoney(actualCashCharged, loanCountry)}) with an 8% early settlement discount (+${formatMoney(interestSaved, loanCountry)} saved in unaccrued interest)! Zero debt remaining. All board transfer vetos, wage ceilings, and financial restructuring covenants are officially terminated!`,
+                        message: `🏆 Outstanding bank loan fully repaid (-${formatMoney(actualCashCharged, loanCountry)}) with a ${rebatePctLabel} unearned-interest rebate (+${formatMoney(interestSaved, loanCountry)} saved)! Zero debt remaining. All board transfer vetos, wage ceilings, and financial restructuring covenants are officially terminated!`,
                         read: false
                     },
                     ...(state.notifications || [])
@@ -5289,14 +5385,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             });
             return { success: true, message: `Bank loan fully retired (-${formatMoney(actualCashCharged, loanCountry)})! Saved ${formatMoney(interestSaved, loanCountry)} in unearned interest rebate. Restructuring covenants lifted.` };
         } else {
-            const rebateBonus = Math.round(payoffAmount * 0.08);
-            const effectiveDebtCleared = payoffAmount + rebateBonus;
+            const { effectiveDebtCleared, rebateBonus } = quote.calcDebtCleared(payoffAmount);
             const newRemainingBalance = Math.max(0, remainingBal - effectiveDebtCleared);
             const nextBudget = state.budget - payoffAmount;
             
             if (newRemainingBalance === 0) {
                 set({
                     budget: nextBudget,
+                    otherCapexSpend: ((state as any).otherCapexSpend || 0) + payoffAmount,
                     club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: null,
                     seasonsInDebt: 0,
@@ -5306,7 +5402,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                             id: Math.random().toString(),
                             type: 'celebration',
                             title: 'LOAN RETIRED EARLY',
-                            message: `🏆 Outstanding debt balance fully paid off with early rebate! Zero debt remaining.`,
+                            message: `🏆 Outstanding debt balance fully paid off with ${rebatePctLabel} unearned-interest rebate! Zero debt remaining.`,
                             read: false
                         },
                         ...(state.notifications || [])
@@ -5328,6 +5424,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
                 set({
                     budget: nextBudget,
+                    otherCapexSpend: ((state as any).otherCapexSpend || 0) + payoffAmount,
                     club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: {
                         ...state.activeLoan,
@@ -5355,6 +5452,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
                 set({
                     budget: nextBudget,
+                    otherCapexSpend: ((state as any).otherCapexSpend || 0) + payoffAmount,
                     club: { ...state.club, currentBudget: nextBudget },
                     activeLoan: {
                         ...state.activeLoan,
@@ -5923,14 +6021,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     id: Math.random().toString(),
                     type: 'success',
                     title: 'GENERATIONAL SQUAD REBUILD EXECUTED',
-                    message: `🏆 Generational Transition: Liquidated ${veteransSold} aging superstar veterans at peak valuation (+${formatMoney(windfall)}). Slashed squad wage bill by 25% for 3 seasons and enrolled 2 next-gen wonderkids into the incubator (-${ovrDrop} OVR intentional transition dip).`,
+                    message: `🏆 Generational Transition: Liquidated ${veteransSold} aging superstar veterans at peak valuation (+${formatMoney(windfall, cty)}). Slashed squad wage bill by 25% for 3 seasons and enrolled 2 next-gen wonderkids into the incubator (-${ovrDrop} OVR intentional transition dip).`,
                     read: false
                 },
                 ...(state.notifications || [])
             ]
         });
 
-        return { success: true, message: `Generational Rebuild complete: +${formatMoney(windfall)} transfer windfall secured!`, windfall, ovrDrop };
+        return { success: true, message: `Generational Rebuild complete: +${formatMoney(windfall, cty)} transfer windfall secured!`, windfall, ovrDrop };
     },
     setHeadCoachArchetype: (archetype) => set((state) => {
         if ((state.headCoachArchetype || 'Standard') === archetype) return state;
@@ -5942,9 +6040,10 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             'Motivator': 'Sustains locker room morale floor during adversity.',
             'Standard': 'Balanced tactical leadership.'
         };
+        const coachCountry = state.club?.country || 'GER';
         const isSwitching = Boolean(state.headCoachArchetype && state.headCoachArchetype !== 'Standard' && state.headCoachArchetype !== archetype);
-        const restructuringCost = isSwitching ? Math.round(getLeagueScaledVal(state.club?.tier || 1, 80000, state.club?.country || 'GER')) : 0;
-        const creditLimit = getCreditLimit(state.club?.tier || 1, state.club?.country || 'GER');
+        const restructuringCost = isSwitching ? Math.round(getLeagueScaledVal(state.club?.tier || 1, 80000, coachCountry)) : 0;
+        const creditLimit = getCreditLimit(state.club?.tier || 1, coachCountry);
         if (restructuringCost > 0 && state.budget + creditLimit < restructuringCost) {
             return {
                 notifications: [
@@ -5952,7 +6051,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                         id: Math.random().toString(),
                         type: 'error',
                         title: 'INSUFFICIENT FUNDS FOR STAFF BUYOUT',
-                        message: `Cannot afford coaching staff buyout fee (${formatMoney(restructuringCost)}).`,
+                        message: `Cannot afford coaching staff buyout fee (${formatMoney(restructuringCost, coachCountry)}).`,
                         read: false
                     },
                     ...(state.notifications || [])
@@ -5963,13 +6062,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         return {
             headCoachArchetype: archetype,
             budget: newBudget,
+            otherCapexSpend: ((state as any).otherCapexSpend || 0) + restructuringCost,
             club: { ...state.club, currentBudget: newBudget },
             notifications: [
                 {
                     id: Math.random().toString(),
                     type: 'info',
                     title: 'HEAD COACH PHILOSOPHY PIVOT',
-                    message: `👔 Leadership Pivot: Appointed ${archetype} coaching philosophy.${restructuringCost > 0 ? ` Coaching staff buyout fee: -${formatMoney(restructuringCost)}.` : ''} ${descriptions[archetype] || ''}`,
+                    message: `👔 Leadership Pivot: Appointed ${archetype} coaching philosophy.${restructuringCost > 0 ? ` Coaching staff buyout fee: -${formatMoney(restructuringCost, coachCountry)}.` : ''} ${descriptions[archetype] || ''}`,
                     read: false
                 },
                 ...(state.notifications || [])

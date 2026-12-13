@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GameState, Language } from '../types';
 import { formatMoney, formatNum, getLeagueScaledVal, getPinnacleArenaCapacity, getCountryEconomicProfile, isReserveClub } from '../data/gameConstants';
+import { calculateConsolidatedArenaLoan } from '../utils/loanManager';
 import { useModalDismiss } from '../utils/modalUtils';
 
 export const getNewBuildOptions = (tier: number, country: string = 'GER') => {
@@ -231,8 +232,19 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
     };
   };
 
+  const fm = (val: number) => formatMoney(val, country);
   const currentFinancing = structuringOpt 
     ? calculateFinancing(structuringOpt, selectedDownPayment, selectedTermYears) 
+    : null;
+  const activeExistingLoan = state.activeLoan && state.activeLoan.yearsRemaining > 0 ? state.activeLoan : null;
+  const consolidatedPreview = currentFinancing && activeExistingLoan
+    ? calculateConsolidatedArenaLoan(
+        activeExistingLoan,
+        currentFinancing.principal,
+        currentFinancing.totalRepayment,
+        currentFinancing.termYears,
+        currentFinancing.interestRate
+      )
     : null;
 
   return (
@@ -320,7 +332,7 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-sm font-semibold text-white">
                     <span>{structuringOpt.label}</span>
-                    <span className="text-zinc-300 tabular-nums">{formatMoney(structuringOpt.cost)} Total Cost</span>
+                    <span className="text-zinc-300 tabular-nums">{fm(structuringOpt.cost)} Total Cost</span>
                   </div>
                   <p className="text-[11px] text-zinc-400 leading-relaxed">
                     {structuringOpt.desc}
@@ -335,7 +347,7 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                       <span>Cash Down Payment from Treasury</span>
                     </span>
                     <span className="text-xs font-semibold text-zinc-400 tabular-nums">
-                      Available: {formatMoney(state.budget)}
+                      Available: {fm(state.budget)}
                     </span>
                   </div>
 
@@ -351,13 +363,13 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-white tabular-nums">{formatMoney(Math.round(structuringOpt.cost * 0.35))} Down (35%)</span>
+                          <span className="text-xs font-semibold text-white tabular-nums">{fm(Math.round(structuringOpt.cost * 0.35))} Down (35%)</span>
                           <span className="text-[10px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">
                             Recommended
                           </span>
                         </div>
                         <span className="text-[11px] text-zinc-400 tabular-nums">
-                          Leaves {formatMoney(state.budget - Math.round(structuringOpt.cost * 0.35))} in reserve · Lowest monthly payment
+                          Leaves {fm(state.budget - Math.round(structuringOpt.cost * 0.35))} in reserve · Lowest monthly payment
                         </span>
                       </button>
                     )}
@@ -372,13 +384,13 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-white tabular-nums">{formatMoney(Math.round(structuringOpt.cost * 0.20))} Down (20%)</span>
+                        <span className="text-xs font-semibold text-white tabular-nums">{fm(Math.round(structuringOpt.cost * 0.20))} Down (20%)</span>
                         <span className="text-[10px] font-medium text-zinc-400 bg-black/40 border border-white/[0.04] px-1.5 py-0.5 rounded">
                           Minimum Down
                         </span>
                       </div>
                       <span className="text-[11px] text-zinc-400 tabular-nums">
-                        Leaves {formatMoney(state.budget - Math.round(structuringOpt.cost * 0.20))} in reserve · Higher leverage
+                        Leaves {fm(state.budget - Math.round(structuringOpt.cost * 0.20))} in reserve · Higher leverage
                       </span>
                     </button>
                   </div>
@@ -442,34 +454,43 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                     <div className="bg-white/[0.02] rounded-xl p-2.5 border border-white/[0.04]">
                       <span className="text-[10px] text-zinc-400 font-medium uppercase block">Upfront Cash</span>
                       <span className="text-sm font-semibold text-rose-400 tabular-nums">
-                        -{formatMoney(currentFinancing.downPayment)}
+                        -{fm(currentFinancing.downPayment)}
                       </span>
                     </div>
 
                     <div className="bg-white/[0.02] rounded-xl p-2.5 border border-white/[0.04]">
                       <span className="text-[10px] text-zinc-400 font-medium uppercase block">Credit Principal</span>
                       <span className="text-sm font-semibold text-amber-300 tabular-nums">
-                        {formatMoney(currentFinancing.principal)}
+                        {fm(consolidatedPreview ? consolidatedPreview.combinedPrincipal : currentFinancing.principal)}
                       </span>
                     </div>
 
                     <div className="bg-white/[0.02] rounded-xl p-2.5 border border-white/[0.04]">
                       <span className="text-[10px] text-zinc-400 font-medium uppercase block">Monthly Payment</span>
                       <span className="text-sm font-semibold text-white tabular-nums">
-                        {formatMoney(currentFinancing.monthlyPayment)}<span className="text-[10px] text-zinc-400 font-normal">/mo</span>
+                        {fm(consolidatedPreview ? consolidatedPreview.combinedMonthlyPayment : currentFinancing.monthlyPayment)}<span className="text-[10px] text-zinc-400 font-normal">/mo</span>
                       </span>
                     </div>
 
                     <div className="bg-white/[0.02] rounded-xl p-2.5 border border-white/[0.04]">
                       <span className="text-[10px] text-zinc-400 font-medium uppercase block">Annual Debt</span>
                       <span className="text-sm font-semibold text-rose-300 tabular-nums">
-                        -{formatMoney(currentFinancing.annualPayment)}<span className="text-[10px] text-zinc-400 font-normal">/yr</span>
+                        -{fm(consolidatedPreview ? consolidatedPreview.combinedAnnualPayment : currentFinancing.annualPayment)}<span className="text-[10px] text-zinc-400 font-normal">/yr</span>
                       </span>
                     </div>
                   </div>
 
+                  {consolidatedPreview && activeExistingLoan && (
+                    <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3 text-[11px] text-amber-200 flex items-start gap-2.5">
+                      <i className="fas fa-code-merge text-amber-400 mt-0.5 shrink-0" />
+                      <div className="leading-snug">
+                        <strong className="text-amber-300 font-semibold">Loan Consolidation Active:</strong> Your existing balance of <span className="tabular-nums font-semibold">{fm(activeExistingLoan.remainingBalance)}</span> ({activeExistingLoan.yearsRemaining}y left) will be rolled into this {currentFinancing.termYears}-year syndicate facility{consolidatedPreview.refinanceFee > 0 ? ` (+${fm(consolidatedPreview.refinanceFee)} refinancing carrying fee)` : ''}, setting combined debt service to <span className="tabular-nums font-semibold">-{fm(consolidatedPreview.combinedAnnualPayment)}/season</span>.
+                      </div>
+                    </div>
+                  )}
+
                   <p className="text-[11px] text-zinc-400 leading-snug">
-                    <strong className="text-zinc-300 font-medium">Financial Covenant:</strong> The annual installment of <span className="tabular-nums">{formatMoney(currentFinancing.annualPayment)}</span> is serviced at the end of each season. If you already have an existing bank loan, it will be safely consolidated into this facility.
+                    <strong className="text-zinc-300 font-medium">Financial Covenant:</strong> The annual installment of <span className="tabular-nums">{fm(consolidatedPreview ? consolidatedPreview.combinedAnnualPayment : currentFinancing.annualPayment)}</span> is serviced at the end of each season.
                   </p>
                 </div>
               </motion.div>
@@ -609,11 +630,11 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
                             </div>
                             {canStructure && !affordableCash ? (
                               <div className="font-semibold text-amber-300 text-xs sm:text-sm tabular-nums">
-                                {formatMoney(minDownRequired)} Down + Credit
+                                {fm(minDownRequired)} Down + Credit
                               </div>
                             ) : (
                               <div className="font-semibold text-white text-base sm:text-lg tabular-nums">
-                                {formatMoney(opt.cost)}
+                                {fm(opt.cost)}
                               </div>
                             )}
 
@@ -681,7 +702,7 @@ export const NewBuildModal: React.FC<NewBuildModalProps> = ({
           ) : (
             <>
               <div className="text-xs text-zinc-400">
-                Treasury: <strong className="text-white font-semibold tabular-nums">{formatMoney(state.budget)}</strong>
+                Treasury: <strong className="text-white font-semibold tabular-nums">{fm(state.budget)}</strong>
               </div>
               <button 
                 onClick={onClose} 

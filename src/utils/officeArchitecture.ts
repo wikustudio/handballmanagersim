@@ -92,12 +92,12 @@ export function buildOfficeArchitectureModel(
   const safeMedical = Math.max(1, Math.min(5, Math.round(params.medicalLevel ?? 1)));
   const hqLevel = Math.max(1, Math.min(5, Math.round((safeAcademy + safeMedical) / 2))) as 1 | 2 | 3 | 4 | 5;
 
-  // Exact valuation parity with IPOModal.tsx
+  // Exact valuation parity with IPOModal.tsx & launchIPO (cashValuation is already country-scaled)
   const cMult = getCountryMult(country);
   const fanValuation = fanBase * 60;
   const squadValuation = baseOvr * 150000;
   const cashValuation = Math.max(0, budget);
-  const trueValuation = Math.round((cashValuation + fanValuation + squadValuation) * cMult);
+  const trueValuation = Math.round(cashValuation + (fanValuation + squadValuation) * cMult);
   const fairStockPrice = Math.max(1.0, Math.round((trueValuation / 1000000) * 100) / 100);
   const effectiveStockPrice =
     isPublic && params.stockPrice && params.stockPrice > 0 ? params.stockPrice : fairStockPrice;

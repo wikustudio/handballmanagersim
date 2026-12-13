@@ -25,6 +25,8 @@ export interface KeyMatchOddsInput {
   managerSkills?: string[];
   morale?: number;
   fanStrategy?: string;
+  /** Optional pre-computed combined Fan × Philosophy synergy + Fan Sentiment OVR delta */
+  atmosphereOvrDelta?: number;
   isHome?: boolean;
   isDirect?: boolean;
 }
@@ -39,6 +41,7 @@ export interface KeyMatchOddsResult {
     coachArchetype: number;
     morale: number;
     fanAtmosphere: number;
+    fanSynergyAndSentiment: number;
     competitionMomentum: number;
   };
 }
@@ -196,6 +199,12 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
     else if (fanStrategy === 'corporate') fanAtmosphere = -1.0;
   }
 
+  // 4c. Fan Strategy × Philosophy synergy + Fan Sentiment momentum/backlash
+  const fanSynergyAndSentiment =
+    typeof input.atmosphereOvrDelta === 'number' && Number.isFinite(input.atmosphereOvrDelta)
+      ? Math.max(-3.0, Math.min(2.5, input.atmosphereOvrDelta))
+      : 0;
+
   // 5. Competition-specific momentum
   // IHF Super Globe: User qualified by just winning the EHF Champions League —
   // reigning champions of Europe carry +1.5 OVR continental momentum into the World Final.
@@ -214,6 +223,7 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
     coachArchetype +
     morale +
     fanAtmosphere +
+    fanSynergyAndSentiment +
     competitionMomentum;
 
   // Handball single-leg slope: 2.5% per effective OVR point (realistic for ~58-goal sport)
@@ -234,6 +244,7 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
       coachArchetype,
       morale,
       fanAtmosphere,
+      fanSynergyAndSentiment,
       competitionMomentum,
     },
   };

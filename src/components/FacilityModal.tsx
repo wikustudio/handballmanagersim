@@ -24,7 +24,9 @@ export const FacilityModal: React.FC<FacilityModalProps> = ({ type, state, lang,
   const nextLevel = currentLevel + 1;
   const isMaxLevel = currentLevel >= 5;
   const tier = state.club.tier || 1;
-  const cMult = getCountryMult(state.club.country);
+  const country = state.club.country || 'GER';
+  const fm = (v: number) => formatMoney(v, country);
+  const cMult = getCountryMult(country);
   const baseAcademyTierMap: Record<number, number> = {
     1: 120000,
     2: 48000,
@@ -63,7 +65,7 @@ export const FacilityModal: React.FC<FacilityModalProps> = ({ type, state, lang,
         { lvl: 5, title: 'Global Dynasty', desc: 'Grants permanent immunity from the "Target on the Back" title penalty', icon: 'fa-crown' },
       ]
     : [
-        { lvl: 2, title: 'In-House Rehab Suite', desc: 'Free mid-season injury dilemma rehab (€0 vs €40k) & -50% crisis rehab cost', icon: 'fa-kit-medical' },
+        { lvl: 2, title: 'In-House Rehab Suite', desc: `Free mid-season injury dilemma rehab (${fm(0)} vs ${fm(40000)}) & -50% crisis rehab cost`, icon: 'fa-kit-medical' },
         { lvl: 3, title: 'Sports Science Lab', desc: 'Permanent immunity from Dramatic Squad Decay, 100% Star Injury recovery & -50% Title Tax', icon: 'fa-vial-circle-check' },
         { lvl: 4, title: 'Cryo & Biomechanics', desc: 'Caps annual retirements at max 1 player & retains 50% of Veteran Ringer OVR upon retirement', icon: 'fa-snowflake' },
         { lvl: 5, title: 'Peak Performance Institute', desc: '+1.0 Matchday Conditioning OVR, -50% Generational Turnover shield & permanent Dynasty Immunity', icon: 'fa-bolt' },
@@ -209,16 +211,16 @@ export const FacilityModal: React.FC<FacilityModalProps> = ({ type, state, lang,
           {!isMaxLevel && (
             <div className="flex justify-between items-center pb-2 border-b border-white/[0.04]">
               <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">{t('Construction Cost', 'Baukosten')}</span>
-              <span className="font-semibold text-white text-sm tabular-nums">{formatMoney(cost)}</span>
+              <span className="font-semibold text-white text-sm tabular-nums">{fm(cost)}</span>
             </div>
           )}
 
           <div className="flex justify-between items-center">
             <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">{t('Annual Upkeep', 'Jahres-Unterhalt')}</span>
             <div className="flex flex-col items-end tabular-nums">
-              <span className="text-rose-400 font-semibold text-sm">{formatMoney(isMaxLevel ? currentUpkeep : newUpkeep)}/yr</span>
+              <span className="text-rose-400 font-semibold text-sm">{fm(isMaxLevel ? currentUpkeep : newUpkeep)}/yr</span>
               {!isMaxLevel && (
-                <span className="text-[10px] text-zinc-500 line-through">{formatMoney(currentUpkeep)}/yr</span>
+                <span className="text-[10px] text-zinc-500 line-through">{fm(currentUpkeep)}/yr</span>
               )}
             </div>
           </div>

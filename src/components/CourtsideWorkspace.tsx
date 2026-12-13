@@ -10,6 +10,7 @@ import {
 import {
   formatMoney,
   formatNum,
+  formatSharePrice,
   getAcademyUpgradeCost,
   getMedicalUpgradeCost,
   getPinnacleArenaCapacity,
@@ -19,6 +20,7 @@ import {
   getLeagueScaledVal,
   MANAGER_SKILLS,
 } from '../data/gameConstants';
+import { evaluateClubAtmosphereOvr, evaluateFanPhilosophySynergy } from '../utils/clubAtmosphereOvr';
 import {
   buildCourtsideAnalytics,
   LiveSeasonProgress,
@@ -1925,8 +1927,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                       {state.club?.isPublic ? 'Live share price' : 'Indicative IPO'}
                     </span>
                     <span className="text-[12px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                      {currencySymbol}
-                      {commercialOfficeModel.effectiveStockPrice.toFixed(2)}
+                      {formatSharePrice(commercialOfficeModel.effectiveStockPrice, country)}
                     </span>
                   </div>
                   <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
@@ -2028,12 +2029,32 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
 
               {/* 2x2 Grid: OVR, Squad Size, Morale, Youth Slots */}
+              {(() => {
+                const atm = evaluateClubAtmosphereOvr(state);
+                const atmDelta = atm.totalOvrDelta;
+                return (
               <div className="grid grid-cols-2 gap-2">
-                <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
+                <div
+                  className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5"
+                  title={`${atm.synergyLabel} (${atm.synergyOvr >= 0 ? '+' : ''}${atm.synergyOvr.toFixed(1)}) · ${atm.sentimentLabel} (${atm.sentimentOvr >= 0 ? '+' : ''}${atm.sentimentOvr.toFixed(1)})`}
+                >
                   <span className="text-[10px] font-medium text-[#525866] block">Team OVR</span>
-                  <span className="text-[13px] font-bold text-[#14161D] tabular-nums block mt-0.5">
-                    {state.club?.baseOvr || 75} OVR
-                  </span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                    <span className="text-[13px] font-bold text-[#14161D] tabular-nums">
+                      {state.club?.baseOvr || 75} OVR
+                    </span>
+                    {atmDelta !== 0 && (
+                      <span
+                        className={`text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-full ${
+                          atmDelta > 0
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : 'bg-[#FEE2E2] text-[#C83232]'
+                        }`}
+                      >
+                        {atmDelta > 0 ? `+${atmDelta.toFixed(1)}` : atmDelta.toFixed(1)} Fans
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="bg-[#F6F5F1] rounded-2xl px-3 py-2.5">
                   <span className="text-[10px] font-medium text-[#525866] block">Squad size</span>
@@ -2054,6 +2075,8 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   </span>
                 </div>
               </div>
+                );
+              })()}
 
               <button
                 type="button"
@@ -2366,6 +2389,30 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 Passionate European supporter stand, atmosphere &amp; matchday pricing policy.
               </p>
 
+              {(() => {
+                const venueAtm = evaluateClubAtmosphereOvr(state);
+                const totalStr = `${venueAtm.totalOvrDelta > 0 ? '+' : ''}${venueAtm.totalOvrDelta.toFixed(1)} OVR`;
+                return (
+                  <div
+                    className={`rounded-[14px] px-3 py-2 border flex items-center justify-between gap-2 text-[11px] ${
+                      venueAtm.totalOvrDelta > 0
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                        : venueAtm.totalOvrDelta < 0
+                        ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9F1239]'
+                        : 'bg-[#F6F5F1] border-black/[0.06] text-[#525866]'
+                    }`}
+                  >
+                    <div className="min-w-0 truncate">
+                      <span className="font-bold">{venueAtm.synergyLabel}</span>
+                      <span className="opacity-75"> · {venueAtm.sentimentLabel}</span>
+                    </div>
+                    <span className="font-extrabold tabular-nums shrink-0">
+                      {totalStr}
+                    </span>
+                  </div>
+                );
+              })()}
+
               <div
                 role="radiogroup"
                 aria-label="Select Fan Strategy"
@@ -2376,30 +2423,32 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     {
                       key: 'balanced',
                       label: 'Balanced Bowl',
-                      benefit: '+Steady Gate & Fill',
+                      benefit: 'Steady Gate & Fill',
                       desc: 'Center court & behind goals fill first with balanced crowd spread.',
                     },
                     {
                       key: 'ultras',
                       label: 'Home Fortress',
-                      benefit: '+2 Home OVR · +15% Crowd',
+                      benefit: '+2 OVR · +15% Crowd · -6% Ticket',
                       desc: 'Packs loud standing walls & waving flags behind both goals.',
                     },
                     {
                       key: 'community',
                       label: 'Community & Family',
-                      benefit: '+25% Fan Growth',
+                      benefit: '+25% Fans · +8% Crowd',
                       desc: 'Accessible sideline & upper-deck seating for local families.',
                     },
                     {
                       key: 'corporate',
                       label: 'Courtside & VIP',
-                      benefit: '+20% Ticket Yield',
+                      benefit: '+20% Ticket · -12% Crowd · -1 OVR',
                       desc: 'Prioritizes courtside rows & premium corporate club boxes.',
                     },
                   ] as const
                 ).map((item) => {
                   const isActive = activeFanStrategy === item.key;
+                  const syn = evaluateFanPhilosophySynergy(item.key, state.tactic);
+                  const synText = `${syn.synergyOvr > 0 ? '+' : ''}${syn.synergyOvr.toFixed(1)} · ${syn.synergyLabel}`;
                   return (
                     <button
                       key={item.key}
@@ -2407,7 +2456,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                       role="radio"
                       aria-checked={isActive}
                       onClick={() => useGameStore.getState().setFanStrategy(item.key)}
-                      className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-2 min-h-[112px] touch-manipulation ${
+                      className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-2 min-h-[126px] touch-manipulation ${
                         isActive
                           ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_18px_rgba(20,22,29,0.08)]'
                           : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
@@ -2425,8 +2474,19 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                             />
                           )}
                         </div>
-                        <span className="text-[11px] font-semibold text-[#15803D] block leading-snug">
+                        <span className="text-[10.5px] font-semibold text-[#15803D] block leading-snug">
                           {item.benefit}
+                        </span>
+                        <span
+                          className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${
+                            syn.synergyOvr > 0
+                              ? 'bg-[#ECFDF5] text-[#047857]'
+                              : syn.synergyOvr < 0
+                              ? 'bg-[#FFF1F2] text-[#BE123C]'
+                              : 'bg-black/[0.04] text-[#525866]'
+                          }`}
+                        >
+                          {synText}
                         </span>
                       </div>
                       <span className="text-[10.5px] text-[#525866] leading-snug">

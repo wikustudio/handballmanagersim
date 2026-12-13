@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { GameState, Language } from '../types';
 import { formatMoney } from '../data/gameConstants';
-import { getBaseLoanPrincipal, calculateLoanTerms } from '../utils/loanManager';
+import { getBaseLoanPrincipal, calculateLoanTerms, calculateEarlyPayoffQuote } from '../utils/loanManager';
 import { useGameStore } from '../store/useGameStore';
 import { useModalDismiss } from '../utils/modalUtils';
 
@@ -27,6 +27,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   const [payoffTab, setPayoffTab] = useState<'full' | 'partial'>('full');
   const [loanMode, setLoanMode] = useState<'consolidation' | 'commercial'>('commercial');
   const [partialAmount, setPartialAmount] = useState<number>(0);
+  const [repayStrategy, setRepayStrategy] = useState<'reduce_installment' | 'shorten_term'>('reduce_installment');
 
   const t = (en: string, de?: string) => (lang === 'de' ? (de || en) : en);
   const activeLoan = state?.activeLoan;
@@ -38,17 +39,22 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   const fm = (val: number) => formatMoney(val, country);
   const standardPrincipal = getBaseLoanPrincipal(tier, country);
 
+  const payoffQuote = activeLoan ? calculateEarlyPayoffQuote(activeLoan) : null;
+  const rebatePctLabel = payoffQuote
+    ? `${(payoffQuote.rebateRate * 100).toFixed((payoffQuote.rebateRate * 100) % 1 === 0 ? 0 : 1)}%`
+    : '0%';
+
   // Sync mode and default partial when opened or when state changes
   React.useEffect(() => {
     if (isOpen) {
       setLoanMode(isIndebted ? 'consolidation' : 'commercial');
       if (activeLoan) {
-        const discountedMax = Math.round(activeLoan.remainingBalance * 0.92);
+        const discountedMax = calculateEarlyPayoffQuote(activeLoan).fullPayoffCost;
         const affordable = Math.min(Math.max(0, state?.budget || 0), discountedMax);
         setPartialAmount(Math.min(affordable, activeLoan.annualPayment));
       }
     }
-  }, [isOpen, isIndebted, activeLoan?.annualPayment, state?.budget]);
+  }, [isOpen, isIndebted, activeLoan?.annualPayment, activeLoan?.remainingBalance, state?.budget]);
 
   if (!isOpen) return null;
 
@@ -58,8 +64,8 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   const loanOptions = calculateLoanTerms(effectivePrincipal);
   const currentOption = loanOptions[selectedTerm];
 
-  const fullPayoffDiscounted = activeLoan ? Math.round(activeLoan.remainingBalance * 0.92) : 0;
-  const fullPayoffSaved = activeLoan ? Math.max(0, activeLoan.remainingBalance - fullPayoffDiscounted) : 0;
+  const fullPayoffDiscounted = payoffQuote ? payoffQuote.fullPayoffCost : 0;
+  const fullPayoffSaved = payoffQuote ? payoffQuote.fullPayoffSavings : 0;
   const maxAffordable = activeLoan ? Math.min(Math.max(0, state?.budget || 0), fullPayoffDiscounted) : 0;
   const percentPaid = activeLoan && activeLoan.totalRepayment > 0
     ? Math.min(100, Math.max(0, Math.round(((activeLoan.totalRepayment - activeLoan.remainingBalance) / activeLoan.totalRepayment) * 100)))
@@ -68,12 +74,21 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   const canAffordEarlyPay = activeLoan ? (state?.budget || 0) >= fullPayoffDiscounted : false;
   const canAffordPartial = partialAmount > 0 && (state?.budget || 0) >= partialAmount;
 
-  const partialRebateBonus = Math.round(partialAmount * 0.08);
-  const simulatedRemaining = activeLoan ? Math.max(0, activeLoan.remainingBalance - (partialAmount + partialRebateBonus)) : 0;
-  const simulatedAnnualPayment = activeLoan && activeLoan.yearsRemaining > 0
-    ? (simulatedRemaining === 0 ? 0 : Math.max(1000, Math.round(simulatedRemaining / activeLoan.yearsRemaining)))
+  const partialCalc = payoffQuote ? payoffQuote.calcDebtCleared(partialAmount) : { effectiveDebtCleared: 0, rebateBonus: 0 };
+  const partialRebateBonus = partialCalc.rebateBonus;
+  const simulatedRemaining = activeLoan ? Math.max(0, activeLoan.remainingBalance - partialCalc.effectiveDebtCleared) : 0;
+  const simulatedYearsRemaining = activeLoan && activeLoan.yearsRemaining > 0
+    ? (simulatedRemaining === 0
+        ? 0
+        : repayStrategy === 'shorten_term'
+        ? Math.max(1, Math.ceil(simulatedRemaining / Math.max(1000, activeLoan.annualPayment)))
+        : activeLoan.yearsRemaining)
+    : 0;
+  const simulatedAnnualPayment = activeLoan && simulatedYearsRemaining > 0
+    ? (simulatedRemaining === 0 ? 0 : Math.max(1000, Math.round(simulatedRemaining / simulatedYearsRemaining)))
     : 0;
   const annualSavings = activeLoan ? Math.max(0, activeLoan.annualPayment - simulatedAnnualPayment) : 0;
+  const yearsShaved = activeLoan ? Math.max(0, activeLoan.yearsRemaining - simulatedYearsRemaining) : 0;
 
   const handleTakeLoan = () => {
     const res = useGameStore.getState().takeClubLoan(selectedTerm, effectivePrincipal);
@@ -84,7 +99,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
   };
 
   const handleEarlyPayoff = (customAmount?: number) => {
-    useGameStore.getState().repayClubLoanEarly(customAmount);
+    useGameStore.getState().repayClubLoanEarly(customAmount, repayStrategy);
     setShowConfirmEarlyPay(false);
     onClose();
   };
@@ -262,7 +277,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                           <span className="font-semibold text-zinc-400 line-through text-xs tabular-nums">{fm(activeLoan.remainingBalance)}</span>
                         </div>
                         <div className="flex justify-between items-center text-xs">
-                          <span className="text-emerald-400 font-medium">{t('Early Settlement Payoff (-8% Rebate):', 'Vorzeitige Ablöse (-8% Zinsrabatt):')}</span>
+                          <span className="text-emerald-400 font-medium">{t(`Early Settlement Payoff (-${rebatePctLabel} Rebate):`, `Vorzeitige Ablöse (-${rebatePctLabel} Zinsrabatt):`)}</span>
                           <span className="font-semibold text-emerald-400 text-sm tabular-nums">{fm(fullPayoffDiscounted)} <span className="text-[10px] text-emerald-300/80">(-{fm(fullPayoffSaved)})</span></span>
                         </div>
                         <div className="flex justify-between items-center text-xs pt-1 border-t border-white/[0.04]">
@@ -282,7 +297,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             </div>
                             <p className="text-[11px] text-zinc-300 leading-relaxed">
                               {t(
-                                `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with 8% early settlement rebate). Cancels all future annual installments.`,
+                                `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with ${rebatePctLabel} unearned-interest rebate). Cancels all future annual installments.`,
                                 `Gesamte Restschuld von ${fm(activeLoan.remainingBalance)} jetzt für ${fm(fullPayoffDiscounted)} tilgen (${fm(fullPayoffSaved)} Zinsersparnis). Alle zukünftigen Raten entfallen.`
                               )}
                             </p>
@@ -317,7 +332,7 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                               <span>{t('Settle Debt Early & Exit Restructuring', 'Schulden vorzeitig ablösen & Sanierungsplan beenden')} ({fm(fullPayoffDiscounted)})</span>
                             </button>
                             <p className="text-[11px] text-emerald-300/80 text-center font-normal">
-                              {t('Full lump sum payment includes an 8% early interest rebate, retires all bank liabilities, and lifts all transfer vetos immediately.', 'Einmalzahlung inkl. 8% Zinsrabatt tilgt alle Verbindlichkeiten, beendet zukünftige Raten und hebt alle Transfer-Sperren sofort auf.')}
+                              {t(`Full lump sum payment includes a ${rebatePctLabel} unearned-interest rebate, retires all bank liabilities, and lifts all transfer vetos immediately.`, `Einmalzahlung inkl. ${rebatePctLabel} Zinsrabatt tilgt alle Verbindlichkeiten, beendet zukünftige Raten und hebt alle Transfer-Sperren sofort auf.`)}
                             </p>
                           </div>
                         )
@@ -327,8 +342,8 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                             <i className="fas fa-circle-exclamation shrink-0" />
                             <span>
                               {t(
-                                `Requires ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} more in treasury for 100% full retirement (${fm(fullPayoffDiscounted)} after 8% rebate).`,
-                                `Es fehlen ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} für eine 100%ige Gesamttilgung (${fm(fullPayoffDiscounted)} nach 8% Rabatt).`
+                                `Requires ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} more in treasury for 100% full retirement (${fm(fullPayoffDiscounted)} after ${rebatePctLabel} rebate).`,
+                                `Es fehlen ${fm(Math.max(0, fullPayoffDiscounted - state.budget))} für eine 100%ige Gesamttilgung (${fm(fullPayoffDiscounted)} nach ${rebatePctLabel} Rabatt).`
                               )}
                             </span>
                           </div>
@@ -456,28 +471,71 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                         </div>
                       </div>
 
+                      {/* Repayment Strategy Selector (Parity with Financial Ledger) */}
+                      <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 rounded-xl border border-white/[0.04] text-[11px] font-medium">
+                        <button
+                          type="button"
+                          onClick={() => setRepayStrategy('reduce_installment')}
+                          className={`py-1.5 px-2.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                            repayStrategy === 'reduce_installment'
+                              ? 'bg-purple-500/20 border border-purple-500/30 text-purple-200 font-semibold'
+                              : 'text-zinc-400 hover:text-white border border-transparent'
+                          }`}
+                        >
+                          <i className="fas fa-arrow-down-wide-short text-[10px]" />
+                          <span>{t('Lower Yearly Rate', 'Rate senken')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRepayStrategy('shorten_term')}
+                          className={`py-1.5 px-2.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                            repayStrategy === 'shorten_term'
+                              ? 'bg-purple-500/20 border border-purple-500/30 text-purple-200 font-semibold'
+                              : 'text-zinc-400 hover:text-white border border-transparent'
+                          }`}
+                        >
+                          <i className="fas fa-clock-rotate-left text-[10px]" />
+                          <span>{t('Shorten Duration', 'Laufzeit kürzen')}</span>
+                        </button>
+                      </div>
+
                       {/* Live Impact Preview */}
                       {partialAmount > 0 && (
                         <div className="bg-[#10121a] border border-purple-500/20 rounded-xl p-3 text-xs flex flex-col gap-1.5">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300">
-                            {t('Repayment Impact', 'Effekt der Sondertilgung')}
-                          </span>
-                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300">
+                              {t('Repayment Impact', 'Effekt der Sondertilgung')}
+                            </span>
+                            <span className="text-[10px] text-emerald-300 font-medium">
+                              +{fm(partialRebateBonus)} ({rebatePctLabel} rebate)
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-[11px]">
                             <div>
-                              <span className="text-zinc-400 block">{t('New Remaining Debt:', 'Neue Restschuld:')}</span>
+                              <span className="text-zinc-400 block">{t('New Debt:', 'Neue Schuld:')}</span>
                               <span className="font-semibold text-white tabular-nums">{fm(simulatedRemaining)}</span>
                             </div>
                             <div>
-                              <span className="text-zinc-400 block">{t('New Annual Rate:', 'Neue Jahresrate:')}</span>
+                              <span className="text-zinc-400 block">{t('New Rate:', 'Neue Rate:')}</span>
                               <span className="font-semibold text-emerald-400 tabular-nums">
                                 -{fm(simulatedAnnualPayment)}/yr
                               </span>
                             </div>
+                            <div>
+                              <span className="text-zinc-400 block">{t('Term Left:', 'Laufzeit:')}</span>
+                              <span className="font-semibold text-sky-300 tabular-nums">
+                                {simulatedYearsRemaining} {t('yrs', 'J.')}
+                              </span>
+                            </div>
                           </div>
-                          {annualSavings > 0 && (
+                          {(annualSavings > 0 || yearsShaved > 0) && (
                             <div className="text-[10px] text-emerald-300 font-medium pt-1 border-t border-purple-500/20 flex items-center gap-1">
                               <i className="fas fa-arrow-down text-emerald-400" />
-                              <span>{t(`Saves ${fm(annualSavings)} each season in installments!`, `Spart ${fm(annualSavings)} pro Saison an Raten!`)}</span>
+                              <span>
+                                {repayStrategy === 'shorten_term' && yearsShaved > 0
+                                  ? t(`Shaves ${yearsShaved} ${yearsShaved === 1 ? 'year' : 'years'} off your repayment horizon!`, `Verkürzt die Laufzeit um ${yearsShaved} ${yearsShaved === 1 ? 'Jahr' : 'Jahre'}!`)
+                                  : t(`Saves ${fm(annualSavings)} each season in installments!`, `Spart ${fm(annualSavings)} pro Saison an Raten!`)}
+                              </span>
                             </div>
                           )}
                         </div>
@@ -496,12 +554,12 @@ export const LoanModal: React.FC<LoanModalProps> = ({
                           <p className="text-[11px] text-zinc-300 leading-relaxed font-normal">
                             {partialAmount >= fullPayoffDiscounted
                               ? t(
-                                  `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with 8% early settlement rebate). Cancels all future annual installments.`,
+                                  `Retire all ${fm(activeLoan.remainingBalance)} in debt now for ${fm(fullPayoffDiscounted)} (saving ${fm(fullPayoffSaved)} with ${rebatePctLabel} early settlement rebate). Cancels all future annual installments.`,
                                   `Gesamte Restschuld von ${fm(activeLoan.remainingBalance)} jetzt für ${fm(fullPayoffDiscounted)} tilgen (${fm(fullPayoffSaved)} Zinsersparnis). Alle zukünftigen Raten entfallen.`
                                 )
                               : t(
-                                  `Paying ${fm(partialAmount)} (+${fm(partialRebateBonus)} 8% early rebate) reduces your remaining debt to ${fm(simulatedRemaining)} and lowers your annual rate to ${fm(simulatedAnnualPayment)}/season.`,
-                                  `Durch Zahlung von ${fm(partialAmount)} (+${fm(partialRebateBonus)} 8% Zinsrabatt) sinkt deine Restschuld auf ${fm(simulatedRemaining)} und die Jahresrate auf ${fm(simulatedAnnualPayment)}/Saison.`
+                                  `Paying ${fm(partialAmount)} (+${fm(partialRebateBonus)} ${rebatePctLabel} rebate) reduces remaining debt to ${fm(simulatedRemaining)} (${simulatedYearsRemaining} yrs left, -${fm(simulatedAnnualPayment)}/season).`,
+                                  `Durch Zahlung von ${fm(partialAmount)} (+${fm(partialRebateBonus)} ${rebatePctLabel} Rabatt) sinkt deine Restschuld auf ${fm(simulatedRemaining)} (${simulatedYearsRemaining} J., -${fm(simulatedAnnualPayment)}/Saison).`
                                 )}
                           </p>
                           <div className="flex gap-2">

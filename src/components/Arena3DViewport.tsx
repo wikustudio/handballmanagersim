@@ -1672,10 +1672,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     let lifeCupIndices: number[] = [];
     const lifeDummy = new THREE.Object3D();
     const flashDummy = new THREE.Object3D();
-    const flagDummy = new THREE.Object3D();
     const flagPoleDummy = new THREE.Object3D();
+    const flagClothLocalDummy = new THREE.Object3D();
+    const flagClothWorldMat = new THREE.Matrix4();
     const scarfDummy = new THREE.Object3D();
     const clapperDummy = new THREE.Object3D();
+    flagPoleDummy.rotation.order = 'YXZ';
+    flagClothLocalDummy.rotation.order = 'YXZ';
+    scarfDummy.rotation.order = 'YXZ';
 
     let transitionActive = false;
     let userDragging = false;
@@ -4519,22 +4523,58 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const awayFlagRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
       const hostScarfRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
       const awayScarfRecords: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[] = [];
+      const minFlagSepSq = 1.15 * 1.15;
+      const isTooCloseToPlacedFlag = (
+        fp: FanInstanceRecord,
+        placed: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[]
+      ) => {
+        for (let j = 0; j < placed.length; j++) {
+          const other = placed[j].fp;
+          const dx = fp.x - other.x;
+          const dy = (fp.y - other.y) * 0.7;
+          const dz = fp.z - other.z;
+          if (dx * dx + dy * dy + dz * dz < minFlagSepSq) return true;
+        }
+        return false;
+      };
 
       for (let i = 0; i < ultrasFans.length; i++) {
         const fp = ultrasFans[i];
-        if (fp.hasFlag) hostFlagRecords.push({ fp, isUltra: true, fanIdx: i });
-        else if (fp.hasScarf) hostScarfRecords.push({ fp, isUltra: true, fanIdx: i });
+        if (fp.hasFlag) {
+          if (!isTooCloseToPlacedFlag(fp, hostFlagRecords)) {
+            hostFlagRecords.push({ fp, isUltra: true, fanIdx: i });
+          } else {
+            // Avoid shoulder-to-shoulder flag clipping/Z-fighting by switching crowded neighbor to a raised scarf
+            hostScarfRecords.push({ fp, isUltra: true, fanIdx: i });
+          }
+        } else if (fp.hasScarf) {
+          hostScarfRecords.push({ fp, isUltra: true, fanIdx: i });
+        }
       }
       for (let i = 0; i < regularFans.length; i++) {
         const fp = regularFans[i];
         if (fp.hasFlag) {
-          if (fp.isAway) awayFlagRecords.push({ fp, isUltra: false, fanIdx: i });
-          else hostFlagRecords.push({ fp, isUltra: false, fanIdx: i });
+          if (fp.isAway) {
+            if (!isTooCloseToPlacedFlag(fp, awayFlagRecords)) {
+              awayFlagRecords.push({ fp, isUltra: false, fanIdx: i });
+            } else {
+              awayScarfRecords.push({ fp, isUltra: false, fanIdx: i });
+            }
+          } else {
+            if (!isTooCloseToPlacedFlag(fp, hostFlagRecords)) {
+              hostFlagRecords.push({ fp, isUltra: false, fanIdx: i });
+            } else {
+              hostScarfRecords.push({ fp, isUltra: false, fanIdx: i });
+            }
+          }
         } else if (fp.hasScarf) {
           if (fp.isAway) awayScarfRecords.push({ fp, isUltra: false, fanIdx: i });
           else hostScarfRecords.push({ fp, isUltra: false, fanIdx: i });
         }
       }
+
+      const maxTexAnisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      const FLAG_CLOTH_ATTACH_Y = 1.44;
 
       const buildFlagGroup = (
         records: { fp: FanInstanceRecord; isUltra: boolean; fanIdx: number }[],
@@ -4545,33 +4585,37 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (records.length === 0) {
           return { clothInst: null as THREE.InstancedMesh | null, poleInst: null as THREE.InstancedMesh | null, anchors };
         }
-        // Slender flagpole pivoted at its base (fan's raised hand)
-        const poleGeo = new THREE.CylinderGeometry(0.024, 0.032, 1.85, 5);
-        poleGeo.translate(0, 0.925, 0);
+        // Slender flagpole pivoted at its base (fan's raised hand), spanning y = 0..1.72
+        const poleGeo = new THREE.CylinderGeometry(0.022, 0.03, 1.72, 6);
+        poleGeo.translate(0, 0.86, 0);
         const poleMat = new THREE.MeshBasicMaterial({ color: '#E2E8F0' });
         const pInst = new THREE.InstancedMesh(poleGeo, poleMat, records.length);
 
-        // Two-tone striped cloth flag pivoted along the flagpole edge near the top of the pole
-        const clothGeo = new THREE.BoxGeometry(0.96, 0.62, 0.045);
-        clothGeo.translate(0.49, 1.54, 0);
+        // Two-tone striped cloth flag pivoted cleanly at its left sleeve (x = +0.015 hugs the pole surface)
+        // Attached rigidly in pole-local space at y = FLAG_CLOTH_ATTACH_Y so it can never detach or drift!
+        const clothGeo = new THREE.BoxGeometry(0.76, 0.48, 0.032);
+        clothGeo.translate(0.395, 0, 0);
         const clothTex = createStripedFlagTexture(priHex, secHex);
+        clothTex.anisotropy = maxTexAnisotropy;
         const clothMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: clothTex });
         const cInst = new THREE.InstancedMesh(clothGeo, clothMat, records.length);
 
         for (let i = 0; i < records.length; i++) {
           const { fp, isUltra, fanIdx } = records[i];
-          const sideX = Math.cos(fp.rotY) * 0.28;
-          const sideZ = -Math.sin(fp.rotY) * 0.28;
+          const sideX = Math.cos(fp.rotY) * 0.24;
+          const sideZ = -Math.sin(fp.rotY) * 0.24;
+          const heightStagger = ((i % 3) - 1) * 0.09;
           const fx = fp.x + sideX;
-          const fy = fp.y + 0.36 * fp.heightScale;
+          const fy = fp.y + 0.36 * fp.heightScale + heightStagger;
           const fz = fp.z + sideZ;
+          const clampedTilt = Math.max(-0.18, Math.min(0.18, fp.flagTilt));
 
           anchors.push({
             x: fx,
             y: fy,
             z: fz,
             rotY: fp.rotY,
-            tilt: fp.flagTilt,
+            tilt: clampedTilt,
             phase: fp.phase,
             isUltra,
             fanIdx,
@@ -4579,16 +4623,17 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           });
 
           flagPoleDummy.position.set(fx, fy, fz);
-          flagPoleDummy.rotation.set(0.14, fp.rotY, fp.flagTilt);
+          flagPoleDummy.rotation.set(0.10, fp.rotY, clampedTilt);
           flagPoleDummy.scale.set(1, 1, 1);
           flagPoleDummy.updateMatrix();
           pInst.setMatrixAt(i, flagPoleDummy.matrix);
 
-          flagDummy.position.set(fx, fy, fz);
-          flagDummy.rotation.set(0.14, fp.rotY, fp.flagTilt);
-          flagDummy.scale.set(1, 1, 1);
-          flagDummy.updateMatrix();
-          cInst.setMatrixAt(i, flagDummy.matrix);
+          flagClothLocalDummy.position.set(0, FLAG_CLOTH_ATTACH_Y, 0);
+          flagClothLocalDummy.rotation.set(0, 0, 0);
+          flagClothLocalDummy.scale.set(1, 1, 1);
+          flagClothLocalDummy.updateMatrix();
+          flagClothWorldMat.multiplyMatrices(flagPoleDummy.matrix, flagClothLocalDummy.matrix);
+          cInst.setMatrixAt(i, flagClothWorldMat);
         }
 
         pInst.instanceMatrix.needsUpdate = true;
@@ -4628,8 +4673,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (records.length === 0) {
           return { mesh: null as THREE.InstancedMesh | null, anchors };
         }
-        const scarfGeo = new THREE.BoxGeometry(1.02, 0.21, 0.068);
+        const scarfGeo = new THREE.BoxGeometry(0.84, 0.19, 0.056);
         const scarfTex = createStripedScarfTexture(priHex, secHex);
+        scarfTex.anisotropy = maxTexAnisotropy;
         const scarfMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: scarfTex });
         const sInst = new THREE.InstancedMesh(scarfGeo, scarfMat, records.length);
 
@@ -5402,35 +5448,39 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         ultrasHeadInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Waving club flags on poles (zero-GC update for both home mini-ultra and traveling away ultra flags)
+      // Waving club flags on poles (zero-GC rigid pole->cloth hierarchy for home mini-ultra & away flags)
       const animateFlagSet = (
         cInst: THREE.InstancedMesh | null,
         pInst: THREE.InstancedMesh | null,
         anchors: typeof flagAnchors
       ) => {
         if (!cInst || !pInst || anchors.length === 0) return;
-        const waveAmp = 0.24 + excite * 0.28;
-        const waveFreq = 4.6 + excite * 2.4;
+        const waveAmp = 0.16 + excite * 0.18;
+        const waveFreq = 3.6 + excite * 1.8;
         for (let i = 0; i < anchors.length; i++) {
           const a = anchors[i];
           const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
-          const localExcite = a.isAway ? (isAwaySurge ? 1.25 : isHomeGoalSurge ? 0.35 : 0.72) : Math.max(0.55, excite);
+          const localExcite = a.isAway ? (isAwaySurge ? 1.2 : isHomeGoalSurge ? 0.35 : 0.72) : Math.max(0.55, excite);
           const sway = Math.sin(elapsedSec * waveFreq + a.phase);
-          const flutter = Math.cos(elapsedSec * (waveFreq * 1.65) + a.phase * 1.3);
-          const poleRoll = a.tilt + sway * waveAmp * (a.isAway && isHomeGoalSurge ? 0.4 : 1);
-          const baseY = a.y + fanJump + Math.abs(sway) * 0.06 * localExcite;
+          const flutter = Math.cos(elapsedSec * (waveFreq * 1.45) + a.phase * 1.3);
+          const poleRoll = a.tilt + sway * waveAmp * (a.isAway && isHomeGoalSurge ? 0.35 : 1);
+          const polePitch = 0.10 + flutter * 0.04;
+          const baseY = a.y + fanJump + Math.abs(sway) * 0.045 * localExcite;
 
+          // 1) Pole world transform (YXZ: face court via rotY first, then pitch forward, then sway side-to-side)
           flagPoleDummy.position.set(a.x, baseY, a.z);
-          flagPoleDummy.rotation.set(0.14 + flutter * 0.08, a.rotY, poleRoll);
+          flagPoleDummy.rotation.set(polePitch, a.rotY, poleRoll);
           flagPoleDummy.scale.set(1, 1, 1);
           flagPoleDummy.updateMatrix();
           pInst.setMatrixAt(i, flagPoleDummy.matrix);
 
-          flagDummy.position.set(a.x, baseY, a.z);
-          flagDummy.rotation.set(0.14 + flutter * 0.14, a.rotY + flutter * 0.28, poleRoll);
-          flagDummy.scale.set(1 + Math.abs(sway) * 0.08, 1, 1);
-          flagDummy.updateMatrix();
-          cInst.setMatrixAt(i, flagDummy.matrix);
+          // 2) Cloth transform strictly in pole-local space (riveted at y = 1.44, hinges cleanly around pole Y axis)
+          flagClothLocalDummy.position.set(0, 1.44, 0);
+          flagClothLocalDummy.rotation.set(0, flutter * 0.24, 0);
+          flagClothLocalDummy.scale.set(1, 1, 1);
+          flagClothLocalDummy.updateMatrix();
+          flagClothWorldMat.multiplyMatrices(flagPoleDummy.matrix, flagClothLocalDummy.matrix);
+          cInst.setMatrixAt(i, flagClothWorldMat);
         }
         pInst.instanceMatrix.needsUpdate = true;
         cInst.instanceMatrix.needsUpdate = true;
@@ -5444,14 +5494,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         anchors: typeof scarfAnchors
       ) => {
         if (!sInst || anchors.length === 0) return;
-        const chantFreq = 4.2 + excite * 1.9;
+        const chantFreq = 3.8 + excite * 1.6;
         for (let i = 0; i < anchors.length; i++) {
           const a = anchors[i];
           const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
           const sway = Math.sin(elapsedSec * chantFreq + a.phase);
-          const lift = Math.abs(Math.sin(elapsedSec * (chantFreq * 0.5) + a.phase)) * (0.09 + excite * 0.07);
+          const lift = Math.abs(Math.sin(elapsedSec * (chantFreq * 0.5) + a.phase)) * (0.08 + excite * 0.06);
           scarfDummy.position.set(a.x, a.y + fanJump + lift, a.z);
-          scarfDummy.rotation.set(0.08 + sway * 0.06, a.rotY, sway * 0.16);
+          scarfDummy.rotation.set(0.08 + sway * 0.04, a.rotY, sway * 0.12);
           scarfDummy.scale.set(1, 1, 1);
           scarfDummy.updateMatrix();
           sInst.setMatrixAt(i, scarfDummy.matrix);

@@ -1,5 +1,5 @@
 import { Club, BoardRoadmap, BoardRoadmapGoal } from '../types';
-import { getLeagueScaledVal, isReserveClub, getPinnacleArenaCapacity, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile } from '../data/gameConstants';
+import { getLeagueScaledVal, isReserveClub, getPinnacleArenaCapacity, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, formatMoney } from '../data/gameConstants';
 
 /**
  * Checks whether a club is an elite continental heavyweight/giant.
@@ -368,8 +368,8 @@ export function generateBoardRoadmap(
         id: `giant_solvency_${currentYear}`,
         titleEn: 'Commercial & Financial Prestige',
         titleDe: 'Wirtschaftliche Stärke & Reserve',
-        descriptionEn: `Maintain positive balance with at least €${(targetSurplus / 1000000).toFixed(1)}M reserve and avoid debt.`,
-        descriptionDe: `Halte ein Guthaben von mindestens ${(targetSurplus / 1000000).toFixed(1)} Mio. € ohne Schulden.`,
+        descriptionEn: `Maintain positive balance with at least ${formatMoney(targetSurplus, country)} reserve and avoid debt.`,
+        descriptionDe: `Halte ein Guthaben von mindestens ${formatMoney(targetSurplus, country)} ohne Schulden.`,
         targetType: 'financial_surplus',
         targetValue: targetSurplus,
         currentValue: club.currentBudget !== undefined ? club.currentBudget : ((club as any).budget ?? 5000000),
@@ -498,8 +498,8 @@ export function generateBoardRoadmap(
         id: `financial_surplus_${currentYear}`,
         titleEn: 'Financial Solvency & Growth',
         titleDe: 'Finanzielle Solidität & Wachstum',
-        descriptionEn: `Maintain positive club balance of at least €${(targetSurplus / 1000).toFixed(0)}K and avoid debt.`,
-        descriptionDe: `Halte ein positives Clubguthaben von mind. €${(targetSurplus / 1000).toFixed(0)}K ohne Schulden.`,
+        descriptionEn: `Maintain positive club balance of at least ${formatMoney(targetSurplus, country)} and avoid debt.`,
+        descriptionDe: `Halte ein positives Clubguthaben von mind. ${formatMoney(targetSurplus, country)} ohne Schulden.`,
         targetType: 'financial_surplus',
         targetValue: targetSurplus,
         currentValue: club.currentBudget !== undefined ? club.currentBudget : ((club as any).budget ?? 1000000),
@@ -596,8 +596,8 @@ export function generateBoardRoadmap(
       id: `financial_surplus_${currentYear}`,
       titleEn: 'Financial Solvency',
       titleDe: 'Finanzielle Solidität',
-      descriptionEn: `Maintain positive club balance of at least €${(targetSurplus / 1000).toFixed(0)}K and avoid debt.`,
-      descriptionDe: `Halte ein positives Clubguthaben von mind. €${(targetSurplus / 1000).toFixed(0)}K ohne Verbindlichkeiten.`,
+      descriptionEn: `Maintain positive club balance of at least ${formatMoney(targetSurplus, country)} and avoid debt.`,
+      descriptionDe: `Halte ein positives Clubguthaben von mind. ${formatMoney(targetSurplus, country)} ohne Verbindlichkeiten.`,
       targetType: 'financial_surplus',
       targetValue: targetSurplus,
       currentValue: club.currentBudget !== undefined ? club.currentBudget : ((club as any).budget ?? 500000),
@@ -698,8 +698,8 @@ export function generateBoardRoadmap(
       id: `financial_surplus_${currentYear}`,
       titleEn: 'Balanced Reserve Nursery Budget',
       titleDe: 'Ausgeglichenes Reserve-Budget',
-      descriptionEn: `Maintain positive reserve balance of at least €${(targetSurplus / 1000).toFixed(0)}K to sustainably fund youth talent operations.`,
-      descriptionDe: `Halte ein positives Budget von mindestens €${(targetSurplus / 1000).toFixed(0)}K zur Finanzierung der Nachwuchsförderung.`,
+      descriptionEn: `Maintain positive reserve balance of at least ${formatMoney(targetSurplus, country)} to sustainably fund youth talent operations.`,
+      descriptionDe: `Halte ein positives Budget von mindestens ${formatMoney(targetSurplus, country)} zur Finanzierung der Nachwuchsförderung.`,
       targetType: 'financial_surplus',
       targetValue: targetSurplus,
       currentValue: club.currentBudget !== undefined ? club.currentBudget : ((club as any).budget ?? 300000),

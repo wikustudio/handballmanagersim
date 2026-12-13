@@ -11,7 +11,7 @@ import {
   Filler,
 } from 'chart.js';
 import { GameState } from '../types';
-import { formatMoney, getCountryMult, getCurrencyForCountry, getCorporateEntityInfo } from '../data/gameConstants';
+import { formatMoney, formatSharePrice, getCountryMult, getCorporateEntityInfo } from '../data/gameConstants';
 import { useModalDismiss } from '../utils/modalUtils';
 import { useGameStore } from '../store/useGameStore';
 import { evaluateIPOEligibility } from '../utils/ipoEligibility';
@@ -28,15 +28,15 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
   useModalDismiss(onClose, isOpen);
 
   const eligibility = evaluateIPOEligibility(state);
-  const currencySymbol = getCurrencyForCountry(state.club.country).symbol;
-  const corpInfo = getCorporateEntityInfo(state.club.country);
+  const country = state.club.country || 'GER';
+  const corpInfo = getCorporateEntityInfo(country);
 
-  // Valuation model nerfed by 40%: (Budget + FanBase * 60 + BaseOVR * 150k) * countryMult
-  const cMult = getCountryMult(state.club.country || 'GER');
+  // Cash is already in local economic scale (not double-scaled by country mult); commercial & squad enterprise value scales by country market
+  const cMult = getCountryMult(country);
   const fanValuation = (state.club.fanBase || 0) * 60;
   const squadValuation = (state.club.baseOvr || 60) * 150000;
   const cashValuation = Math.max(0, state.budget);
-  const trueValuation = (cashValuation + fanValuation + squadValuation) * cMult;
+  const trueValuation = Math.round(cashValuation + (fanValuation + squadValuation) * cMult);
   const fairStockPrice = Math.max(1.0, Math.round((trueValuation / 1000000) * 100) / 100);
 
   const [selectedTier, setSelectedTier] = useState<'conservative' | 'fair' | 'aggressive' | 'greedy'>('fair');
@@ -54,52 +54,50 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
   const pctChange = ipoPrice > 0 ? ((stockPrice - ipoPrice) / ipoPrice) * 100 : 0;
   const isSurging = pctChange >= 0;
 
-  // Dynamic Chart Generation (Reverse-Engineered Historical Tracking)
+  // Dynamic Chart Generation (Post-IPO Recorded History)
   const sparklineData = useMemo(() => {
     if (!isPublic) return null;
-    
+
     const points: number[] = [];
     const labels: string[] = [];
-    
-    const recentSeasons = (state.history || []).filter(h => !h.clubName || h.clubName === state.club.name).slice(-10); 
-    
-    let currentReconstructedPrice = stockPrice;
-    
-    // Add current live price
-    points.unshift(stockPrice);
-    labels.unshift('Live');
 
-    // Walk backwards through actual career history to map exact price swings
-    for (let i = recentSeasons.length - 1; i >= 0; i--) {
-        const h = recentSeasons[i];
-        
-        let pChange = 0;
-        const wonTrophy = h.trophiesThisYear?.bl || h.trophiesThisYear?.cl || h.trophiesThisYear?.el || h.trophiesThisYear?.ecl || h.trophiesThisYear?.cwc || h.trophiesThisYear?.dfb || h.trophiesThisYear?.reg;
-        
-        if (wonTrophy || h.pos === 1) pChange = 0.25;
-        else if (h.promoted || (h.pos <= 3 && h.tier === 1)) pChange = 0.15;
-        else if (h.pos <= 8) pChange = 0.05;
-        else if (h.relegated) pChange = -0.35;
-        else pChange = -0.12;
-        
-        if (h.pos <= 10) pChange += 0.05;
-        else pChange -= 0.08;
-        
-        // Reverse calculate the price: old = new / (1 + change)
-        currentReconstructedPrice = currentReconstructedPrice / (1 + pChange);
-        currentReconstructedPrice = Math.max(0.10, currentReconstructedPrice); // Engine floor
-        
-        points.unshift(currentReconstructedPrice);
-        labels.unshift(`Y${h.year.toString().slice(-2)}`);
-    }
+    const clubHist = (state.history || []).filter(h => !h.clubName || h.clubName === state.club.name);
+    const ipoYear = state.club.ipoYear;
+    const postIpoSeasons = (
+      typeof ipoYear === 'number'
+        ? clubHist.filter(h => h.year >= ipoYear)
+        : clubHist.filter(h => typeof h.stockPrice === 'number')
+    ).slice(-10);
 
-    // Anchor the oldest point accurately to the IPO price
-    if (points.length > 0) {
-        points[0] = ipoPrice;
-        labels[0] = 'IPO';
+    // Always anchor series at the IPO listing price
+    points.push(ipoPrice);
+    labels.push('IPO');
+
+    if (postIpoSeasons.length > 0) {
+      let rollingPrice = ipoPrice;
+      for (const h of postIpoSeasons) {
+        if (typeof h.stockPrice === 'number' && h.stockPrice > 0) {
+          rollingPrice = h.stockPrice;
+        } else {
+          let pChange = 0;
+          const wonTrophy = h.trophiesThisYear?.bl || h.trophiesThisYear?.cl || h.trophiesThisYear?.el || h.trophiesThisYear?.ecl || h.trophiesThisYear?.cwc || h.trophiesThisYear?.dfb || h.trophiesThisYear?.reg;
+          if (wonTrophy || h.pos === 1) pChange = 0.25;
+          else if (h.promoted || (h.pos <= 3 && h.tier === 1)) pChange = 0.15;
+          else if (h.pos <= 8) pChange = 0.05;
+          else if (h.relegated) pChange = -0.35;
+          else pChange = -0.12;
+          pChange += (h.netProfit ?? 0) > 0 ? 0.05 : -0.08;
+          rollingPrice = Math.max(0.10, Math.round(rollingPrice * (1 + pChange) * 100) / 100);
+        }
+        points.push(rollingPrice);
+        labels.push(`Y${h.year.toString().slice(-2)}`);
+      }
+      // Ensure final point matches live stock price
+      points[points.length - 1] = stockPrice;
+      labels[labels.length - 1] = 'Live';
     } else {
-        points.push(ipoPrice);
-        labels.push('IPO');
+      points.push(stockPrice);
+      labels.push('Live');
     }
 
     return {
@@ -124,7 +122,7 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
         pointBorderWidth: 2,
       }]
     };
-  }, [isPublic, ipoPrice, stockPrice, state.history, state.club.name, isSurging]);
+  }, [isPublic, ipoPrice, stockPrice, state.history, state.club.name, state.club.ipoYear, isSurging]);
 
   if (!isOpen) return null;
 
@@ -336,7 +334,7 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                   <div className="flex flex-col gap-1">
                      <span className="text-[10px] font-medium uppercase tracking-[0.15em] text-zinc-500">Live Share Price</span>
                      <span className="text-4xl sm:text-5xl font-semibold text-white tracking-tight tabular-nums drop-shadow-md leading-none mt-1">
-                       {currencySymbol}{stockPrice.toFixed(2)}
+                       {formatSharePrice(stockPrice, country)}
                      </span>
                   </div>
                   <div className={`text-xs font-semibold px-3 py-1.5 rounded-lg border ${isSurging ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border-rose-500/20'}`}>
@@ -352,7 +350,7 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                     IPO Listing Price
                   </span>
                   <span className="text-xl sm:text-2xl font-semibold text-white tabular-nums tracking-tight mt-1">
-                    {currencySymbol}{ipoPrice.toFixed(2)}
+                    {formatSharePrice(ipoPrice, country)}
                   </span>
                 </div>
 
@@ -361,10 +359,10 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                     Market Cap (1M Shares)
                   </span>
                   <span className="text-xl sm:text-2xl font-semibold text-amber-400 tabular-nums tracking-tight mt-1">
-                    {formatMoney(stockPrice * 1000000, state.club.country)}
+                    {formatMoney(stockPrice * 1000000, country)}
                   </span>
                   <span className="text-[11px] text-zinc-500 font-mono">
-                    1,000,000 shares × {currencySymbol}{stockPrice.toFixed(2)}
+                    1,000,000 shares × {formatSharePrice(stockPrice, country)}
                   </span>
                 </div>
               </div>
@@ -404,10 +402,10 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                 </div>
                 <p className="text-[13px] text-zinc-400 leading-relaxed">
                   {Math.round(stockPrice * 100) < Math.round(ipoPrice * 100)
-                    ? `Your share price has dropped below the initial IPO valuation (${currencySymbol}${stockPrice.toFixed(2)} < ${currencySymbol}${ipoPrice.toFixed(2)}). Disgruntled shareholders demand an elevated ${effectiveDividendRate}% slice of all operating profits (up to 60% max) to compensate for lost equity.`
+                    ? `Your share price has dropped below the initial IPO valuation (${formatSharePrice(stockPrice, country)} < ${formatSharePrice(ipoPrice, country)}). Disgruntled shareholders demand an elevated ${effectiveDividendRate}% slice of all operating profits (up to 60% max) to compensate for lost equity.`
                     : Math.round(stockPrice * 100) === Math.round(ipoPrice * 100)
-                    ? `Your share price is trading at par with the original IPO listing benchmark (${currencySymbol}${stockPrice.toFixed(2)} = ${currencySymbol}${ipoPrice.toFixed(2)}). Shareholders receive the standard baseline 10% slice of positive operating margins at season end (tracked in the Club Ledger).`
-                    : `Your share price is trading above the original IPO benchmark (${currencySymbol}${stockPrice.toFixed(2)} > ${currencySymbol}${ipoPrice.toFixed(2)}). Shareholders receive the standard baseline 10% slice of positive operating margins at season end (tracked in the Club Ledger).`}
+                    ? `Your share price is trading at par with the original IPO listing benchmark (${formatSharePrice(stockPrice, country)} = ${formatSharePrice(ipoPrice, country)}). Shareholders receive the standard baseline 10% slice of positive operating margins at season end (tracked in the Club Ledger).`
+                    : `Your share price is trading above the original IPO benchmark (${formatSharePrice(stockPrice, country)} > ${formatSharePrice(ipoPrice, country)}). Shareholders receive the standard baseline 10% slice of positive operating margins at season end (tracked in the Club Ledger).`}
                 </p>
               </div>
 
@@ -465,21 +463,21 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                   <div className="bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Treasury Cash</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(cashValuation * cMult), state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(cashValuation, country)}</span>
                   </div>
                   <div className="bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Supporter Value</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(fanValuation * cMult), state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(fanValuation * cMult), country)}</span>
                   </div>
                   <div className="col-span-2 sm:col-span-1 bg-black/30 p-3 rounded-xl border border-white/[0.04]">
                     <span className="text-zinc-500 block font-medium uppercase tracking-wider mb-1 text-[10px]">Squad Appraisal</span>
-                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(squadValuation * cMult), state.club.country)}</span>
+                    <span className="text-white font-semibold tabular-nums text-[13px]">{formatMoney(Math.round(squadValuation * cMult), country)}</span>
                   </div>
                 </div>
 
                 <div className="flex justify-between items-center pt-3.5 border-t border-white/[0.04] text-sm mt-1">
                   <span className="text-zinc-400 font-medium">Fair Price per Share (1M Shares)</span>
-                  <span className="text-white font-semibold text-2xl tabular-nums tracking-tight">{currencySymbol}{fairStockPrice.toFixed(2)}</span>
+                  <span className="text-white font-semibold text-2xl tabular-nums tracking-tight">{formatSharePrice(fairStockPrice, country)}</span>
                 </div>
               </div>
 
@@ -503,10 +501,10 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                       Conservative (-10%)
                     </span>
                     <span className="text-xl sm:text-2xl font-semibold text-white tabular-nums tracking-tight">
-                      {currencySymbol}{conservativePrice.toFixed(2)}
+                      {formatSharePrice(conservativePrice, country)}
                     </span>
                     <span className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-                      +{formatMoney(conservativePrice * 1000000, state.club.country)} Capital
+                      +{formatMoney(conservativePrice * 1000000, country)} Capital
                     </span>
                   </button>
 
@@ -523,10 +521,10 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                       Fair Market (100%)
                     </span>
                     <span className="text-xl sm:text-2xl font-semibold text-white tabular-nums tracking-tight">
-                      {currencySymbol}{fairStockPrice.toFixed(2)}
+                      {formatSharePrice(fairStockPrice, country)}
                     </span>
                     <span className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-                      +{formatMoney(fairStockPrice * 1000000, state.club.country)} Capital
+                      +{formatMoney(fairStockPrice * 1000000, country)} Capital
                     </span>
                   </button>
 
@@ -543,10 +541,10 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                       Max Premium (+15%)
                     </span>
                     <span className="text-xl sm:text-2xl font-semibold text-white tabular-nums tracking-tight">
-                      {currencySymbol}{aggressivePrice.toFixed(2)}
+                      {formatSharePrice(aggressivePrice, country)}
                     </span>
                     <span className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-                      +{formatMoney(aggressivePrice * 1000000, state.club.country)} Capital
+                      +{formatMoney(aggressivePrice * 1000000, country)} Capital
                     </span>
                   </button>
                 </div>
@@ -572,7 +570,7 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 ml-4">
                     <span className="text-xl sm:text-2xl font-semibold text-rose-400 tabular-nums tracking-tight">
-                      {currencySymbol}{customGreedyPrice.toFixed(2)}
+                      {formatSharePrice(customGreedyPrice, country)}
                     </span>
                   </div>
                 </button>
@@ -590,7 +588,7 @@ export const IPOModal: React.FC<IPOModalProps> = ({ isOpen, state, onClose }) =>
                       className="w-full accent-rose-500 cursor-pointer h-1.5 bg-zinc-800 rounded-full appearance-none outline-none"
                     />
                     <span className="font-mono text-sm font-semibold text-rose-400 tabular-nums shrink-0">
-                      {currencySymbol}{customGreedyPrice.toFixed(2)}
+                      {formatSharePrice(customGreedyPrice, country)}
                     </span>
                   </div>
                 )}
