@@ -165,16 +165,37 @@ export function setupDioramaLights(
  * Software-WebGL-safe frame pacing using WebGL2 fenceSync (`afterDraw`),
  * matching the Three.js skill architecture so headless & GPU users see identical scenes.
  */
+export interface PacedDioramaLoopOptions {
+  container?: HTMLElement | null;
+  getTargetFrameIntervalMs?: () => number;
+}
+
 export function startPacedDioramaLoop(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
-  onFrame: (dt: number, elapsed: number) => void
+  onFrame: (dt: number, elapsed: number) => void,
+  opts?: PacedDioramaLoopOptions
 ): () => void {
   let active = true;
   let rafId = 0;
   let timerId = 0;
   let lastTs = performance.now();
+  let lastRenderMs = -Infinity;
   let elapsed = 0;
+  let inViewport = true;
+  let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+  let hasRenderedFirstFrame = false;
+
+  const isPaused = () => hasRenderedFirstFrame && (!inViewport || !pageVisible);
+
+  const scheduleNext = () => {
+    if (!active || isPaused()) return;
+    if (isSoftwareGl) {
+      afterDraw(tick);
+    } else {
+      rafId = window.requestAnimationFrame(tick);
+    }
+  };
 
   const afterDraw = (cb: () => void) => {
     const gl = renderer.getContext() as WebGL2RenderingContext | null;
@@ -182,7 +203,7 @@ export function startPacedDioramaLoop(
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
-        if (!active) {
+        if (!active || isPaused()) {
           if (sync) gl.deleteSync(sync);
           return;
         }
@@ -202,18 +223,65 @@ export function startPacedDioramaLoop(
 
   const tick = () => {
     if (!active) return;
+    if (isPaused()) return;
+
     const now = performance.now();
+    const minIntervalMs = !isSoftwareGl && opts?.getTargetFrameIntervalMs ? opts.getTargetFrameIntervalMs() : 0;
+    if (hasRenderedFirstFrame && minIntervalMs > 0 && now - lastRenderMs < minIntervalMs) {
+      rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+
     const dt = Math.min(Math.max((now - lastTs) / 1000, 0), 0.1);
     lastTs = now;
+    lastRenderMs = now;
     elapsed += dt;
+    hasRenderedFirstFrame = true;
     onFrame(dt, elapsed);
     if (!active) return;
-    if (isSoftwareGl) {
-      afterDraw(tick);
+    scheduleNext();
+  };
+
+  const resumeIfReady = () => {
+    if (!active || isPaused()) return;
+    window.cancelAnimationFrame(rafId);
+    window.clearTimeout(timerId);
+    lastTs = performance.now();
+    rafId = window.requestAnimationFrame(tick);
+  };
+
+  let io: IntersectionObserver | null = null;
+  if (opts?.container && typeof IntersectionObserver !== 'undefined') {
+    io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        const nextVisible = entry ? entry.isIntersecting || entry.intersectionRatio > 0 : true;
+        if (nextVisible === inViewport) return;
+        inViewport = nextVisible;
+        if (inViewport) {
+          resumeIfReady();
+        } else {
+          window.cancelAnimationFrame(rafId);
+          window.clearTimeout(timerId);
+        }
+      },
+      { threshold: 0.02 }
+    );
+    io.observe(opts.container);
+  }
+
+  const onVisibilityChange = () => {
+    pageVisible = !document.hidden;
+    if (pageVisible) {
+      resumeIfReady();
     } else {
-      rafId = window.requestAnimationFrame(tick);
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
     }
   };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   rafId = window.requestAnimationFrame(tick);
 
@@ -221,6 +289,10 @@ export function startPacedDioramaLoop(
     active = false;
     window.cancelAnimationFrame(rafId);
     window.clearTimeout(timerId);
+    io?.disconnect();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
   };
 }
 

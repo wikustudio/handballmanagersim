@@ -24,6 +24,7 @@ import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs } from '../utils/modManager';
 import { useModalDismiss } from '../utils/modalUtils';
 import { buildClubHeritageTimeline, isMatchingClubIdentity } from '../utils/clubHeritageHistory';
+import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
 
 interface ClubProfileModalProps {
   state: GameState;
@@ -394,11 +395,14 @@ export const ClubProfileModal: React.FC<ClubProfileModalProps> = ({
       );
     };
 
+    const pendingUserSc = isUserClub ? (state.pendingSupercupTrophies?.sc || 0) : 0;
+
     universeCups.forEach(m => {
       const title = (m.cupTitle || '').toLowerCase();
       const yr = m.year;
       if (isSupercupMovement(m)) {
-        if (!countedCupYears.sc.has(yr)) {
+        const isCoveredByPending = pendingUserSc > 0 && state.year !== undefined && yr === state.year;
+        if (!isCoveredByPending && !countedCupYears.sc.has(yr)) {
           countedCupYears.sc.add(yr);
           extraSc++;
         }
@@ -460,10 +464,10 @@ export const ClubProfileModal: React.FC<ClubProfileModalProps> = ({
         return sum + val;
       }, 0),
       dfb: currentClubHistory.reduce((sum, h) => sum + (h.trophiesThisYear?.dfb || 0), 0) + extraDfb,
-      sc: currentClubHistory.reduce((sum, h) => sum + (h.trophiesThisYear?.sc || 0), 0) + extraSc + (isUserClub ? (state.pendingSupercupTrophies?.sc || 0) : 0),
+      sc: currentClubHistory.reduce((sum, h) => sum + (h.trophiesThisYear?.sc || 0), 0) + extraSc + pendingUserSc,
       reg: currentClubHistory.reduce((sum, h) => sum + (h.trophiesThisYear?.reg || 0), 0) + extraReg,
     };
-  }, [currentClubHistory, managedClubHistory, state.universeMovements, state.cupRunResults, state.history, state.pendingSupercupTrophies, club.name, club.id, isUserClub]);
+  }, [currentClubHistory, managedClubHistory, state.universeMovements, state.cupRunResults, state.history, state.pendingSupercupTrophies, state.year, club.name, club.id, isUserClub]);
 
   const totalTrophies = useMemo(() => {
     return (
@@ -1581,9 +1585,12 @@ export const ClubProfileModal: React.FC<ClubProfileModalProps> = ({
                         </thead>
                         <tbody className="divide-y divide-white/[0.04]">
                           {targetHistory.map((h, idx) => {
-                            const isChamp = h.pos === 1;
-                            const isPromo = !!h.promoted;
-                            const isReleg = !!h.relegated;
+                            const isChamp = !h.bankrupt && h.pos === 1;
+                            const outcome = resolveSeasonHistoryOutcome(h as any, {
+                              fallbackCountry: h.country || countryCode,
+                            });
+                            const isReleg = outcome.relegated;
+                            const isPromo = !isReleg && outcome.promoted;
                             const gd = (h.gf || 0) - (h.ga || 0);
 
                             const histCleanName = (h.clubName || '').toLowerCase().replace(/[\.\s\-]/g, '');
@@ -1677,17 +1684,17 @@ export const ClubProfileModal: React.FC<ClubProfileModalProps> = ({
                                   })()}
                                 </td>
                                 <td className="py-2.5 px-3 sm:px-4 text-right">
-                                  {isChamp ? (
+                                  {isReleg ? (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400">
+                                      <span>⬇</span> <span>Relegated</span>
+                                    </span>
+                                  ) : isChamp ? (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                                       <span>🏆</span> <span>Champion</span>
                                     </span>
                                   ) : isPromo ? (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
                                       <span>⬆</span> <span>Promoted</span>
-                                    </span>
-                                  ) : isReleg ? (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-400">
-                                      <span>⬇</span> <span>Relegated</span>
                                     </span>
                                   ) : (
                                     <span className="text-[11px] text-zinc-400">

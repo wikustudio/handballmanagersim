@@ -100,47 +100,50 @@ export const ManagerProfileModal: React.FC<ManagerProfileModalProps> = ({ state,
           <div className="bg-[#10121a] p-1 rounded-xl border border-white/[0.04] grid grid-cols-4 gap-1 w-full max-w-xl">
             <button 
               onClick={() => setActiveTab('card')}
-              className={`py-2 px-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer truncate ${
+              className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'card' 
                   ? 'bg-sky-500/[0.05] text-sky-300 border border-sky-500/20 shadow-sm' 
                   : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               <i className="fas fa-id-card text-[11px] shrink-0" />
-              <span className="truncate">Manager Card</span>
+              <span className="sm:hidden">Card</span>
+              <span className="hidden sm:inline">Manager Card</span>
             </button>
             <button 
               onClick={() => setActiveTab('leaderboard')}
-              className={`py-2 px-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer truncate ${
+              className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'leaderboard' 
                   ? 'bg-amber-500/[0.05] text-amber-300 border border-amber-500/20 shadow-sm' 
                   : 'text-zinc-400 hover:text-amber-300 border border-transparent'
               }`}
             >
               <i className="fas fa-trophy text-[11px] text-amber-400 shrink-0" />
-              <span className="truncate">Leaderboard</span>
+              <span className="sm:hidden">Ranks</span>
+              <span className="hidden sm:inline">Leaderboard</span>
             </button>
             <button 
               onClick={() => setActiveTab('progression')}
-              className={`py-2 px-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer truncate ${
+              className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'progression' 
                   ? 'bg-emerald-500/[0.05] text-emerald-300 border border-emerald-500/20 shadow-sm' 
                   : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               <i className="fas fa-chart-line text-[11px] shrink-0" />
-              <span className="truncate">Progression</span>
+              <span className="sm:hidden">Career</span>
+              <span className="hidden sm:inline">Progression</span>
             </button>
             <button 
               onClick={() => setActiveTab('clubs')}
-              className={`py-2 px-1 rounded-lg text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer truncate ${
+              className={`py-2 px-1 rounded-lg text-[11px] sm:text-xs font-medium transition-all flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
                 activeTab === 'clubs' 
                   ? 'bg-purple-500/[0.05] text-purple-300 border border-purple-500/20 shadow-sm' 
                   : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
               }`}
             >
               <i className="fas fa-shield-halved text-[11px] shrink-0" />
-              <span className="truncate">Clubs</span>
+              <span>Clubs</span>
             </button>
           </div>
         </div>

@@ -219,6 +219,31 @@ test('Club Context and Trophy Collections reconcile immediate Supercup wins, clu
   assert.equal(summary.hasSeparateCareer, true);
   const careerPedestalSum = summary.career.pedestals.reduce((acc, p) => acc + p.count, 0);
   assert.equal(careerPedestalSum, summary.careerTotal);
+
+  // 3. Active-season Supercup win synced to universeMovements + pendingSupercupTrophies MUST NOT double-count
+  const activeSupercupState = createMockGameState({
+    year: 2026,
+    club: currentClub,
+    history: [],
+    pendingSupercupTrophies: { sc: 1 },
+    universeMovements: [
+      {
+        id: '2026-cup-sc',
+        year: 2026,
+        type: 'intl_cup',
+        clubId: currentClub.id,
+        clubName: currentClub.name,
+        country: currentClub.country,
+        fromTier: 1,
+        toTier: 1,
+        cupTitle: 'Supertaça de Portugal',
+      },
+    ],
+  });
+  const activeScSummary = buildTrophyCollectionSummary(activeSupercupState);
+  assert.equal(activeScSummary.clubTotal, 1, 'Club total must count active-season Supercup exactly once');
+  assert.equal(activeScSummary.careerTotal, 1, 'Career total must count active-season Supercup exactly once');
+  assert.equal(activeScSummary.hasSeparateCareer, false, 'Club and Career should match on a single-club Supercup win');
 });
 
 test('extended standings, 30,000 max arena capacity, and 3D arena flexible attendance scale accurately', () => {

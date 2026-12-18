@@ -483,7 +483,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             </span>
             <span aria-hidden="true" className="text-[#686D7B]">·</span>
             <span className="text-[#14161D] font-medium text-xs truncate">
-              Courtside Edition · Matchday Tactics &amp; 3D Arenas
+              <span className="sm:hidden">Courtside Edition · 3D Arenas</span>
+              <span className="hidden sm:inline">Courtside Edition · Matchday Tactics &amp; 3D Arenas</span>
             </span>
             <i className="fas fa-chevron-right text-[10px] text-[#5C6270] shrink-0" />
           </button>

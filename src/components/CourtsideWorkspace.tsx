@@ -70,6 +70,11 @@ import {
   resolveClubKits,
 } from '../utils/kitSystem';
 import { isAnyModActive } from '../utils/modManager';
+import {
+  getStandingZoneLegend,
+  resolveStandingZone,
+  STANDING_ZONE_STYLES,
+} from '../utils/standingZones';
 
 export type { CourtsideNavTab };
 
@@ -177,6 +182,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   const [selectedYear, setSelectedYear] = useState<number>(state.year || 2026);
   const [shotUnitFilter, setShotUnitFilter] = useState<string>('All players');
   const [liveSimProgress, setLiveSimProgress] = useState<LiveSeasonProgress | null>(null);
+  const [mobileStandingsExpanded, setMobileStandingsExpanded] = useState<boolean>(false);
 
   React.useEffect(() => {
     setSelectedYear(state.year || 2026);
@@ -877,105 +883,177 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
             </section>
 
-            {/* BENTO: Standings — Extended Adjacent Teams (Mobile #7) */}
+            {/* BENTO: Standings — Full League on Desktop + Color-Coded Qualification & Relegation Zones (Mobile #7) */}
             <section
               aria-label="Standings"
               data-bento="standings"
               className="max-lg:order-7 courtside-card p-4 xl:p-[18px] flex flex-col justify-between gap-2.5 lg:flex-1"
             >
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <CompetitionLogo
-                      kind="league"
-                      country={state.club?.country || 'GER'}
-                      tier={state.club?.tier || 1}
-                      className="w-7 h-7 object-contain drop-shadow-2xs shrink-0"
-                      alt={analytics.leagueName}
-                      title={analytics.leagueName}
-                    />
-                    <div className="min-w-0">
-                      <h2 className="text-[15px] font-bold tracking-tight text-[#14161D]">
-                        Standings
-                      </h2>
-                      <p className="text-[10px] text-[#525866] truncate">
-                        {analytics.leagueName}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onShowTable}
-                    className="bg-[#F2F0EB] hover:bg-[#E7E4DC] text-[#374151] text-[11px] font-semibold px-3 py-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    Full table →
-                  </button>
-                </div>
+              {(() => {
+                const fullRows = analytics.fullStandings?.length
+                  ? analytics.fullStandings
+                  : analytics.adjacentStandings;
+                const adjacentPosSet = new Set(analytics.adjacentStandings.map((r) => r.pos));
+                const canToggleMobile = fullRows.length > analytics.adjacentStandings.length;
+                const zoneLegend = getStandingZoneLegend(
+                  analytics.leagueTier || state.club?.tier || 1,
+                  analytics.leagueCountry || state.club?.country || 'GER',
+                  fullRows.length || analytics.leagueSize
+                );
 
-                <div className="grid grid-cols-[22px_1fr_38px_32px] items-center gap-1.5 px-2 pt-0.5 text-[10px] font-semibold text-[#525866]">
-                  <span>#</span>
-                  <span>Club</span>
-                  <span className="text-right">GD</span>
-                  <span className="text-right">PTS</span>
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  {analytics.adjacentStandings.map((row) => (
-                    <button
-                      key={`${row.pos}-${row.name}`}
-                      type="button"
-                      onClick={() => onOpenTeamModal(row.isUser ? state.club : row)}
-                      title={`Inspect ${row.name}`}
-                      className={`w-full grid grid-cols-[22px_1fr_38px_32px] items-center gap-1.5 px-2 py-1.5 rounded-[12px] text-left transition cursor-pointer ${
-                        row.isUser
-                          ? 'bg-[#18191F] text-white shadow-xs'
-                          : 'hover:bg-[#F5F4F0] text-[#14161D]'
-                      }`}
-                    >
-                      <span
-                        className={`text-[11px] font-bold tabular-nums ${
-                          row.isUser ? 'text-white' : 'text-[#686D7B]'
-                        }`}
-                      >
-                        {row.pos}
-                      </span>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ClubLogo
-                          club={row as any}
-                          name={row.name}
-                          clubId={row.id}
-                          color={row.color}
-                          color2={row.color2}
-                          logo={row.logo}
-                          fallbackLogo={row.fallbackLogo}
-                          className="w-5 h-5 rounded-md object-contain shrink-0"
-                        />
-                        <span
-                          className={`text-[12px] font-semibold truncate hover:underline ${
-                            row.isUser ? 'text-white' : 'text-[#14161D]'
-                          }`}
+                return (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CompetitionLogo
+                            kind="league"
+                            country={analytics.leagueCountry || state.club?.country || 'GER'}
+                            tier={analytics.leagueTier || state.club?.tier || 1}
+                            className="w-7 h-7 object-contain drop-shadow-2xs shrink-0"
+                            alt={analytics.leagueName}
+                            title={analytics.leagueName}
+                          />
+                          <div className="min-w-0">
+                            <h2 className="text-[15px] font-bold tracking-tight text-[#14161D]">
+                              Standings
+                            </h2>
+                            <p className="text-[10px] text-[#525866] truncate">
+                              {analytics.leagueName}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onShowTable}
+                          className="bg-[#F2F0EB] hover:bg-[#E7E4DC] text-[#374151] text-[11px] font-semibold px-3 py-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          {row.shortName}
-                        </span>
+                          Full table →
+                        </button>
                       </div>
-                      <span
-                        className={`text-[11px] text-right tabular-nums ${
-                          row.isUser ? 'text-zinc-300' : 'text-[#686D7B]'
-                        }`}
-                      >
-                        {row.gd}
-                      </span>
-                      <span
-                        className={`text-[12px] font-bold text-right tabular-nums ${
-                          row.isUser ? 'text-white' : 'text-[#14161D]'
-                        }`}
-                      >
-                        {row.pts}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+
+                      <div className="grid grid-cols-[26px_1fr_36px_30px] items-center gap-1.5 px-1.5 pt-0.5 text-[10px] font-semibold text-[#525866]">
+                        <span className="text-center">#</span>
+                        <span>Club</span>
+                        <span className="text-right">GD</span>
+                        <span className="text-right">PTS</span>
+                      </div>
+
+                      <div className="flex flex-col gap-0.5">
+                        {fullRows.map((row) => {
+                          const zoneKey =
+                            row.zone ||
+                            resolveStandingZone({
+                              pos: row.pos,
+                              leagueSize: fullRows.length || analytics.leagueSize,
+                              tier: analytics.leagueTier || state.club?.tier || 1,
+                              country: analytics.leagueCountry || state.club?.country || 'GER',
+                              clubName: row.name,
+                              statusMarker: row.statusMarker,
+                            });
+                          const zoneStyle = STANDING_ZONE_STYLES[zoneKey];
+                          const hiddenOnCompactMobile =
+                            canToggleMobile && !mobileStandingsExpanded && !adjacentPosSet.has(row.pos);
+
+                          return (
+                            <button
+                              key={`${row.pos}-${row.name}`}
+                              type="button"
+                              onClick={() => onOpenTeamModal(row.isUser ? state.club : row)}
+                              title={
+                                zoneKey !== 'none'
+                                  ? `${row.pos}. ${row.name} — ${zoneStyle.label}`
+                                  : `Inspect ${row.name}`
+                              }
+                              data-standing-zone={zoneKey}
+                              className={`${
+                                hiddenOnCompactMobile ? 'hidden lg:grid' : 'grid'
+                              } w-full grid-cols-[26px_1fr_36px_30px] items-center gap-1.5 px-1.5 py-[4.5px] rounded-[10px] text-left transition cursor-pointer ${
+                                row.isUser
+                                  ? 'bg-[#18191F] text-white shadow-xs'
+                                  : `${zoneStyle.rowTintLightClass} hover:bg-[#EFECE5] text-[#14161D]`
+                              }`}
+                            >
+                              <span
+                                className={`w-[22px] h-[20px] rounded-[6px] text-[10.5px] font-bold tabular-nums flex items-center justify-center shrink-0 ${
+                                  row.isUser
+                                    ? zoneKey !== 'none'
+                                      ? zoneStyle.badgeDarkClass
+                                      : 'text-white'
+                                    : zoneStyle.badgeLightClass
+                                }`}
+                              >
+                                {row.pos}
+                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <ClubLogo
+                                  club={row as any}
+                                  name={row.name}
+                                  clubId={row.id}
+                                  color={row.color}
+                                  color2={row.color2}
+                                  logo={row.logo}
+                                  fallbackLogo={row.fallbackLogo}
+                                  className="w-[18px] h-[18px] rounded-[5px] object-contain shrink-0"
+                                />
+                                <span
+                                  className={`text-[11.5px] font-semibold truncate hover:underline ${
+                                    row.isUser ? 'text-white' : 'text-[#14161D]'
+                                  }`}
+                                >
+                                  {row.shortName}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10.5px] text-right tabular-nums ${
+                                  row.isUser ? 'text-zinc-300' : 'text-[#686D7B]'
+                                }`}
+                              >
+                                {row.gd}
+                              </span>
+                              <span
+                                className={`text-[11.5px] font-bold text-right tabular-nums ${
+                                  row.isUser ? 'text-white' : 'text-[#14161D]'
+                                }`}
+                              >
+                                {row.pts}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {canToggleMobile && (
+                        <button
+                          type="button"
+                          onClick={() => setMobileStandingsExpanded((v) => !v)}
+                          className="lg:hidden mt-1 w-full py-1.5 px-3 rounded-xl bg-[#F5F4F0] hover:bg-[#ECEAE3] text-[11px] font-semibold text-[#374151] transition cursor-pointer"
+                        >
+                          {mobileStandingsExpanded
+                            ? 'Show compact view'
+                            : `Show full league (${fullRows.length} clubs)`}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Compact Qualification & Relegation Color Key */}
+                    <div
+                      aria-label="Standings zone legend"
+                      className="pt-2 border-t border-black/[0.05] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-medium text-[#525866]"
+                    >
+                      {zoneLegend.map((item) => (
+                        <span key={item.zone} className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 rounded-[3px] shrink-0 ${item.swatchClass}`}
+                          />
+                          <span>{item.shortLabel}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
             </section>
           </div>
 
@@ -3068,17 +3146,19 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                               : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-start gap-2 min-w-0">
                             <span
-                              className={`w-3.5 h-3.5 rounded-full shrink-0 border ${
+                              className={`w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border ${
                                 isSelected ? 'border-white/50' : 'border-black/15'
                               }`}
                               style={{ backgroundColor: dotColor }}
                             />
-                            <span className="text-[12px] sm:text-[13px] font-bold truncate">{preset.name}</span>
+                            <span className="text-[12px] sm:text-[13px] font-bold leading-snug break-words">
+                              {preset.name}
+                            </span>
                           </div>
                           <span
-                            className={`text-[10.5px] sm:text-[11px] leading-snug truncate ${
+                            className={`text-[10.5px] sm:text-[11px] leading-snug line-clamp-2 ${
                               isSelected ? 'text-white/75' : 'text-[#525866]'
                             }`}
                           >

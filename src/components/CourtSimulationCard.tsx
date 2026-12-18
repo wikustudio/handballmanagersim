@@ -702,228 +702,235 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       data-simulating={isSimulatingLive ? 'true' : 'false'}
       data-matchday-call={activeCallSpec.id}
       data-matchday-stakes={stakesContext.headline}
-      className="relative w-full rounded-[24px] bg-[#090C14] border border-black/[0.08] shadow-[0_14px_36px_rgba(9,12,20,0.18)] overflow-hidden select-none min-h-[452px] sm:min-h-[472px] xl:min-h-[496px]"
+      className="relative w-full rounded-[20px] sm:rounded-[24px] bg-white sm:bg-[#090C14] border border-black/[0.06] sm:border-black/[0.08] shadow-[0_8px_26px_rgba(15,23,42,0.06)] sm:shadow-[0_14px_36px_rgba(9,12,20,0.18)] overflow-hidden select-none flex flex-col sm:block sm:min-h-[472px] xl:min-h-[496px]"
     >
-      {/* True 3D Three.js Orbitable Handball Arena Viewport */}
-      <Arena3DViewport
-        arenaModel={arenaModel}
-        venueName={venueContext.venueName}
-        hostClubName={venueContext.hostClubName}
-        hostClubCode={venueContext.hostClubCode}
-        visitorClubName={venueContext.visitorClubName}
-        visitorClubCode={venueContext.visitorClubCode}
-        hostCountry={venueContext.hostCountry}
-        visitorCountry={venueContext.visitorCountry}
-        hostKit={venueContext.hostKit}
-        visitorKit={venueContext.visitorKit}
-        hostPrimaryHex={venueContext.hostPrimaryHex}
-        hostSecondaryHex={venueContext.hostSecondaryHex}
-        visitorPrimaryHex={venueContext.visitorPrimaryHex}
-        visitorSecondaryHex={venueContext.visitorSecondaryHex}
-        isHomeGame={effectiveVenueMode === 'home'}
-        venueMode={effectiveVenueMode}
-        cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
-        cameraMode={camera}
-        orbitEnabled={!isSimulatingLive}
-        autoOrbit={autoOrbit && !isSimulatingLive}
-        tactic={tactic}
-        isEmptyInfrastructure={isEmptyInfrastructure}
-        showCrowd={effectiveShowCrowd}
-        isSimulatingLive={isSimulatingLive}
-        sponsors={effectiveVenueMode === 'home' ? activeSponsors : []}
-        kitMakerLabel={effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined}
-        scoreHome={scoreHome}
-        scoreVisitor={scoreVisitor}
-        clubLogoUrl={
-          effectiveVenueMode === 'home'
-            ? club?.logo || analytics.clubLogo
-            : effectiveVenueMode === 'away'
-            ? liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
-            : undefined
-        }
-        stakesBoost={Math.min(
-          0.65,
-          stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
-        )}
-      />
-
-      {/* INLINE CENTER-COURT LIVE SEASON SIMULATION */}
-      {variant === 'matchday' && isSimulatingLive && onSimulationComplete && (
-        <SimulatingOverlay
-          inlineOverCourt
-          lang={lang}
-          phase={simulationPhase === 'idle' ? 'full' : simulationPhase}
-          totalMatchdays={totalMatchdays}
-          onComplete={onSimulationComplete}
-          state={simState}
-          onLiveFixtureChange={handleLiveFixtureChange}
-        />
-      )}
-
-      {/* INFRASTRUCTURE VENUE: Unobstructed clean bowl preview matching Venue Studio layout */}
-
-      {/* MATCHDAY TOP HUD CARDS WHEN IDLE */}
+      {/* MOBILE (< 640px) DOCKED MATCHDAY HEADER + CTA + COACHING CALLS (keeps 3D arena 100% unobstructed) */}
       {variant === 'matchday' && !isSimulatingLive && (
-        <>
-          {/* MOBILE (< 640px) COMPACT UNIFIED MATCHUP + SCORE + CTA STRIP */}
-          <div className="relative z-10 p-2.5 flex sm:hidden flex-col gap-2 pointer-events-none">
-            <div className="pointer-events-auto bg-white/95 rounded-[20px] p-2.5 shadow-[0_10px_26px_rgba(15,23,42,0.15)] border border-black/[0.06]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+        <div className="sm:hidden bg-white px-3 py-2.5 border-b border-black/[0.06]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => onOpenTeamModal?.(club)}
+                className="shrink-0 cursor-pointer hover:opacity-80 transition"
+                aria-label={`Inspect ${analytics.clubFullName}`}
+              >
+                <ClubLogo
+                  club={club}
+                  name={analytics.clubFullName}
+                  clubId={analytics.clubId}
+                  color={analytics.clubColor}
+                  color2={analytics.clubColor2}
+                  logo={analytics.clubLogo}
+                  fallbackLogo={analytics.clubFallbackLogo}
+                  className="w-6 h-6 rounded-md object-contain shrink-0"
+                />
+              </button>
+              <div className="min-w-0 leading-tight">
+                <h2 className="text-[13px] font-bold text-[#14161D] truncate flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => onOpenTeamModal?.(club)}
-                    className="shrink-0 cursor-pointer hover:opacity-80 transition"
-                    aria-label={`Inspect ${analytics.clubFullName}`}
+                    className="hover:underline cursor-pointer truncate"
                   >
-                    <ClubLogo
-                      club={club}
-                      name={analytics.clubFullName}
-                      clubId={analytics.clubId}
-                      color={analytics.clubColor}
-                      color2={analytics.clubColor2}
-                      logo={analytics.clubLogo}
-                      fallbackLogo={analytics.clubFallbackLogo}
-                      className="w-6 h-6 rounded-md object-contain shrink-0"
-                    />
+                    {analytics.clubShortName}
                   </button>
-                  <div className="min-w-0 leading-tight">
-                    <h2 className="text-[13px] font-bold text-[#14161D] truncate flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onOpenTeamModal?.(club)}
-                        className="hover:underline cursor-pointer truncate"
-                      >
-                        {analytics.clubShortName}
-                      </button>
-                      <span className="text-[#5C6270] font-medium">
-                        {effectiveIsHomeGame ? 'vs' : '@'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTeamModal?.(opponentClubObj)}
-                        className="hover:underline cursor-pointer truncate"
-                      >
-                        {analytics.featuredMatch.opponentShort}
-                      </button>
-                    </h2>
-                    <span className="text-[10px] text-[#525866] truncate block">
-                      {effectiveVenueMode === 'neutral'
-                        ? 'NEUTRAL'
-                        : effectiveIsHomeGame
-                        ? 'HOME'
-                        : 'AWAY'}{' '}
-                      · {venueContext.venueName}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                  <span className="text-[17px] font-extrabold text-[#14161D]">
-                    {analytics.featuredMatch.userScore}
-                  </span>
-                  <span className="text-xs font-bold text-[#5C6270]">–</span>
-                  <span className="text-[17px] font-bold text-[#525866]">
-                    {analytics.featuredMatch.opponentScore}
+                  <span className="text-[#5C6270] font-medium">
+                    {effectiveIsHomeGame ? 'vs' : '@'}
                   </span>
                   <button
                     type="button"
                     onClick={() => onOpenTeamModal?.(opponentClubObj)}
-                    className="shrink-0 cursor-pointer hover:opacity-80 transition"
-                    aria-label={`Inspect ${analytics.featuredMatch.opponentName}`}
+                    className="hover:underline cursor-pointer truncate"
                   >
-                    <ClubLogo
-                      club={opponentClubObj}
-                      name={analytics.featuredMatch.opponentName}
-                      clubId={analytics.featuredMatch.opponentId}
-                      color={analytics.featuredMatch.opponentColor}
-                      color2={analytics.featuredMatch.opponentColor2}
-                      logo={analytics.featuredMatch.opponentLogo}
-                      fallbackLogo={analytics.featuredMatch.opponentFallbackLogo}
-                      className="w-6 h-6 rounded-md object-contain shrink-0"
-                    />
+                    {analytics.featuredMatch.opponentShort}
                   </button>
-                </div>
-              </div>
-
-              <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center gap-1.5">
+                </h2>
                 <button
                   type="button"
-                  onClick={onSimulate}
-                  disabled={disabled}
-                  className={`flex-1 min-h-[40px] px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] touch-manipulation shadow-xs min-w-0 ${
-                    ctaState.tone === 'supercup'
-                      ? 'bg-amber-500 hover:bg-amber-600 text-zinc-950'
-                      : ctaState.tone === 'relegation'
-                      ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                      : 'bg-[#18191F] hover:bg-[#2A2D37] text-white'
-                  } disabled:opacity-50 disabled:cursor-not-allowed`}
-                  title={supercupTitle || primaryLabel}
+                  onClick={onOpenArena}
+                  className="text-[10px] text-[#525866] truncate block text-left max-w-full cursor-pointer"
                 >
-                  <i className={`fas ${hasSupercup ? 'fa-trophy' : 'fa-play'} text-[10px] shrink-0`} />
-                  <span className="truncate whitespace-nowrap">{primaryLabel}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenTactics}
-                  className="min-h-[40px] px-3 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border border-black/[0.06] text-[11px] font-semibold transition cursor-pointer truncate max-w-[116px] shrink-0 whitespace-nowrap"
-                  title="Change Tactical System"
-                >
-                  {tactic}
+                  {effectiveVenueMode === 'neutral'
+                    ? 'NEUTRAL'
+                    : effectiveIsHomeGame
+                    ? 'HOME'
+                    : 'AWAY'}{' '}
+                  · {venueContext.venueName}
                 </button>
               </div>
+            </div>
 
-              {/* Mobile Coaching Call Strip + Stakes Pulse */}
-              {onSelectMatchdayCall && (
-                <div className="mt-2 pt-2 border-t border-black/[0.06] flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2 text-[10px] leading-tight">
-                    <span
-                      className={`font-bold truncate ${
-                        stakesContext.tone === 'derby' || stakesContext.tone === 'relegation'
-                          ? 'text-[#DF642A]'
-                          : stakesContext.tone === 'title' || stakesContext.tone === 'dynasty'
-                          ? 'text-[#B45309]'
-                          : 'text-[#525866]'
-                      }`}
-                    >
-                      {stakesContext.headline}
-                    </span>
-                    <span className="text-[#525866] font-medium truncate">
-                      {activeCallSpec.tradeoffHint}
-                    </span>
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="Matchday Coaching Call"
-                    className="grid grid-cols-4 gap-1"
-                  >
-                    {MATCHDAY_CALL_LIST.map((callOpt) => {
-                      const active = activeCallSpec.id === callOpt.id;
-                      return (
-                        <button
-                          key={`mob-call-${callOpt.id}`}
-                          type="button"
-                          onClick={() => onSelectMatchdayCall(callOpt.id)}
-                          aria-pressed={active}
-                          data-testid={`matchday-call-mobile-${callOpt.id}`}
-                          className={`min-h-[34px] px-1.5 rounded-full text-[10px] font-semibold transition cursor-pointer touch-manipulation truncate ${
-                            active
-                              ? 'bg-[#18191F] text-white'
-                              : 'bg-[#F3F1EC] text-[#374151] hover:bg-[#E7E4DC]'
-                          }`}
-                        >
-                          {callOpt.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+            <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+              <span className="text-[17px] font-extrabold text-[#14161D]">
+                {analytics.featuredMatch.userScore}
+              </span>
+              <span className="text-xs font-bold text-[#5C6270]">–</span>
+              <span className="text-[17px] font-bold text-[#525866]">
+                {analytics.featuredMatch.opponentScore}
+              </span>
+              <button
+                type="button"
+                onClick={() => onOpenTeamModal?.(opponentClubObj)}
+                className="shrink-0 cursor-pointer hover:opacity-80 transition"
+                aria-label={`Inspect ${analytics.featuredMatch.opponentName}`}
+              >
+                <ClubLogo
+                  club={opponentClubObj}
+                  name={analytics.featuredMatch.opponentName}
+                  clubId={analytics.featuredMatch.opponentId}
+                  color={analytics.featuredMatch.opponentColor}
+                  color2={analytics.featuredMatch.opponentColor2}
+                  logo={analytics.featuredMatch.opponentLogo}
+                  fallbackLogo={analytics.featuredMatch.opponentFallbackLogo}
+                  className="w-6 h-6 rounded-md object-contain shrink-0"
+                />
+              </button>
             </div>
           </div>
 
-          {/* TABLET & DESKTOP (>= 640px) TWO FLOATING APPLE COURTSIDE CARDS */}
+          <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onSimulate}
+              disabled={disabled}
+              className={`flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] touch-manipulation shadow-xs min-w-0 ${
+                ctaState.tone === 'supercup'
+                  ? 'bg-amber-500 hover:bg-amber-600 text-zinc-950'
+                  : ctaState.tone === 'relegation'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-[#18191F] hover:bg-[#2A2D37] text-white'
+              } disabled:opacity-50 disabled:cursor-not-allowed`}
+              title={supercupTitle || primaryLabel}
+            >
+              <i className={`fas ${hasSupercup ? 'fa-trophy' : 'fa-play'} text-[10px] shrink-0`} />
+              <span className="truncate whitespace-nowrap">{primaryLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTactics}
+              className="min-h-[38px] px-3 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border border-black/[0.06] text-[11px] font-semibold transition cursor-pointer truncate max-w-[118px] shrink-0 whitespace-nowrap"
+              title="Change Tactical System"
+            >
+              {tactic}
+            </button>
+          </div>
+
+          {onSelectMatchdayCall && (
+            <div className="mt-2 pt-2 border-t border-black/[0.06] flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] leading-tight">
+                <span
+                  className={`font-bold truncate ${
+                    stakesContext.tone === 'derby' || stakesContext.tone === 'relegation'
+                      ? 'text-[#DF642A]'
+                      : stakesContext.tone === 'title' || stakesContext.tone === 'dynasty'
+                      ? 'text-[#B45309]'
+                      : 'text-[#525866]'
+                  }`}
+                >
+                  {stakesContext.headline}
+                </span>
+                <span className="text-[#525866] font-medium truncate">
+                  {activeCallSpec.tradeoffHint}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Matchday Coaching Call"
+                className="grid grid-cols-4 gap-1"
+              >
+                {MATCHDAY_CALL_LIST.map((callOpt) => {
+                  const active = activeCallSpec.id === callOpt.id;
+                  return (
+                    <button
+                      key={`mob-call-${callOpt.id}`}
+                      type="button"
+                      onClick={() => onSelectMatchdayCall(callOpt.id)}
+                      aria-pressed={active}
+                      data-testid={`matchday-call-mobile-${callOpt.id}`}
+                      className={`min-h-[32px] px-1.5 rounded-full text-[10px] font-semibold transition cursor-pointer touch-manipulation truncate ${
+                        active
+                          ? 'bg-[#18191F] text-white'
+                          : 'bg-[#F3F1EC] text-[#374151] hover:bg-[#E7E4DC]'
+                      }`}
+                    >
+                      {callOpt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SINGLE 3D ARENA VIEWPORT STAGE (Unobstructed landscape window on mobile, full canvas on desktop) */}
+      <div
+        className={`relative w-full bg-[#090C14] overflow-hidden ${
+          isSimulatingLive
+            ? 'h-[360px] sm:h-auto sm:min-h-[472px] xl:min-h-[496px]'
+            : 'h-[240px] sm:h-auto sm:min-h-[472px] xl:min-h-[496px]'
+        }`}
+      >
+        {/* True 3D Three.js Orbitable Handball Arena Viewport */}
+        <Arena3DViewport
+          arenaModel={arenaModel}
+          venueName={venueContext.venueName}
+          hostClubName={venueContext.hostClubName}
+          hostClubCode={venueContext.hostClubCode}
+          visitorClubName={venueContext.visitorClubName}
+          visitorClubCode={venueContext.visitorClubCode}
+          hostCountry={venueContext.hostCountry}
+          visitorCountry={venueContext.visitorCountry}
+          hostKit={venueContext.hostKit}
+          visitorKit={venueContext.visitorKit}
+          hostPrimaryHex={venueContext.hostPrimaryHex}
+          hostSecondaryHex={venueContext.hostSecondaryHex}
+          visitorPrimaryHex={venueContext.visitorPrimaryHex}
+          visitorSecondaryHex={venueContext.visitorSecondaryHex}
+          isHomeGame={effectiveVenueMode === 'home'}
+          venueMode={effectiveVenueMode}
+          cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
+          cameraMode={camera}
+          orbitEnabled={!isSimulatingLive}
+          autoOrbit={autoOrbit && !isSimulatingLive}
+          tactic={tactic}
+          isEmptyInfrastructure={isEmptyInfrastructure}
+          showCrowd={effectiveShowCrowd}
+          isSimulatingLive={isSimulatingLive}
+          sponsors={effectiveVenueMode === 'home' ? activeSponsors : []}
+          kitMakerLabel={effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined}
+          scoreHome={scoreHome}
+          scoreVisitor={scoreVisitor}
+          clubLogoUrl={
+            effectiveVenueMode === 'home'
+              ? club?.logo || analytics.clubLogo
+              : effectiveVenueMode === 'away'
+              ? liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
+              : undefined
+          }
+          stakesBoost={Math.min(
+            0.65,
+            stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
+          )}
+        />
+
+        {/* INLINE CENTER-COURT LIVE SEASON SIMULATION */}
+        {variant === 'matchday' && isSimulatingLive && onSimulationComplete && (
+          <SimulatingOverlay
+            inlineOverCourt
+            lang={lang}
+            phase={simulationPhase === 'idle' ? 'full' : simulationPhase}
+            totalMatchdays={totalMatchdays}
+            onComplete={onSimulationComplete}
+            state={simState}
+            onLiveFixtureChange={handleLiveFixtureChange}
+          />
+        )}
+
+        {/* TABLET & DESKTOP (>= 640px) TWO FLOATING APPLE COURTSIDE CARDS */}
+        {variant === 'matchday' && !isSimulatingLive && (
           <div className="relative z-10 p-3.5 hidden sm:flex items-start justify-between gap-2.5 pointer-events-none">
             {/* Top-Left Floating Matchup & Simulate Card */}
             <div className="pointer-events-auto bg-white/95 rounded-[22px] px-3.5 py-3 shadow-[0_10px_28px_rgba(15,23,42,0.14)] border border-black/[0.05] min-w-0 sm:max-w-[300px] xl:max-w-[365px]">
@@ -1182,20 +1189,142 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               </div>
             </div>
           </div>
-        </>
-      )}
+        )}
 
-      {/* BOTTOM FLOATING 3D CAMERA BAR & STATUS / ARENA SIZE PILL (3D Orbit Always Active) */}
-      <div className="absolute inset-x-0 bottom-0 z-30 p-2 sm:p-4 flex items-end justify-between gap-1.5 sm:gap-2 pointer-events-none">
-        {/* Bottom-Left Camera Controls Pill */}
+        {/* TABLET & DESKTOP (>= 640px) BOTTOM FLOATING 3D CAMERA BAR & STATUS / ARENA SIZE PILL */}
+        <div className="hidden sm:flex absolute inset-x-0 bottom-0 z-30 p-4 items-end justify-between gap-2 pointer-events-none">
+          {/* Bottom-Left Camera Controls Pill */}
+          <div
+            role="group"
+            aria-label="3D Court Camera Angle"
+            className="pointer-events-auto bg-white/96 rounded-full px-1.5 py-1 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-1 min-w-0 max-w-full overflow-x-auto hide-scrollbar"
+          >
+            <span className="inline-block text-[11px] font-medium text-[#525866] pl-2.5 pr-1 select-none shrink-0">
+              Camera
+            </span>
+            {(
+              [
+                { id: 'isometric', label: 'Iso' },
+                { id: 'broadcast', label: 'TV' },
+                { id: 'court', label: 'Court' },
+                { id: 'endzone', label: 'Goal' },
+                { id: 'sky', label: 'Sky' },
+                { id: 'topdown', label: 'Top' },
+              ] as { id: CourtCameraMode; label: string }[]
+            ).map((camBtn) => (
+              <button
+                key={camBtn.id}
+                type="button"
+                onClick={() => setCamera(camBtn.id)}
+                aria-label={`${camBtn.label} camera`}
+                aria-pressed={camera === camBtn.id}
+                data-testid={`cam-${camBtn.id}`}
+                className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
+                  camera === camBtn.id
+                    ? 'bg-[#18191F] text-white shadow-xs'
+                    : 'text-[#374151] hover:bg-[#ECEAE4]'
+                }`}
+              >
+                {camBtn.label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              disabled={isSimulatingLive}
+              onClick={() => {
+                if (!isSimulatingLive) setAutoOrbit((prev) => !prev);
+              }}
+              data-testid="orbit-lock-toggle"
+              data-orbit-locked={isSimulatingLive ? 'true' : 'false'}
+              aria-label={isSimulatingLive ? '3D Orbit Locked During Simulation' : 'Toggle 3D Auto-Orbit'}
+              aria-pressed={!isSimulatingLive && autoOrbit}
+              title={isSimulatingLive ? 'Orbit camera locked while simulating' : 'Toggle 360° Auto-Spin'}
+              className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1 ${
+                isSimulatingLive
+                  ? 'bg-[#ECEAE4] text-[#686D7B] cursor-not-allowed'
+                  : autoOrbit
+                  ? 'bg-[#18191F] text-white cursor-pointer'
+                  : 'text-[#525866] hover:bg-[#ECEAE4] cursor-pointer'
+              }`}
+            >
+              <i className={`fas ${isSimulatingLive ? 'fa-lock' : 'fa-sync-alt'} text-[10px]`} />
+              {isSimulatingLive && <span>Locked</span>}
+            </button>
+          </div>
+
+          {/* Bottom-Right Floating Status / Arena Size Card */}
+          {!isSimulatingLive && (
+            <div className="pointer-events-auto shrink-0">
+              {isEmptyInfrastructure ? (
+                <button
+                  type="button"
+                  onClick={handleCycleInfraCrowd}
+                  data-testid="toggle-crowd-status"
+                  aria-label={`Cycle venue crowd status (${effectiveShowCrowd ? `${Math.round(infraCrowdRatio * 100)}% Crowd` : 'Empty'}, ${arenaModel.capacity.toLocaleString()} seats)`}
+                  className="bg-white/96 hover:bg-white rounded-full px-4 py-2 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-3 text-left transition cursor-pointer touch-manipulation"
+                  title="Click to preview Empty / 45% / 80% / 100% Crowd in 3D"
+                >
+                  <div className="flex flex-col min-w-0 leading-tight">
+                    <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+                      Status
+                    </span>
+                    <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
+                      {effectiveShowCrowd ? `${Math.round(infraCrowdRatio * 100)}% Full` : 'Empty'}
+                    </span>
+                  </div>
+                  <div className="h-6 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col shrink-0 leading-tight">
+                    <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+                      {overrideCapacity && club?.stadium && overrideCapacity !== club.stadium
+                        ? 'Preview size'
+                        : 'Arena size'}
+                    </span>
+                    <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
+                      {arenaModel.capacity.toLocaleString()}{' '}
+                      <span className="font-medium text-[#525866] text-[11px]">seats</span>
+                    </span>
+                  </div>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenArena}
+                  aria-label={`Open Arena Overview (${arenaModel.attendance.toLocaleString()} attendance, ${arenaModel.capacity.toLocaleString()} arena size)`}
+                  className="hidden md:flex bg-white/96 hover:bg-white rounded-full px-4 py-2 shadow-[0_10px_26px_rgba(15,23,42,0.2)] border border-black/[0.06] items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
+                  title={`${venueContext.venueName} · ${arenaModel.interior.name} · ${arenaModel.capacity.toLocaleString()} seats`}
+                >
+                  <div className="flex flex-col min-w-0 leading-tight">
+                    <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+                      Attendance · {arenaModel.utilizationPct}%
+                    </span>
+                    <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
+                      {arenaModel.attendance.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="h-6 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
+                  <div className="flex flex-col shrink-0 leading-tight">
+                    <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
+                      Arena size
+                    </span>
+                    <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
+                      {arenaModel.capacity.toLocaleString()} <span className="font-medium text-[#525866] text-[11px]">seats</span>
+                    </span>
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MOBILE (< 640px) DOCKED 3D CAMERA BAR & ATTENDANCE SUMMARY */}
+      <div className="sm:hidden bg-white px-2.5 py-2 border-t border-black/[0.06] flex items-center justify-between gap-2">
         <div
           role="group"
           aria-label="3D Court Camera Angle"
-          className="pointer-events-auto bg-white/96 rounded-full px-1 sm:px-1.5 py-0.5 sm:py-1 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-0.5 sm:gap-1 min-w-0 max-w-full overflow-x-auto no-scrollbar"
+          className="bg-[#F3F1EC] rounded-full p-0.5 flex items-center gap-0.5 min-w-0 flex-1 overflow-x-auto hide-scrollbar"
         >
-          <span className="hidden sm:inline-block text-[11px] font-medium text-[#525866] pl-2.5 pr-1 select-none shrink-0">
-            Camera
-          </span>
           {(
             [
               { id: 'isometric', label: 'Iso' },
@@ -1207,107 +1336,60 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             ] as { id: CourtCameraMode; label: string }[]
           ).map((camBtn) => (
             <button
-              key={camBtn.id}
+              key={`mob-cam-${camBtn.id}`}
               type="button"
               onClick={() => setCamera(camBtn.id)}
               aria-label={`${camBtn.label} camera`}
               aria-pressed={camera === camBtn.id}
-              data-testid={`cam-${camBtn.id}`}
-              className={`px-2.5 py-1.5 min-h-[34px] sm:min-h-[32px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
-                camera === camBtn.id
-                  ? 'bg-[#18191F] text-white shadow-xs'
-                  : 'text-[#374151] hover:bg-[#ECEAE4]'
+              className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
+                camera === camBtn.id ? 'bg-[#18191F] text-white' : 'text-[#374151]'
               }`}
             >
               {camBtn.label}
             </button>
           ))}
-
           <button
             type="button"
             disabled={isSimulatingLive}
             onClick={() => {
               if (!isSimulatingLive) setAutoOrbit((prev) => !prev);
             }}
-            data-testid="orbit-lock-toggle"
-            data-orbit-locked={isSimulatingLive ? 'true' : 'false'}
             aria-label={isSimulatingLive ? '3D Orbit Locked During Simulation' : 'Toggle 3D Auto-Orbit'}
             aria-pressed={!isSimulatingLive && autoOrbit}
-            title={isSimulatingLive ? 'Orbit camera locked while simulating' : 'Toggle 360° Auto-Spin'}
-            className={`px-2.5 py-1.5 min-h-[34px] sm:min-h-[32px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1 ${
+            className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
               isSimulatingLive
-                ? 'bg-[#ECEAE4] text-[#686D7B] cursor-not-allowed'
+                ? 'text-[#8A8F9D] cursor-not-allowed'
                 : autoOrbit
                 ? 'bg-[#18191F] text-white cursor-pointer'
-                : 'text-[#525866] hover:bg-[#ECEAE4] cursor-pointer'
+                : 'text-[#525866] cursor-pointer'
             }`}
           >
             <i className={`fas ${isSimulatingLive ? 'fa-lock' : 'fa-sync-alt'} text-[10px]`} />
-            {isSimulatingLive && <span className="hidden sm:inline">Locked</span>}
           </button>
         </div>
 
-        {/* Bottom-Right Floating Status / Arena Size Card */}
         {!isSimulatingLive && (
-          <div className="pointer-events-auto shrink-0">
-            {isEmptyInfrastructure ? (
-              <button
-                type="button"
-                onClick={handleCycleInfraCrowd}
-                data-testid="toggle-crowd-status"
-                aria-label={`Cycle venue crowd status (${effectiveShowCrowd ? `${Math.round(infraCrowdRatio * 100)}% Crowd` : 'Empty'}, ${arenaModel.capacity.toLocaleString()} seats)`}
-                className="bg-white/96 hover:bg-white rounded-full px-3 sm:px-4 py-1 sm:py-2 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-2 sm:gap-3 text-left transition cursor-pointer touch-manipulation"
-                title="Click to preview Empty / 45% / 80% / 100% Crowd in 3D"
-              >
-                <div className="flex flex-col min-w-0 leading-tight">
-                  <span className="text-[9px] sm:text-[10px] font-medium text-[#525866] whitespace-nowrap">
-                    Status
-                  </span>
-                  <span className="text-[11px] sm:text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
-                    {effectiveShowCrowd ? `${Math.round(infraCrowdRatio * 100)}% Full` : 'Empty'}
-                  </span>
-                </div>
-                <div className="hidden sm:block h-6 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
-                <div className="hidden sm:flex flex-col shrink-0 leading-tight">
-                  <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
-                    {overrideCapacity && club?.stadium && overrideCapacity !== club.stadium
-                      ? 'Preview size'
-                      : 'Arena size'}
-                  </span>
-                  <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
-                    {arenaModel.capacity.toLocaleString()}{' '}
-                    <span className="font-medium text-[#525866] text-[11px]">seats</span>
-                  </span>
-                </div>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenArena}
-                aria-label={`Open Arena Overview (${arenaModel.attendance.toLocaleString()} attendance, ${arenaModel.capacity.toLocaleString()} arena size)`}
-                className="hidden md:flex bg-white/96 hover:bg-white rounded-full px-4 py-2 shadow-[0_10px_26px_rgba(15,23,42,0.2)] border border-black/[0.06] items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
-                title={`${venueContext.venueName} · ${arenaModel.interior.name} · ${arenaModel.capacity.toLocaleString()} seats`}
-              >
-                <div className="flex flex-col min-w-0 leading-tight">
-                  <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
-                    Attendance · {arenaModel.utilizationPct}%
-                  </span>
-                  <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
-                    {arenaModel.attendance.toLocaleString()}
-                  </span>
-                </div>
-                <div className="h-6 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
-                <div className="flex flex-col shrink-0 leading-tight">
-                  <span className="text-[10px] font-medium text-[#525866] whitespace-nowrap">
-                    Arena size
-                  </span>
-                  <span className="text-[13px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
-                    {arenaModel.capacity.toLocaleString()} <span className="font-medium text-[#525866] text-[11px]">seats</span>
-                  </span>
-                </div>
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={isEmptyInfrastructure ? handleCycleInfraCrowd : onOpenArena}
+            className="shrink-0 text-right leading-tight cursor-pointer touch-manipulation pl-1"
+            aria-label={
+              isEmptyInfrastructure
+                ? `Cycle venue crowd status`
+                : `Attendance ${arenaModel.attendance.toLocaleString()} (${arenaModel.utilizationPct}%)`
+            }
+          >
+            <span className="text-[9px] font-medium text-[#686D7B] block whitespace-nowrap">
+              {isEmptyInfrastructure ? 'Crowd' : `${arenaModel.utilizationPct}% Full`}
+            </span>
+            <span className="text-[11px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
+              {isEmptyInfrastructure
+                ? effectiveShowCrowd
+                  ? `${Math.round(infraCrowdRatio * 100)}%`
+                  : 'Empty'
+                : arenaModel.attendance.toLocaleString()}
+            </span>
+          </button>
         )}
       </div>
     </section>

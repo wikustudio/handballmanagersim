@@ -330,10 +330,10 @@ export function buildClubHeritageTimeline(
       fallbackLogo: club.fallbackLogo || dbClub?.fallbackLogo,
       ovr: estimatedOvr,
       tier: tierInYr,
-      nextTier: promoMove
-        ? Math.max(1, tierInYr - 1)
-        : relegMove
+      nextTier: relegMove
         ? Math.min(maxTier, tierInYr + 1)
+        : promoMove
+        ? Math.max(1, tierInYr - 1)
         : tierInYr,
       wins,
       draws,
@@ -347,7 +347,7 @@ export function buildClubHeritageTimeline(
       util,
       stadium: baseCap,
       country,
-      promoted: Boolean(promoMove),
+      promoted: Boolean(promoMove && !relegMove),
       relegated: Boolean(relegMove),
       financialRelegation: relegMove?.type === 'insolvency_relegation',
       trophiesThisYear,

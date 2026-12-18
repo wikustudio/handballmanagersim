@@ -38,6 +38,10 @@ import {
   resolveRegionalUltraProfile,
   selectMiniUltraSeatIds,
 } from '../utils/ultraSectionCulture';
+import {
+  computeResponsiveOrthoFrustumHeight,
+  readBrowserDioramaViewportProfile,
+} from '../utils/mobilePerfProfile';
 
 export type ArenaCameraMode = 'isometric' | 'broadcast' | 'court' | 'sky' | 'topdown' | 'endzone';
 
@@ -1421,10 +1425,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    let perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: perfProfile.antialias,
         powerPreference: 'high-performance',
         alpha: false,
       });
@@ -1433,9 +1438,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       return;
     }
 
-    let viewportW = Math.max(320, container.clientWidth || 720);
-    let viewportH = Math.max(260, container.clientHeight || 430);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    let viewportW = Math.max(240, container.clientWidth || 720);
+    let viewportH = Math.max(200, container.clientHeight || 430);
+    renderer.setPixelRatio(perfProfile.pixelRatio);
     renderer.setSize(viewportW, viewportH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Flat-vector / cel-shaded diorama stays crisper with NoToneMapping so toon color steps stay vibrant
@@ -1528,11 +1533,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       if (propsRef.current.isSimulatingLive && (forceRecalc || lockedSimFrustumH === null)) {
         lockedSimFrustumH = frustumH;
       }
-      const frustumW = frustumH * curAspect;
+      const responsiveFrustumH = computeResponsiveOrthoFrustumHeight(frustumH, curAspect, 1.38);
+      const frustumW = responsiveFrustumH * curAspect;
       orthoCamera.left = -frustumW / 2;
       orthoCamera.right = frustumW / 2;
-      orthoCamera.top = frustumH / 2;
-      orthoCamera.bottom = -frustumH / 2;
+      orthoCamera.top = responsiveFrustumH / 2;
+      orthoCamera.bottom = -responsiveFrustumH / 2;
       orthoCamera.updateProjectionMatrix();
       renderer.domElement.dataset.frustumH = frustumH.toFixed(1);
     };
@@ -5205,7 +5211,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
     };
 
-    const updateMatchAnimation = (elapsedSec: number) => {
+    const updateMatchAnimation = (elapsedSec: number, updateCrowd = true) => {
       const p = propsRef.current;
       if (p.isEmptyInfrastructure || hostRigs.length < 7 || visitorRigs.length < 7) return;
 
@@ -5388,6 +5394,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
 
       // Organic Staggered Per-Fan Jumping Waves (zero-GC direct instanceMatrix Y translation updates)
+      if (!updateCrowd) return;
       const excite = frame.crowdExcitement;
       const isHomeGoalSurge = frame.goalImpactSide === 1 || (frame.celebrationIntensity > 0.2 && frame.goalImpactSide !== -1);
       const isAwaySurge = frame.goalImpactSide === -1 || frame.scene === 'counter_transition';
@@ -5637,11 +5644,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     let rafId = 0;
     let pollTimerId = 0;
     let renderQueued = false;
+    let inViewport = true;
+    let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+    let hasRenderedInitial = false;
     const startMs = performance.now();
     let prevMs = startMs;
+    let lastRenderMs = -Infinity;
+    let lastCrowdUpdateMs = -Infinity;
+
+    const isLoopPaused = () => hasRenderedInitial && (!inViewport || !pageVisible);
 
     const afterDraw = (onReady: () => void) => {
-      if (disposed) return;
+      if (disposed || isLoopPaused()) return;
       if (!isSoftwareGl) {
         rafId = requestAnimationFrame(onReady);
         return;
@@ -5655,7 +5669,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
       gl.flush();
       const poll = () => {
-        if (disposed) {
+        if (disposed || isLoopPaused()) {
           gl.deleteSync(fence);
           return;
         }
@@ -5670,27 +5684,35 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       pollTimerId = window.setTimeout(poll, 16);
     };
 
-    const drawSingleFrame = () => {
+    const drawSingleFrame = (forceCrowd = false) => {
       if (disposed) return;
       const now = performance.now();
       const dt = Math.min(0.05, (now - prevMs) / 1000);
       prevMs = now;
+      lastRenderMs = now;
+      hasRenderedInitial = true;
       stepCameraTransition(dt);
       // Only update OrbitControls when interactive orbit is active and no preset transition is running;
       // prevents damping inertia or spherical clamping from drifting/bouncing a locked camera.
       if (controls.enabled && !transitionActive) {
         controls.update();
       }
-      updateMatchAnimation((now - startMs) / 1000);
+      const crowdInterval = perfProfile.crowdUpdateIntervalMs;
+      const shouldUpdateCrowd =
+        forceCrowd || crowdInterval <= 0 || now - lastCrowdUpdateMs >= crowdInterval;
+      if (shouldUpdateCrowd) {
+        lastCrowdUpdateMs = now;
+      }
+      updateMatchAnimation((now - startMs) / 1000, shouldUpdateCrowd);
       renderer.render(scene, activeCamera);
     };
 
-    const requestRender = () => {
+    const requestRender = (forceCrowd = false) => {
       if (disposed || renderQueued) return;
       renderQueued = true;
       rafId = requestAnimationFrame(() => {
         renderQueued = false;
-        drawSingleFrame();
+        drawSingleFrame(forceCrowd);
         if (transitionActive) {
           requestRender();
         }
@@ -5703,15 +5725,73 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         loopRunning = false;
         return;
       }
+      if (isLoopPaused()) {
+        loopRunning = false;
+        return;
+      }
       if (propsRef.current.isEmptyInfrastructure && !propsRef.current.showCrowd) {
         loopRunning = false;
-        drawSingleFrame();
+        drawSingleFrame(true);
+        return;
+      }
+      const now = performance.now();
+      const minIntervalMs = !isSoftwareGl ? perfProfile.targetFrameIntervalMs : 0;
+      if (hasRenderedInitial && minIntervalMs > 0 && now - lastRenderMs < minIntervalMs) {
+        loopRunning = true;
+        rafId = requestAnimationFrame(loop);
         return;
       }
       loopRunning = true;
       drawSingleFrame();
       afterDraw(loop);
     };
+
+    const resumeLoopIfNeeded = () => {
+      if (disposed || isLoopPaused()) return;
+      if (propsRef.current.isEmptyInfrastructure && !propsRef.current.showCrowd) {
+        requestRender(true);
+        return;
+      }
+      if (!loopRunning) {
+        prevMs = performance.now();
+        loop();
+      }
+    };
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          const nextVisible = entry ? entry.isIntersecting || entry.intersectionRatio > 0 : true;
+          if (nextVisible === inViewport) return;
+          inViewport = nextVisible;
+          if (inViewport) {
+            resumeLoopIfNeeded();
+          } else {
+            loopRunning = false;
+            cancelAnimationFrame(rafId);
+            clearTimeout(pollTimerId);
+          }
+        },
+        { threshold: 0.02 }
+      );
+      intersectionObserver.observe(container);
+    }
+
+    const handleVisibilityChange = () => {
+      pageVisible = !document.hidden;
+      if (pageVisible) {
+        resumeLoopIfNeeded();
+      } else {
+        loopRunning = false;
+        cancelAnimationFrame(rafId);
+        clearTimeout(pollTimerId);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     controls.addEventListener('change', () => {
       if (propsRef.current.isEmptyInfrastructure && !propsRef.current.showCrowd) {
@@ -5838,11 +5918,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       if (!rect || rect.width < 10 || rect.height < 10) return;
       viewportW = rect.width;
       viewportH = rect.height;
+      perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
+      renderer.setPixelRatio(perfProfile.pixelRatio);
       perspCamera.aspect = viewportW / viewportH;
       perspCamera.updateProjectionMatrix();
       syncOrthoFrustum(propsRef.current.cameraMode);
       renderer.setSize(viewportW, viewportH, false);
-      requestRender();
+      requestRender(true);
     });
     resizeObserver.observe(container);
 
@@ -5851,6 +5933,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       cancelAnimationFrame(rafId);
       clearTimeout(pollTimerId);
       resizeObserver.disconnect();
+      intersectionObserver?.disconnect();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       controls.dispose();
       disposeObjectTree(stadiumGroup, protectedTextures);
       disposeObjectTree(playersGroup, protectedTextures);

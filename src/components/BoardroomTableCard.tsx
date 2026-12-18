@@ -18,6 +18,10 @@ import {
   startPacedDioramaLoop,
 } from '../utils/celDioramaHelpers';
 import { ClubLogo } from './ClubLogo';
+import {
+  computeResponsiveOrthoFrustumHeight,
+  readBrowserDioramaViewportProfile,
+} from '../utils/mobilePerfProfile';
 
 interface BoardroomTableCardProps {
   club: any;
@@ -520,18 +524,19 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    let perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: perfProfile.antialias,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.25 : 2));
+    renderer.setPixelRatio(perfProfile.pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x131b2e, 1);
 
-    const initW = Math.max(container.clientWidth, 320);
-    const initH = Math.max(container.clientHeight, 260);
+    const initW = Math.max(container.clientWidth, 240);
+    const initH = Math.max(container.clientHeight, 200);
     renderer.setSize(initW, initH, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -556,11 +561,12 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     const initialPreset = getCameraPreset(cameraModeRef.current);
     let currentFrustum = initialPreset.frustum;
     const aspect = initW / Math.max(1, initH);
+    const initResponsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, aspect, 1.35);
     const orthoCam = new THREE.OrthographicCamera(
-      (-currentFrustum * aspect) / 2,
-      (currentFrustum * aspect) / 2,
-      currentFrustum / 2,
-      -currentFrustum / 2,
+      (-initResponsiveFrustum * aspect) / 2,
+      (initResponsiveFrustum * aspect) / 2,
+      initResponsiveFrustum / 2,
+      -initResponsiveFrustum / 2,
       -40,
       120
     );
@@ -936,13 +942,16 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
 
     const updateSize = () => {
       const w = Math.max(container.clientWidth, 240);
-      const h = Math.max(container.clientHeight, 220);
+      const h = Math.max(container.clientHeight, 200);
+      perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
+      renderer.setPixelRatio(perfProfile.pixelRatio);
       renderer.setSize(w, h, false);
       const asp = w / Math.max(1, h);
-      orthoCam.left = (-currentFrustum * asp) / 2;
-      orthoCam.right = (currentFrustum * asp) / 2;
-      orthoCam.top = currentFrustum / 2;
-      orthoCam.bottom = -currentFrustum / 2;
+      const responsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, asp, 1.35);
+      orthoCam.left = (-responsiveFrustum * asp) / 2;
+      orthoCam.right = (responsiveFrustum * asp) / 2;
+      orthoCam.top = responsiveFrustum / 2;
+      orthoCam.bottom = -responsiveFrustum / 2;
       orthoCam.updateProjectionMatrix();
     };
 
@@ -950,42 +959,51 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     ro?.observe(container);
     window.addEventListener('resize', updateSize);
 
-    const stopLoop = startPacedDioramaLoop(renderer, isSoftwareGl, (dt, elapsed) => {
-      if (transitionActiveRef.current) {
-        const lerpAlpha = 1 - Math.exp(-6.5 * dt);
-        orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
-        controls.target.lerp(targetLookRef.current, lerpAlpha);
-        currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
-        const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
-        orthoCam.left = (-currentFrustum * asp) / 2;
-        orthoCam.right = (currentFrustum * asp) / 2;
-        orthoCam.top = currentFrustum / 2;
-        orthoCam.bottom = -currentFrustum / 2;
-        orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
-        orthoCam.updateProjectionMatrix();
+    const stopLoop = startPacedDioramaLoop(
+      renderer,
+      isSoftwareGl,
+      (dt, elapsed) => {
+        if (transitionActiveRef.current) {
+          const lerpAlpha = 1 - Math.exp(-6.5 * dt);
+          orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
+          controls.target.lerp(targetLookRef.current, lerpAlpha);
+          currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
+          const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
+          const responsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, asp, 1.35);
+          orthoCam.left = (-responsiveFrustum * asp) / 2;
+          orthoCam.right = (responsiveFrustum * asp) / 2;
+          orthoCam.top = responsiveFrustum / 2;
+          orthoCam.bottom = -responsiveFrustum / 2;
+          orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
+          orthoCam.updateProjectionMatrix();
 
-        if (
-          orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
-          controls.target.distanceTo(targetLookRef.current) < 0.04
-        ) {
-          transitionActiveRef.current = false;
+          if (
+            orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
+            controls.target.distanceTo(targetLookRef.current) < 0.04
+          ) {
+            transitionActiveRef.current = false;
+          }
         }
+
+        // Subtle living boardroom gestures (nodding & turning toward speaker)
+        headPivots.forEach((hp, idx) => {
+          hp.rotation.y = Math.sin(elapsed * 0.9 + idx * 1.4) * 0.14;
+          hp.rotation.x = Math.sin(elapsed * 1.7 + idx * 0.9) * 0.06;
+        });
+
+        lampGlowMeshes.forEach((lm, idx) => {
+          const mat = lm.material as THREE.MeshToonMaterial;
+          mat.emissiveIntensity = 0.58 + Math.sin(elapsed * 2.2 + idx) * 0.08;
+        });
+
+        controls.update();
+        renderer.render(scene, orthoCam);
+      },
+      {
+        container,
+        getTargetFrameIntervalMs: () => perfProfile.targetFrameIntervalMs,
       }
-
-      // Subtle living boardroom gestures (nodding & turning toward speaker)
-      headPivots.forEach((hp, idx) => {
-        hp.rotation.y = Math.sin(elapsed * 0.9 + idx * 1.4) * 0.14;
-        hp.rotation.x = Math.sin(elapsed * 1.7 + idx * 0.9) * 0.06;
-      });
-
-      lampGlowMeshes.forEach((lm, idx) => {
-        const mat = lm.material as THREE.MeshToonMaterial;
-        mat.emissiveIntensity = 0.58 + Math.sin(elapsed * 2.2 + idx) * 0.08;
-      });
-
-      controls.update();
-      renderer.render(scene, orthoCam);
-    });
+    );
 
     return () => {
       stopLoop();
@@ -1010,20 +1028,14 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
       data-testid="board-table-stage"
       data-board-directors={String(boardModel.directorCount)}
       data-board-mood={boardModel.boardMood}
-      className="relative w-full rounded-[24px] overflow-hidden bg-[#131B2E] shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-black/[0.06] select-none"
+      className="relative w-full rounded-[20px] sm:rounded-[24px] overflow-hidden bg-white sm:bg-[#131B2E] shadow-[0_8px_26px_rgba(15,23,42,0.06)] sm:shadow-[0_14px_36px_rgba(15,23,42,0.12)] border border-black/[0.06] select-none flex flex-col sm:block"
     >
-      <div
-        ref={mountRef}
-        data-camera={camera}
-        className="relative w-full h-[336px] sm:h-[365px] lg:h-[348px] xl:h-[364px] cursor-grab active:cursor-grabbing"
-      />
-
-      {/* Top-Left Executive Suite Badge */}
-      <div className="absolute inset-x-0 top-0 z-20 p-2.5 sm:p-3.5 flex items-start justify-between gap-2.5 pointer-events-none">
+      {/* MOBILE (< 640px) DOCKED EXECUTIVE SUITE HEADER (keeps 3D boardroom 100% unobstructed) */}
+      <div className="sm:hidden bg-white px-3 py-2.5 border-b border-black/[0.06] flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onOpenBoardExpectations}
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-[18px] sm:rounded-[20px] px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-[0_10px_28px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-2.5 min-w-0 max-w-[84%] sm:max-w-[360px] text-left transition cursor-pointer touch-manipulation"
+          className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer touch-manipulation"
           title="Review Board Mandate & Expectations"
         >
           <ClubLogo
@@ -1034,62 +1046,23 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
             color2={clubColor2}
             logo={clubLogo}
             fallbackLogo={clubFallbackLogo}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain shrink-0"
+            className="w-7 h-7 rounded-lg object-contain shrink-0"
           />
           <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.12em] text-[#525866] block truncate">
+            <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-[#525866] block truncate">
               Executive Suite · {managerName}
             </span>
-            <h2 className="text-[12px] sm:text-[14px] font-bold text-[#14161D] leading-tight truncate">
+            <h2 className="text-[13px] font-bold text-[#14161D] leading-tight truncate">
               {clubShortName} Board of Governors
             </h2>
           </div>
         </button>
-      </div>
-
-      {/* Bottom Floating Camera Pill (Iso | Front | Trophies | Top) & Mood/Trust Status Pill */}
-      <div className="absolute inset-x-0 bottom-0 z-20 p-2.5 sm:p-3.5 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
-        <div
-          role="group"
-          aria-label="Boardroom Camera Angle"
-          className="pointer-events-auto bg-white/95 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
-        >
-          <span className="hidden sm:inline text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
-            Camera
-          </span>
-          {(
-            [
-              { id: 'isometric', label: 'Iso', aria: 'Isometric boardroom camera' },
-              { id: 'headtable', label: 'Front', aria: 'Head of table camera' },
-              { id: 'trophies', label: 'Trophies', aria: 'Trophy cabinet camera' },
-              { id: 'topdown', label: 'Top', aria: 'Top-down boardroom camera' },
-            ] as const
-          ).map((cam) => {
-            const isActive = camera === cam.id;
-            return (
-              <button
-                key={cam.id}
-                type="button"
-                onClick={() => setCamera(cam.id)}
-                aria-label={cam.aria}
-                aria-pressed={isActive}
-                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
-                  isActive
-                    ? 'bg-[#18191F] text-white shadow-xs'
-                    : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
-                }`}
-              >
-                {cam.label}
-              </button>
-            );
-          })}
-        </div>
 
         <button
           type="button"
           onClick={onOpenImpact}
           aria-label={`Board mood ${boardModel.moodLabel}, Trust ${effectiveTrust}%`}
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3 sm:px-3.5 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-2 text-[11px] font-semibold text-[#14161D] transition cursor-pointer whitespace-nowrap touch-manipulation"
+          className="px-2.5 py-1 rounded-full bg-[#F3F1EC] flex items-center gap-1.5 text-[11px] font-semibold text-[#14161D] shrink-0 cursor-pointer touch-manipulation tabular-nums"
         >
           <span
             aria-hidden="true"
@@ -1101,12 +1074,146 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
                 : 'bg-rose-500'
             }`}
           />
-          <span className="truncate max-w-[120px] sm:max-w-none">{boardModel.moodLabel}</span>
-          <span aria-hidden="true" className="text-[#8A8F9D]">
-            ·
-          </span>
-          <span className="font-bold tabular-nums">Trust {effectiveTrust}%</span>
+          <span>{effectiveTrust}%</span>
         </button>
+      </div>
+
+      {/* SINGLE 3D BOARDROOM VIEWPORT */}
+      <div className="relative w-full h-[228px] sm:h-[365px] lg:h-[348px] xl:h-[364px] bg-[#131B2E] overflow-hidden">
+        <div
+          ref={mountRef}
+          data-camera={camera}
+          className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+        />
+
+        {/* TABLET & DESKTOP (>= 640px) Top-Left Executive Suite Badge */}
+        <div className="hidden sm:flex absolute inset-x-0 top-0 z-20 p-3.5 items-start justify-between gap-2.5 pointer-events-none">
+          <button
+            type="button"
+            onClick={onOpenBoardExpectations}
+            className="pointer-events-auto bg-white/95 hover:bg-white rounded-[20px] px-3.5 py-2.5 shadow-[0_10px_28px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-2.5 min-w-0 max-w-[360px] text-left transition cursor-pointer touch-manipulation"
+            title="Review Board Mandate & Expectations"
+          >
+            <ClubLogo
+              club={club}
+              name={clubFullName}
+              clubId={clubId}
+              color={clubColor}
+              color2={clubColor2}
+              logo={clubLogo}
+              fallbackLogo={clubFallbackLogo}
+              className="w-8 h-8 rounded-lg object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#525866] block truncate">
+                Executive Suite · {managerName}
+              </span>
+              <h2 className="text-[14px] font-bold text-[#14161D] leading-tight truncate">
+                {clubShortName} Board of Governors
+              </h2>
+            </div>
+          </button>
+        </div>
+
+        {/* TABLET & DESKTOP (>= 640px) Bottom Floating Camera Pill & Mood/Trust Status Pill */}
+        <div className="hidden sm:flex absolute inset-x-0 bottom-0 z-20 p-3.5 flex-wrap items-end justify-between gap-2 pointer-events-none">
+          <div
+            role="group"
+            aria-label="Boardroom Camera Angle"
+            className="pointer-events-auto bg-white/95 rounded-full px-2.5 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
+          >
+            <span className="text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
+              Camera
+            </span>
+            {(
+              [
+                { id: 'isometric', label: 'Iso', aria: 'Isometric boardroom camera' },
+                { id: 'headtable', label: 'Front', aria: 'Head of table camera' },
+                { id: 'trophies', label: 'Trophies', aria: 'Trophy cabinet camera' },
+                { id: 'topdown', label: 'Top', aria: 'Top-down boardroom camera' },
+              ] as const
+            ).map((cam) => {
+              const isActive = camera === cam.id;
+              return (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => setCamera(cam.id)}
+                  aria-label={cam.aria}
+                  aria-pressed={isActive}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                    isActive
+                      ? 'bg-[#18191F] text-white shadow-xs'
+                      : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                  }`}
+                >
+                  {cam.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenImpact}
+            aria-label={`Board mood ${boardModel.moodLabel}, Trust ${effectiveTrust}%`}
+            className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3.5 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-2 text-[11px] font-semibold text-[#14161D] transition cursor-pointer whitespace-nowrap touch-manipulation"
+          >
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                effectiveTrust >= 65
+                  ? 'bg-emerald-500'
+                  : effectiveTrust >= 40
+                  ? 'bg-amber-500'
+                  : 'bg-rose-500'
+              }`}
+            />
+            <span>{boardModel.moodLabel}</span>
+            <span aria-hidden="true" className="text-[#8A8F9D]">
+              ·
+            </span>
+            <span className="font-bold tabular-nums">Trust {effectiveTrust}%</span>
+          </button>
+        </div>
+      </div>
+
+      {/* MOBILE (< 640px) DOCKED CAMERA BAR & MOOD */}
+      <div className="sm:hidden bg-white px-2.5 py-2 border-t border-black/[0.06] flex items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label="Boardroom Camera Angle"
+          className="bg-[#F3F1EC] rounded-full p-0.5 flex items-center gap-0.5 overflow-x-auto hide-scrollbar"
+        >
+          {(
+            [
+              { id: 'isometric', label: 'Iso', aria: 'Isometric boardroom camera' },
+              { id: 'headtable', label: 'Front', aria: 'Head of table camera' },
+              { id: 'trophies', label: 'Trophies', aria: 'Trophy cabinet camera' },
+              { id: 'topdown', label: 'Top', aria: 'Top-down boardroom camera' },
+            ] as const
+          ).map((cam) => {
+            const isActive = camera === cam.id;
+            return (
+              <button
+                key={`mob-${cam.id}`}
+                type="button"
+                onClick={() => setCamera(cam.id)}
+                aria-label={cam.aria}
+                aria-pressed={isActive}
+                className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                  isActive ? 'bg-[#18191F] text-white' : 'text-[#374151]'
+                }`}
+              >
+                {cam.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="text-[10px] font-semibold text-[#525866] truncate shrink-0 max-w-[105px]">
+          {boardModel.moodLabel}
+        </span>
       </div>
     </section>
   );

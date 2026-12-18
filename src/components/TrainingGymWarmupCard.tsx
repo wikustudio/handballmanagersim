@@ -27,6 +27,10 @@ import {
   resolveActiveSponsorBrands,
 } from '../utils/sponsorBranding';
 import { ArenaSponsorPanel, resolveArenaSponsorSignage } from '../utils/arenaLifeSimulation';
+import {
+  computeResponsiveOrthoFrustumHeight,
+  readBrowserDioramaViewportProfile,
+} from '../utils/mobilePerfProfile';
 
 interface TrainingGymWarmupCardProps {
   analytics: CourtsideAnalytics;
@@ -473,18 +477,19 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    let perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: perfProfile.antialias,
       alpha: false,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.25 : 2));
+    renderer.setPixelRatio(perfProfile.pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x131b2e, 1);
 
-    const initW = Math.max(container.clientWidth, 320);
-    const initH = Math.max(container.clientHeight, 260);
+    const initW = Math.max(container.clientWidth, 240);
+    const initH = Math.max(container.clientHeight, 200);
     renderer.setSize(initW, initH, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -509,11 +514,12 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
     const startPreset = getCameraPreset(cameraModeRef.current);
     let currentFrustum = startPreset.frustum;
     const aspect = initW / Math.max(1, initH);
+    const initResponsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, aspect, 1.35);
     const orthoCam = new THREE.OrthographicCamera(
-      (-currentFrustum * aspect) / 2,
-      (currentFrustum * aspect) / 2,
-      currentFrustum / 2,
-      -currentFrustum / 2,
+      (-initResponsiveFrustum * aspect) / 2,
+      (initResponsiveFrustum * aspect) / 2,
+      initResponsiveFrustum / 2,
+      -initResponsiveFrustum / 2,
       -45,
       140
     );
@@ -785,13 +791,16 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
 
     const updateSize = () => {
       const w = Math.max(container.clientWidth, 240);
-      const h = Math.max(container.clientHeight, 220);
+      const h = Math.max(container.clientHeight, 200);
+      perfProfile = readBrowserDioramaViewportProfile(isSoftwareGl);
+      renderer.setPixelRatio(perfProfile.pixelRatio);
       renderer.setSize(w, h, false);
       const asp = w / Math.max(1, h);
-      orthoCam.left = (-currentFrustum * asp) / 2;
-      orthoCam.right = (currentFrustum * asp) / 2;
-      orthoCam.top = currentFrustum / 2;
-      orthoCam.bottom = -currentFrustum / 2;
+      const responsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, asp, 1.35);
+      orthoCam.left = (-responsiveFrustum * asp) / 2;
+      orthoCam.right = (responsiveFrustum * asp) / 2;
+      orthoCam.top = responsiveFrustum / 2;
+      orthoCam.bottom = -responsiveFrustum / 2;
       orthoCam.updateProjectionMatrix();
     };
 
@@ -799,59 +808,68 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
     ro?.observe(container);
     window.addEventListener('resize', updateSize);
 
-    const stopLoop = startPacedDioramaLoop(renderer, isSoftwareGl, (dt, elapsed) => {
-      if (transitionActiveRef.current) {
-        const lerpAlpha = 1 - Math.exp(-6.5 * dt);
-        orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
-        controls.target.lerp(targetLookRef.current, lerpAlpha);
-        currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
-        const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
-        orthoCam.left = (-currentFrustum * asp) / 2;
-        orthoCam.right = (currentFrustum * asp) / 2;
-        orthoCam.top = currentFrustum / 2;
-        orthoCam.bottom = -currentFrustum / 2;
-        orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
-        orthoCam.updateProjectionMatrix();
+    const stopLoop = startPacedDioramaLoop(
+      renderer,
+      isSoftwareGl,
+      (dt, elapsed) => {
+        if (transitionActiveRef.current) {
+          const lerpAlpha = 1 - Math.exp(-6.5 * dt);
+          orthoCam.position.lerp(targetPosRef.current, lerpAlpha);
+          controls.target.lerp(targetLookRef.current, lerpAlpha);
+          currentFrustum += (targetFrustumRef.current - currentFrustum) * lerpAlpha;
+          const asp = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
+          const responsiveFrustum = computeResponsiveOrthoFrustumHeight(currentFrustum, asp, 1.35);
+          orthoCam.left = (-responsiveFrustum * asp) / 2;
+          orthoCam.right = (responsiveFrustum * asp) / 2;
+          orthoCam.top = responsiveFrustum / 2;
+          orthoCam.bottom = -responsiveFrustum / 2;
+          orthoCam.zoom += (1 - orthoCam.zoom) * lerpAlpha;
+          orthoCam.updateProjectionMatrix();
 
-        if (
-          orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
-          controls.target.distanceTo(targetLookRef.current) < 0.04
-        ) {
-          transitionActiveRef.current = false;
+          if (
+            orthoCam.position.distanceTo(targetPosRef.current) < 0.06 &&
+            controls.target.distanceTo(targetLookRef.current) < 0.04
+          ) {
+            transitionActiveRef.current = false;
+          }
         }
+
+        // Advance deterministic shuttle warmup drill
+        const gm = scenePropsRef.current.gymModel;
+        warmupPhase = (warmupPhase + dt * 0.075 * gm.tempoFactor) % 1;
+        const frame = computeWarmupFrame(warmupPhase, gm.runnerCount);
+
+        frame.runners.forEach((r, idx) => {
+          const rig = runnerRigs[idx];
+          if (!rig) return;
+          const wx = r.u * (COURT_L / 2);
+          const wz = r.v * (COURT_W / 2);
+          rig.group.position.set(wx, 0.08 + r.strideZ * 1.9, wz);
+          rig.group.rotation.y = r.headingDir > 0 ? 0 : Math.PI;
+
+          const swing = Math.sin(elapsed * 10 * gm.tempoFactor + idx * 0.9) * (r.isGK ? 0.22 : 0.55);
+          rig.leftLeg.rotation.z = swing;
+          rig.rightLeg.rotation.z = -swing;
+          rig.leftArm.rotation.z = -swing * 0.85;
+          rig.rightArm.rotation.z = swing * 0.85;
+        });
+
+        frame.balls.forEach((b, idx) => {
+          const mesh = ballMeshes[idx];
+          if (!mesh) return;
+          mesh.position.set(b.u * (COURT_L / 2), 0.35 + b.z * 2.1, b.v * (COURT_W / 2));
+          mesh.rotation.x += dt * 4.5;
+          mesh.rotation.z += dt * 3.2;
+        });
+
+        controls.update();
+        renderer.render(scene, orthoCam);
+      },
+      {
+        container,
+        getTargetFrameIntervalMs: () => perfProfile.targetFrameIntervalMs,
       }
-
-      // Advance deterministic shuttle warmup drill
-      const gm = scenePropsRef.current.gymModel;
-      warmupPhase = (warmupPhase + dt * 0.075 * gm.tempoFactor) % 1;
-      const frame = computeWarmupFrame(warmupPhase, gm.runnerCount);
-
-      frame.runners.forEach((r, idx) => {
-        const rig = runnerRigs[idx];
-        if (!rig) return;
-        const wx = r.u * (COURT_L / 2);
-        const wz = r.v * (COURT_W / 2);
-        rig.group.position.set(wx, 0.08 + r.strideZ * 1.9, wz);
-        rig.group.rotation.y = r.headingDir > 0 ? 0 : Math.PI;
-
-        const swing = Math.sin(elapsed * 10 * gm.tempoFactor + idx * 0.9) * (r.isGK ? 0.22 : 0.55);
-        rig.leftLeg.rotation.z = swing;
-        rig.rightLeg.rotation.z = -swing;
-        rig.leftArm.rotation.z = -swing * 0.85;
-        rig.rightArm.rotation.z = swing * 0.85;
-      });
-
-      frame.balls.forEach((b, idx) => {
-        const mesh = ballMeshes[idx];
-        if (!mesh) return;
-        mesh.position.set(b.u * (COURT_L / 2), 0.35 + b.z * 2.1, b.v * (COURT_W / 2));
-        mesh.rotation.x += dt * 4.5;
-        mesh.rotation.z += dt * 3.2;
-      });
-
-      controls.update();
-      renderer.render(scene, orthoCam);
-    });
+    );
 
     return () => {
       stopLoop();
@@ -878,106 +896,169 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
       data-sponsor-count={String(activeSponsors.length)}
       data-sponsors={activeSponsors.map((s) => s.name).join('|')}
       data-kit-maker={kitMakerLabel || ''}
-      className="relative w-full rounded-[24px] bg-[#131B2E] border border-black/[0.06] shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden select-none min-h-[340px] sm:min-h-[380px] xl:min-h-[410px]"
+      className="relative w-full rounded-[20px] sm:rounded-[24px] bg-white sm:bg-[#131B2E] border border-black/[0.06] shadow-[0_8px_26px_rgba(15,23,42,0.06)] sm:shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden select-none flex flex-col sm:block sm:min-h-[380px] xl:min-h-[410px]"
     >
-      <div
-        ref={mountRef}
-        data-camera={camera}
-        className="absolute inset-0 w-full h-full block cursor-grab active:cursor-grabbing"
-      />
-
-      {/* MOBILE (< 640px) COMPACT TRAINING HALL BAR */}
-      <div className="relative z-10 p-2.5 flex sm:hidden pointer-events-none">
-        <div className="w-full pointer-events-auto bg-white/95 rounded-[18px] px-3 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenTeamModal?.(club)}
-            className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
-          >
-            <ClubLogo
-              club={club}
-              name={analytics.clubFullName}
-              clubId={analytics.clubId}
-              color={analytics.clubColor}
-              color2={analytics.clubColor2}
-              logo={analytics.clubLogo}
-              fallbackLogo={analytics.clubFallbackLogo}
-              className="w-5 h-5 rounded-md object-contain shrink-0"
-            />
-            <div className="min-w-0 leading-tight">
-              <h3 className="text-[12px] font-bold text-[#14161D] truncate">
-                {analytics.clubShortName} Training Hall
-              </h3>
-              <p className="text-[10px] text-[#686D7B] truncate">
-                Squad Warmup · {tactic}
-              </p>
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenTactics}
-            className="px-2.5 py-1 rounded-full bg-[#18191F] text-white text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Tactics
-          </button>
-        </div>
-      </div>
-
-      {/* TABLET & DESKTOP (>= 640px) FLOATING TRAINING HALL HEADER */}
-      <div className="relative z-10 p-3.5 hidden sm:flex items-start justify-between gap-2.5 pointer-events-none">
-        <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3.5 py-2.5 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] flex items-center gap-2.5 max-w-[340px]">
-          <button
-            type="button"
-            onClick={() => onOpenTeamModal?.(club)}
-            className="shrink-0 cursor-pointer hover:opacity-85 transition"
-            aria-label={`Inspect ${analytics.clubFullName}`}
-          >
-            <ClubLogo
-              club={club}
-              name={analytics.clubFullName}
-              clubId={analytics.clubId}
-              color={analytics.clubColor}
-              color2={analytics.clubColor2}
-              logo={analytics.clubLogo}
-              fallbackLogo={analytics.clubFallbackLogo}
-              className="w-7 h-7 rounded-md object-contain shrink-0"
-            />
-          </button>
-          <div className="min-w-0">
-            <h3 className="text-[14px] font-bold text-[#14161D] leading-tight truncate">
-              {analytics.clubShortName} Training Gym
+      {/* MOBILE (< 640px) DOCKED TRAINING HALL HEADER (keeps 3D gym 100% unobstructed) */}
+      <div className="sm:hidden bg-white px-3 py-2.5 border-b border-black/[0.06] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onOpenTeamModal?.(club)}
+          className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+        >
+          <ClubLogo
+            club={club}
+            name={analytics.clubFullName}
+            clubId={analytics.clubId}
+            color={analytics.clubColor}
+            color2={analytics.clubColor2}
+            logo={analytics.clubLogo}
+            fallbackLogo={analytics.clubFallbackLogo}
+            className="w-6 h-6 rounded-md object-contain shrink-0"
+          />
+          <div className="min-w-0 leading-tight">
+            <h3 className="text-[13px] font-bold text-[#14161D] truncate">
+              {analytics.clubShortName} Training Hall
             </h3>
-            <p className="text-[11px] text-[#686D7B] truncate">
-              Full-court shuttle warmup · {tactic}
+            <p className="text-[10px] text-[#686D7B] truncate">
+              {squadSize}/22 Active · {morale}% Morale · {tactic}
             </p>
           </div>
-        </div>
-
+        </button>
         <button
           type="button"
           onClick={onOpenTactics}
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-[18px] px-3.5 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] text-right shrink-0 tabular-nums transition cursor-pointer"
-          title="Open Coach & Tactical System"
+          className="px-3 py-1.5 rounded-full bg-[#18191F] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
         >
-          <div className="text-[13px] font-extrabold text-[#14161D] leading-tight">
-            {squadSize}/22 Active · {morale}% Morale
-          </div>
-          <div className="text-[10px] font-semibold text-[#686D7B]">
-            Change Tactical System →
-          </div>
+          Tactics
         </button>
       </div>
 
-      {/* BOTTOM FLOATING CAMERA SWITCHER & SQUAD TELEMETRY */}
-      <div className="absolute inset-x-0 bottom-0 z-30 p-2.5 sm:p-3.5 flex flex-wrap items-end justify-between gap-2 pointer-events-none">
+      {/* SINGLE 3D TRAINING GYM VIEWPORT */}
+      <div className="relative w-full h-[228px] sm:h-auto sm:min-h-[380px] xl:min-h-[410px] bg-[#131B2E] overflow-hidden">
+        <div
+          ref={mountRef}
+          data-camera={camera}
+          className="absolute inset-0 w-full h-full block cursor-grab active:cursor-grabbing"
+        />
+
+        {/* TABLET & DESKTOP (>= 640px) FLOATING TRAINING HALL HEADER */}
+        <div className="relative z-10 p-3.5 hidden sm:flex items-start justify-between gap-2.5 pointer-events-none">
+          <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3.5 py-2.5 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] flex items-center gap-2.5 max-w-[340px]">
+            <button
+              type="button"
+              onClick={() => onOpenTeamModal?.(club)}
+              className="shrink-0 cursor-pointer hover:opacity-85 transition"
+              aria-label={`Inspect ${analytics.clubFullName}`}
+            >
+              <ClubLogo
+                club={club}
+                name={analytics.clubFullName}
+                clubId={analytics.clubId}
+                color={analytics.clubColor}
+                color2={analytics.clubColor2}
+                logo={analytics.clubLogo}
+                fallbackLogo={analytics.clubFallbackLogo}
+                className="w-7 h-7 rounded-md object-contain shrink-0"
+              />
+            </button>
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-bold text-[#14161D] leading-tight truncate">
+                {analytics.clubShortName} Training Gym
+              </h3>
+              <p className="text-[11px] text-[#686D7B] truncate">
+                Full-court shuttle warmup · {tactic}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenTactics}
+            className="pointer-events-auto bg-white/95 hover:bg-white rounded-[18px] px-3.5 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.14)] border border-black/[0.06] text-right shrink-0 tabular-nums transition cursor-pointer"
+            title="Open Coach & Tactical System"
+          >
+            <div className="text-[13px] font-extrabold text-[#14161D] leading-tight">
+              {squadSize}/22 Active · {morale}% Morale
+            </div>
+            <div className="text-[10px] font-semibold text-[#686D7B]">
+              Change Tactical System →
+            </div>
+          </button>
+        </div>
+
+        {/* TABLET & DESKTOP (>= 640px) BOTTOM FLOATING CAMERA SWITCHER & SQUAD TELEMETRY */}
+        <div className="hidden sm:flex absolute inset-x-0 bottom-0 z-30 p-3.5 flex-wrap items-end justify-between gap-2 pointer-events-none">
+          <div
+            role="group"
+            aria-label="Gym Camera Angle"
+            className="pointer-events-auto bg-white/95 rounded-full px-2.5 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
+          >
+            <span className="text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
+              Camera
+            </span>
+            {(
+              [
+                { id: 'isometric', label: 'Iso', aria: 'Isometric gym camera' },
+                { id: 'endzone', label: 'Endzone', aria: 'Endzone gym camera' },
+                { id: 'topdown', label: 'Top', aria: 'Top-down gym camera' },
+              ] as const
+            ).map((cam) => {
+              const isActive = camera === cam.id;
+              return (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => setCamera(cam.id)}
+                  aria-label={cam.aria}
+                  aria-pressed={isActive}
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                    isActive
+                      ? 'bg-[#18191F] text-white shadow-xs'
+                      : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                  }`}
+                >
+                  {cam.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenOvr}
+            aria-label={`Inspect Squad OVR (${baseOvr} OVR, ${activeYouthCount}/${youthSlotLimit} Youth Slots)`}
+            className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-4 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
+          >
+            <div className="flex flex-col min-w-0">
+              <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
+                Squad Rating
+              </span>
+              <span className="text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
+                {baseOvr} OVR
+              </span>
+            </div>
+
+            <div className="h-5 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
+
+            <div className="flex flex-col shrink-0">
+              <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
+                U19 Pipeline
+              </span>
+              <span className="text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
+                {activeYouthCount}/{youthSlotLimit}
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* MOBILE (< 640px) DOCKED CAMERA BAR & SQUAD RATING */}
+      <div className="sm:hidden bg-white px-2.5 py-2 border-t border-black/[0.06] flex items-center justify-between gap-2">
         <div
           role="group"
           aria-label="Gym Camera Angle"
-          className="pointer-events-auto bg-white/95 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-1 shrink-0"
+          className="bg-[#F3F1EC] rounded-full p-0.5 flex items-center gap-0.5 shrink-0"
         >
-          <span className="hidden sm:inline text-[11px] font-semibold text-[#525866] pl-1.5 pr-1">
-            Camera
-          </span>
           {(
             [
               { id: 'isometric', label: 'Iso', aria: 'Isometric gym camera' },
@@ -988,15 +1069,13 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
             const isActive = camera === cam.id;
             return (
               <button
-                key={cam.id}
+                key={`mob-${cam.id}`}
                 type="button"
                 onClick={() => setCamera(cam.id)}
                 aria-label={cam.aria}
                 aria-pressed={isActive}
-                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
-                  isActive
-                    ? 'bg-[#18191F] text-white shadow-xs'
-                    : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                  isActive ? 'bg-[#18191F] text-white' : 'text-[#374151]'
                 }`}
               >
                 {cam.label}
@@ -1009,24 +1088,16 @@ export const TrainingGymWarmupCard: React.FC<TrainingGymWarmupCardProps> = ({
           type="button"
           onClick={onOpenOvr}
           aria-label={`Inspect Squad OVR (${baseOvr} OVR, ${activeYouthCount}/${youthSlotLimit} Youth Slots)`}
-          className="pointer-events-auto bg-white/95 hover:bg-white rounded-full px-3.5 sm:px-4 py-1.5 shadow-[0_10px_26px_rgba(15,23,42,0.16)] border border-black/[0.06] flex items-center gap-3 min-w-0 text-left transition cursor-pointer touch-manipulation"
+          className="flex items-center gap-2.5 text-right shrink-0 cursor-pointer touch-manipulation"
         >
-          <div className="flex flex-col min-w-0">
-            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
-              Squad Rating
-            </span>
-            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
-              {baseOvr} OVR
-            </span>
+          <div className="flex flex-col leading-tight">
+            <span className="text-[9px] font-medium text-[#686D7B]">OVR</span>
+            <span className="text-[12px] font-bold text-[#14161D] tabular-nums">{baseOvr}</span>
           </div>
-
-          <div className="h-5 w-px bg-black/[0.08] shrink-0" aria-hidden="true" />
-
-          <div className="flex flex-col shrink-0">
-            <span className="text-[9px] font-medium text-[#525866] whitespace-nowrap leading-none">
-              U19 Pipeline
-            </span>
-            <span className="text-[11px] sm:text-[12px] font-bold text-[#14161D] tabular-nums leading-tight whitespace-nowrap mt-0.5">
+          <div className="h-5 w-px bg-black/[0.08]" aria-hidden="true" />
+          <div className="flex flex-col leading-tight">
+            <span className="text-[9px] font-medium text-[#686D7B]">U19</span>
+            <span className="text-[12px] font-bold text-[#14161D] tabular-nums">
               {activeYouthCount}/{youthSlotLimit}
             </span>
           </div>

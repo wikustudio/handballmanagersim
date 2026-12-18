@@ -17,6 +17,7 @@ import { ALL_CLUBS } from '../data/clubsData';
 import { getOrGenerateRoadmap } from '../utils/roadmapManager';
 import { getLeagueSize } from '../engine/engine';
 import { useModalDismiss } from '../utils/modalUtils';
+import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
 
 interface SeasonFinishModalProps {
   clubsDb: Club[];
@@ -884,20 +885,23 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
   let trackedTier = clubStartTier;
   const seasonsWithResolvedTier = sortedClubHistory.map((h) => {
     let resolvedTier = (h.tier && h.tier > 1) ? h.tier : (trackedTier > 1 ? trackedTier : (h.tier || 1));
-    const isHistReserve = isReserveClub(h.clubName || seasonData.clubName);
-    const isPromoted = Boolean((h.promoted || (h.pos <= 2 && resolvedTier > 1) || (h.nextTier && h.nextTier < resolvedTier)) && !(resolvedTier === 2 && isHistReserve));
-    const isRelegated = Boolean(h.relegated || (!(h as any).survived && h.nextTier && h.nextTier > resolvedTier));
-    
+    const outcome = resolveSeasonHistoryOutcome(
+      { ...h, tier: resolvedTier },
+      { fallbackCountry: h.country || country }
+    );
+    const isRelegated = outcome.relegated;
+    const isPromoted = !isRelegated && outcome.promoted;
+
     // If the season resulted in promotion, the played division could not have been top flight Tier 1
     if (isPromoted && resolvedTier <= 1) {
       resolvedTier = 2;
     }
 
     // Update trackedTier for next season
-    if (isPromoted && resolvedTier > 1) {
-      trackedTier = Math.max(1, resolvedTier - 1);
-    } else if (isRelegated && resolvedTier < maxTier) {
+    if (isRelegated && resolvedTier < maxTier) {
       trackedTier = Math.min(maxTier, resolvedTier + 1);
+    } else if (isPromoted && resolvedTier > 1) {
+      trackedTier = Math.max(1, resolvedTier - 1);
     } else {
       trackedTier = resolvedTier;
     }

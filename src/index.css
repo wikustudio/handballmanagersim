@@ -486,6 +486,21 @@ html.courtside-theme .fixed.inset-0 :is(
   html {
     font-size: 94%;
   }
+  .courtside-card {
+    border-radius: 20px;
+  }
+}
+
+/* 2. Mobile GPU Performance: replace costly full-screen backdrop-blur over WebGL with crisp high-contrast scrim */
+@media (max-width: 767px) {
+  .fixed.inset-0[class*="backdrop-blur"],
+  html.courtside-theme .fixed.inset-0[class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: rgba(15, 23, 42, 0.72);
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
 }
 
 /* 3. Stable Viewport Height */
@@ -494,9 +509,12 @@ html.courtside-theme .fixed.inset-0 :is(
   .h-screen { height: 100svh; }
 }
 
-/* 4. iOS Safari Form Zoom Guard */
-input, select, textarea {
-  font-size: 16px !important;
+/* 4. iOS Safari Form Zoom Guard (scoped to mobile text fields so compact pill <select> controls stay sharp) */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea {
+    font-size: 16px;
+  }
 }
 
 /* 5. Touch Latency Optimization */

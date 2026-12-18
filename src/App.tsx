@@ -22,6 +22,7 @@ import { preloadClubAssets } from './utils/assetPreloader';
 import { initCrashReporter } from './utils/crashReporter';
 import { SEO } from './components/SEO';
 import { CourtsideNavTab } from './components/CourtsideWorkspace';
+import { resolveSeasonHistoryOutcome, scopeMovementsToYear } from './utils/seasonHistoryOutcome';
 
 const serializeTrophiesKey = (t?: any): string => {
   if (!t || typeof t !== 'object') return '';
@@ -245,35 +246,29 @@ export default function App() {
           needsUpdate = true;
         }
 
-        const canPromoteFromTier = seasonTier > 1 && !(seasonTier === 2 && isReserveClub(clubName));
-        const hasPromoMovement = (h.universeMovements || []).some(
-          (m: any) => m && m.type === 'promotion' && (
-            (updated.clubId !== undefined && String(m.clubId) === String(updated.clubId)) ||
-            (m.clubName && m.clubName.trim().toLowerCase() === clubName.trim().toLowerCase())
-          )
+        const scopedYearMovements = scopeMovementsToYear(updated.universeMovements, updated.year);
+        if (
+          Array.isArray(updated.universeMovements) &&
+          scopedYearMovements.length !== updated.universeMovements.length
+        ) {
+          updated.universeMovements = scopedYearMovements;
+          needsUpdate = true;
+        }
+
+        const resolvedOutcome = resolveSeasonHistoryOutcome(
+          {
+            ...updated,
+            tier: seasonTier,
+            universeMovements: scopedYearMovements,
+          },
+          {
+            fallbackCountry: updated.country || cCountry,
+            ignoreLegacyPromotedFlag: divTableTier !== undefined && divTableTier !== h.tier,
+          }
         );
-        const isPromoted = Boolean(
-          canPromoteFromTier && (
-            hasPromoMovement ||
-            (divTableTier !== undefined && divTableTier !== h.tier ? false : h.promoted) ||
-            h.pos <= 2
-          )
-        );
-        const numTeamsInSeason = getLeagueSize(seasonTier, updated.country || 'GER');
-        const dropThreshold = Math.max(1, numTeamsInSeason - 1);
-        const isFinancialDrop = Boolean((h as any).bankrupt || (h as any).financialRelegation);
-        const canBeSportingRelegated = (h.pos || 0) >= Math.max(2, dropThreshold - 1);
-        const isRelegated = Boolean(
-          !isPromoted &&
-          seasonTier < maxTier && (
-            isFinancialDrop ||
-            (canBeSportingRelegated && (
-              h.relegated ||
-              (!(h as any).survived && h.nextTier && h.nextTier > seasonTier) ||
-              (!(h as any).survived && (h.pos || 0) >= dropThreshold)
-            ))
-          )
-        );
+
+        const isPromoted = resolvedOutcome.promoted;
+        const isRelegated = resolvedOutcome.relegated;
 
         if (updated.promoted !== isPromoted) {
           updated.promoted = isPromoted;
@@ -285,11 +280,7 @@ export default function App() {
           needsUpdate = true;
         }
 
-        let nextTier = isPromoted && seasonTier > 1
-          ? seasonTier - 1
-          : isRelegated && seasonTier < maxTier
-          ? seasonTier + 1
-          : seasonTier;
+        const nextTier = resolvedOutcome.nextTier;
 
         if (updated.nextTier !== nextTier) {
           updated.nextTier = nextTier;

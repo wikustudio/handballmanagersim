@@ -129,7 +129,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
               transition={{ type: 'spring', damping: 25, stiffness: 350 }}
               role="region"
               aria-label="Privacy & Performance Preferences"
-              className={`rounded-[22px] p-4 sm:p-5 relative overflow-hidden ${
+              className={`rounded-[20px] sm:rounded-[22px] p-3.5 sm:p-5 relative overflow-hidden ${
                 isCourtside
                   ? 'bg-white border border-black/[0.08] shadow-[0_18px_45px_rgba(15,23,42,0.16)] text-[#14161D]'
                   : 'bg-[#12131b]/95 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.85)] text-zinc-200'
@@ -137,7 +137,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
             >
               {/* VIEW 1: Main Compact Pop-Up */}
               {viewMode === 'main' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2 sm:space-y-2.5">
                   {/* Top Bar: Label on Left, Close on Right */}
                   <div className="flex items-center justify-between gap-2">
                     <span
@@ -161,9 +161,9 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
                     </button>
                   </div>
 
-                  {/* Heading */}
+                  {/* Heading (full on sm+, compact inline copy on mobile to stay under sticky height cap) */}
                   <h3
-                    className={`text-sm sm:text-base font-bold tracking-tight leading-snug ${
+                    className={`hidden sm:block text-base font-bold tracking-tight leading-snug ${
                       isCourtside ? 'text-[#14161D]' : 'font-black text-white'
                     }`}
                   >
@@ -172,21 +172,26 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
 
                   {/* Body Text */}
                   <p
-                    className={`text-[12px] leading-relaxed font-normal ${
+                    className={`text-[11.5px] sm:text-[12px] leading-snug sm:leading-relaxed font-normal ${
                       isCourtside ? 'text-[#525866]' : 'text-[11px] text-zinc-300'
                     }`}
                   >
-                    We use anonymous analytics to understand visitor engagement with Handball Manager Sim and optimize site performance. In accordance with GDPR, tracking activates only with your consent.
+                    <span className="sm:hidden">
+                      Optional anonymous analytics help improve performance. Tracking only activates with your consent.
+                    </span>
+                    <span className="hidden sm:inline">
+                      We use anonymous analytics to understand visitor engagement with Handball Manager Sim and optimize site performance. In accordance with GDPR, tracking activates only with your consent.
+                    </span>
                   </p>
 
                   {/* Bottom Action Row */}
-                  <div className="pt-1.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                  <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-2.5">
                     {/* Left: Pill Buttons */}
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={handleAcceptAll}
-                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                        className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs transition active:scale-95 cursor-pointer whitespace-nowrap ${
                           isCourtside
                             ? 'bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold shadow-xs'
                             : 'bg-white hover:bg-zinc-200 text-black font-extrabold text-[11px] shadow'
@@ -199,7 +204,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
                       <button
                         type="button"
                         onClick={handleRejectNonEssential}
-                        className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-full border text-xs transition active:scale-95 cursor-pointer text-center whitespace-nowrap ${
+                        className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 rounded-full border text-xs transition active:scale-95 cursor-pointer text-center whitespace-nowrap ${
                           isCourtside
                             ? 'bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border-black/[0.06] font-semibold'
                             : 'bg-white/10 hover:bg-white/15 text-zinc-200 border-white/15 font-bold text-[11px]'

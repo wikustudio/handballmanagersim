@@ -28,6 +28,7 @@ import {
 import { calculateMatchdayAttendance } from './attendanceEngine';
 import { getClubStartingAttendance } from '../data/realLifeAttendance';
 import { ArenaVenueCustomConfig } from '../types';
+import { resolveStandingZone, StandingZoneType } from './standingZones';
 export type { ArenaColorScheme };
 import { getContinentalCupNames } from './regionHelpers';
 import { buildClubHeritageTimeline } from './clubHeritageHistory';
@@ -72,6 +73,7 @@ export interface AdjacentStandingItem {
   pts: number;
   isUser: boolean;
   statusMarker?: string;
+  zone?: StandingZoneType;
 }
 
 
@@ -190,6 +192,8 @@ export interface CourtsideAnalytics {
   arenaName: string;
   stadiumCapacity: number;
   leagueName: string;
+  leagueTier: number;
+  leagueCountry: string;
   gamesPlayed: number;
   winRatePct: string;
   recordLabel: string;
@@ -198,6 +202,7 @@ export interface CourtsideAnalytics {
   leagueSize: number;
   lastFive: FormSlot[];
   adjacentStandings: AdjacentStandingItem[];
+  fullStandings: AdjacentStandingItem[];
   executiveRatings: {
     ovr: number;
     maxOvrCap: number;
@@ -645,6 +650,9 @@ export function buildTrophyCollectionSummary(state: GameState): TrophyCollection
     );
   };
 
+  const pendingSc = state?.pendingSupercupTrophies?.sc || 0;
+  const activeSeasonYear = state?.year;
+
   allRecordedMovements
     .filter((m) => isCurrentClubMovement(m) && m.type === 'intl_cup')
     .forEach((m) => {
@@ -652,7 +660,8 @@ export function buildTrophyCollectionSummary(state: GameState): TrophyCollection
       const yr = m.year;
       const isManagedYear = currentClubYears.has(yr);
       if (isSupercupMovement(m)) {
-        if (!isManagedYear && !countedCupYears.sc.has(yr)) {
+        const isCoveredByPending = pendingSc > 0 && activeSeasonYear !== undefined && yr === activeSeasonYear;
+        if (!isManagedYear && !isCoveredByPending && !countedCupYears.sc.has(yr)) {
           countedCupYears.sc.add(yr);
           extraSc++;
         }
@@ -730,8 +739,6 @@ export function buildTrophyCollectionSummary(state: GameState): TrophyCollection
         }
       }
     });
-
-  const pendingSc = state?.pendingSupercupTrophies?.sc || 0;
 
   const sumTopLeague = (rows: any[]) =>
     rows.reduce((sum, h) => {
@@ -1023,20 +1030,13 @@ const STAR_SURNAMES_BY_COUNTRY: Record<string, string[]> = {
   SWE: ['Gottfridsson', 'Claar', 'Wanne', 'Palicka'],
 };
 
-export function sliceAdjacentStandings(
-  fullTable: TableRow[],
+export function mapStandingRows(
+  rows: TableRow[],
   clubRegistry: any[],
-  windowSize: number = 9
+  zoneCtx?: { tier: number; country: string; leagueSize: number }
 ): AdjacentStandingItem[] {
-  if (!Array.isArray(fullTable) || fullTable.length === 0) return [];
-  const count = Math.min(windowSize, fullTable.length);
-  const userIdx = fullTable.findIndex((r) => r.isUser);
-  const anchorIdx = userIdx >= 0 ? userIdx : 0;
-  const half = Math.floor(count / 2);
-  const start = Math.max(0, Math.min(fullTable.length - count, anchorIdx - half));
-  const slice = fullTable.slice(start, start + count);
-
-  return slice.map((row) => {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  return rows.map((row) => {
     const matched =
       clubRegistry.find(
         (c) =>
@@ -1048,6 +1048,17 @@ export function sliceAdjacentStandings(
           (row.id !== undefined && String(c.id) === String(row.id)) ||
           (c.name && row.name && c.name.toLowerCase() === row.name.toLowerCase())
       );
+
+    const zone = zoneCtx
+      ? resolveStandingZone({
+          pos: row.pos,
+          leagueSize: zoneCtx.leagueSize,
+          tier: zoneCtx.tier,
+          country: zoneCtx.country,
+          clubName: row.name,
+          statusMarker: row.statusMarker,
+        })
+      : undefined;
 
     return {
       pos: row.pos,
@@ -1066,8 +1077,25 @@ export function sliceAdjacentStandings(
       pts: row.pts || 0,
       isUser: Boolean(row.isUser),
       statusMarker: row.statusMarker,
+      zone,
     };
   });
+}
+
+export function sliceAdjacentStandings(
+  fullTable: TableRow[],
+  clubRegistry: any[],
+  windowSize: number = 9,
+  zoneCtx?: { tier: number; country: string; leagueSize: number }
+): AdjacentStandingItem[] {
+  if (!Array.isArray(fullTable) || fullTable.length === 0) return [];
+  const count = Math.min(windowSize, fullTable.length);
+  const userIdx = fullTable.findIndex((r) => r.isUser);
+  const anchorIdx = userIdx >= 0 ? userIdx : 0;
+  const half = Math.floor(count / 2);
+  const start = Math.max(0, Math.min(fullTable.length - count, anchorIdx - half));
+  const slice = fullTable.slice(start, start + count);
+  return mapStandingRows(slice, clubRegistry, zoneCtx);
 }
 
 function buildPartialStandingsTable(
@@ -1368,7 +1396,13 @@ export function buildCourtsideAnalytics(
     rankPos = fullLeagueTable.find((r) => r.isUser)?.pos || 1;
   }
 
-  const adjacentStandings = sliceAdjacentStandings(fullLeagueTable, registryPool, 9);
+  const zoneCtx = {
+    tier: effectiveTier,
+    country,
+    leagueSize: fullLeagueTable.length || leagueSize,
+  };
+  const fullStandings = mapStandingRows(fullLeagueTable, registryPool, zoneCtx);
+  const adjacentStandings = sliceAdjacentStandings(fullLeagueTable, registryPool, 9, zoneCtx);
 
   const winRateNum = gamesPlayed > 0 ? ((wins + draws * 0.5) / gamesPlayed) * 100 : 0;
   const winRatePct = gamesPlayed > 0 ? winRateNum.toFixed(1) : '0.0';
@@ -1932,6 +1966,8 @@ export function buildCourtsideAnalytics(
     arenaName: deriveArenaName(clubName, country, club),
     stadiumCapacity: stadiumCap,
     leagueName,
+    leagueTier: effectiveTier,
+    leagueCountry: country,
     gamesPlayed,
     winRatePct,
     recordLabel,
@@ -1940,6 +1976,7 @@ export function buildCourtsideAnalytics(
     leagueSize,
     lastFive,
     adjacentStandings,
+    fullStandings,
     executiveRatings,
     coachSummary,
     splits: {

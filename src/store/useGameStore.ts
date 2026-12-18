@@ -21,6 +21,7 @@ import { computeYouthPromotionOvrGain, computeEliteDynastyDecay, getTotalYouthPr
 import { applyMatchdayCallModifiers, MatchdayCallId } from '../utils/matchdayEngagement';
 import { computeSeasonArchiveAttendance } from '../utils/attendanceEngine';
 import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
+import { scopeMovementsToYear } from '../utils/seasonHistoryOutcome';
 
 export const getInitialBoardExpectations = (club?: Club, worldClubsArg: Record<string, Club> = {}) => {
     const cClub = club || defaultFallbackClub;
@@ -2474,7 +2475,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         if (history.length > 0) {
             const updatedLastHist = { ...history[history.length - 1] };
             updatedLastHist.nextTier = newTier;
-            updatedLastHist.universeMovements = updatedMovements;
+            updatedLastHist.universeMovements = scopeMovementsToYear(updatedMovements, updatedLastHist.year ?? moveYear);
             if (newTier > oldTier) {
                 updatedLastHist.relegated = true;
                 updatedLastHist.promoted = false;
@@ -3781,10 +3782,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             boardExpectsSuccess = true;
         }
         
+        const preRelegationOvr = typeof state.club?.baseOvr === 'number' ? state.club.baseOvr : club.baseOvr;
         if (club.tier === 1 && (club.baseOvr >= 85 || isGiant || (boardExpectsSuccess && club.baseOvr >= 80))) {
             boardTargetPos = 1;
             boardExpectation = "Win Championships & European Silverware";
-        } else if (relegated && club.baseOvr >= nextLeagueAvg + 2) {
+        } else if (relegated && (club.baseOvr >= nextLeagueAvg || (preRelegationOvr >= nextLeagueAvg + 4 && club.baseOvr >= nextLeagueAvg - 1))) {
             // Relegated teams that retained a strong core must bounce back
             boardTargetPos = 2;
             boardExpectation = "Immediate Promotion Bounce-Back";

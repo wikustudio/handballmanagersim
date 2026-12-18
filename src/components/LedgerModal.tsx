@@ -359,8 +359,8 @@ export const LedgerModal: React.FC<LedgerModalProps> = ({ state, lang, onClose }
                     </div>
                    <div className="grid grid-cols-3 gap-1.5 pt-1">
                      {slots.map(s => (
-                       <div key={s.key} className="px-2 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex flex-col justify-between gap-0.5 min-w-0 overflow-hidden">
-                         <span className="text-[10px] uppercase tracking-wider text-zinc-500 truncate block">
+                       <div key={s.key} className="px-1.5 sm:px-2 py-1.5 rounded-lg bg-black/30 border border-white/[0.06] flex flex-col justify-between gap-0.5 min-w-0 overflow-hidden">
+                         <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-normal sm:tracking-wider text-zinc-500 truncate block">
                            {s.label}
                          </span>
                          <span className="text-[11px] font-semibold text-zinc-200 truncate block">

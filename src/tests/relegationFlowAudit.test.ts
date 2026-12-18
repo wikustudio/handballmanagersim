@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
 import { generateLeagueTable, getDecisionDayStandingsSlice } from '../utils/leagueTableGenerator';
 import { ALL_CLUBS } from '../data/clubsData';
 import { Club } from '../types';
@@ -214,10 +215,19 @@ console.log('--- RUNNING RELEGATION & DECISION DAY PLAYOFF AUDIT ---');
     'App.tsx must preserve recorded h.tier and divisionTables tier'
   );
 
-  // 3. App.tsx must guard sporting relegation against top-half / title-winning positions (canBeSportingRelegated)
+  // 3. App.tsx must guard sporting relegation against top-half / title-winning positions via resolveSeasonHistoryOutcome
   assert(
-    appSource.includes('const canBeSportingRelegated = (h.pos || 0) >= Math.max(2, dropThreshold - 1);'),
-    'App.tsx must prevent title winners from being flagged as relegated by stale nextTier'
+    appSource.includes('resolveSeasonHistoryOutcome('),
+    'App.tsx must use resolveSeasonHistoryOutcome to reconcile season promotion/relegation outcomes'
+  );
+  const titleWinnerOutcome = resolveSeasonHistoryOutcome(
+    { pos: 1, tier: 1, nextTier: 4, relegated: false, country: 'GER', clubName: 'SC Magdeburg' } as any,
+    { fallbackCountry: 'GER', sameClubNextSeasonTier: 1 }
+  );
+  assert.strictEqual(
+    titleWinnerOutcome.relegated,
+    false,
+    'Title winner must never be flagged as relegated by stale nextTier'
   );
 
   // 4. Dashboard.tsx post-season sync effect must only run when bankruptcyPending transitions true -> false

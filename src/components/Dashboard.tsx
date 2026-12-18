@@ -9,6 +9,7 @@ import { isReserveClub } from "../data/gameConstants";
 import { getLeagueSize } from "../engine/engine";
 import { calculateKeyMatchWinProb } from "../engine/matchOdds";
 import { evaluateClubAtmosphereOvr } from "../utils/clubAtmosphereOvr";
+import { scopeMovementsToYear } from "../utils/seasonHistoryOutcome";
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from "../utils/modManager";
 import { generateLeagueTable, getDecisionDayStandingsSlice } from "../utils/leagueTableGenerator";
 import { getBroadcastingPackage } from "../data/broadcastingPackages";
@@ -1064,7 +1065,7 @@ export function Dashboard({
     const newMorale = Math.min(100, Math.max(10, (store.club.morale || 50) + moraleDelta));
 
     const scNotif = {
-      id: Math.random().toString(),
+      id: `supercup-${Math.random().toString(36).slice(2)}`,
       type: (userWon ? 'celebration' : 'info') as 'celebration' | 'info',
       category: 'cup' as const,
       title: userWon ? `${currentMatch.title.toUpperCase()} CHAMPIONS!` : `${currentMatch.title.toUpperCase()} RUNNER-UP`,
@@ -2392,11 +2393,11 @@ export function Dashboard({
         consecutiveTitles: useGameStore.getState().consecutiveTitles ?? result.consecutiveTitles ?? state.consecutiveTitles ?? 0,
         relegated: isRelegatedVal,
         survived: isSurvivedVal,
-        promoted: Boolean(result.promoted || targetNextTier < playedTier),
+        promoted: Boolean(!isRelegatedVal && (result.promoted || targetNextTier < playedTier)),
         isSacked: Boolean(result.isSacked || useGameStore.getState().isSacked),
       };
       const isRelegated = isRelegatedVal && !result.survived && (mappedData.tier < maxTier);
-      const isPromoted = mappedData.nextTier < mappedData.tier;
+      const isPromoted = !isRelegated && mappedData.nextTier < mappedData.tier;
 
       if (isRelegated) {
         setStagedSeasonResultData(mappedData);
@@ -3507,12 +3508,12 @@ export function Dashboard({
                       trophiesThisYear: { ...currentTrophies, ...titleSilverware },
                       pos: 1,
                       rivalName: match.rivalName,
-                      universeMovements: updatedMovements,
+                      universeMovements: scopeMovementsToYear(updatedMovements, latestHistList[lastIdx]?.year ?? matchSeasonYear),
                       ...(pendingSeasonResult?.seasonStats ? {
                           rivalPts: pendingSeasonResult.seasonStats.pts - 1,
                           rivalGd: Math.max(1, pendingSeasonResult.seasonStats.gf - pendingSeasonResult.seasonStats.ga - 5)
                       } : {}),
-                      ...(canDeciderPromote ? { nextTier: newTier, promoted: true } : { nextTier: originalTier, promoted: false })
+                      ...(canDeciderPromote ? { nextTier: newTier, promoted: true, relegated: false } : { nextTier: originalTier, promoted: false, relegated: false })
                   };
                   delete (latestHistList[lastIdx] as any).finalTable;
                   fullFinalTable = generateLeagueTable(storeNow, clubsDb, originalTier, latestHistList[lastIdx]);
@@ -3626,8 +3627,9 @@ export function Dashboard({
                          ...latestHistAfterPromo[lastIdx],
                          pos: earnedPos,
                          promoted: canPlayoffPromote,
+                         relegated: false,
                          ...(canPlayoffPromote ? { nextTier: newTier } : { nextTier: originalTier }),
-                         universeMovements: storeNow.universeMovements
+                         universeMovements: scopeMovementsToYear(storeNow.universeMovements, latestHistAfterPromo[lastIdx]?.year ?? matchSeasonYear)
                      };
                      delete (latestHistAfterPromo[lastIdx] as any).finalTable;
                      const fullFinalTable = generateLeagueTable(storeNow, clubsDb, originalTier, latestHistAfterPromo[lastIdx]);
@@ -3775,6 +3777,7 @@ export function Dashboard({
                          wins: pendingSeasonResult.seasonStats.wins,
                          losses: pendingSeasonResult.seasonStats.losses,
                          relegated: false,
+                         promoted: false,
                          survived: true,
                          nextTier: originalTier,
                          ...(isCrossTierPlayoffWin ? {} : {
@@ -3782,7 +3785,7 @@ export function Dashboard({
                              rivalPts: survivedRivalPts,
                              rivalGd: Math.min((pendingSeasonResult.seasonStats.gf || 0) - (pendingSeasonResult.seasonStats.ga || 0) - 4, -10),
                          }),
-                         universeMovements: storeNow.universeMovements
+                         universeMovements: scopeMovementsToYear(storeNow.universeMovements, latestHistAfterSurvive[lastIdx]?.year ?? matchSeasonYear)
                      };
 
                      let fullFinalTable: any[];
@@ -4118,7 +4121,7 @@ export function Dashboard({
                          rivalName: match.rivalName,
                          rivalPts: pendingSeasonResult.seasonStats.pts + 1,
                          rivalGd: Math.max(1, pendingSeasonResult.seasonStats.gf - pendingSeasonResult.seasonStats.ga + 5),
-                         universeMovements: storeNow.universeMovements,
+                         universeMovements: scopeMovementsToYear(storeNow.universeMovements, baseTargetHist?.year ?? matchSeasonYear),
                          ...(newTrophiesThisYear ? { trophiesThisYear: newTrophiesThisYear } : {})
                      };
                      delete (history[lastIdx] as any).finalTable; // Purge stale table before regeneration!
@@ -4226,8 +4229,9 @@ export function Dashboard({
                          ...latestHistAfterLoss[lastIdx],
                          pos: 3,
                          promoted: false,
+                         relegated: false,
                          nextTier: originalTier,
-                         universeMovements: storeNow.universeMovements
+                         universeMovements: scopeMovementsToYear(storeNow.universeMovements, latestHistAfterLoss[lastIdx]?.year ?? matchSeasonYear)
                      };
                      delete (latestHistAfterLoss[lastIdx] as any).finalTable;
                      const fullFinalTable = generateLeagueTable(storeNow, clubsDb, originalTier, latestHistAfterLoss[lastIdx]);
@@ -4272,6 +4276,7 @@ export function Dashboard({
                      latestHistAfterReleg[lastIdx] = {
                          ...latestHistAfterReleg[lastIdx],
                          relegated: true,
+                         promoted: false,
                          survived: false,
                          nextTier: newTier,
                          ...(isCrossTierPlayoffLoss ? {} : {
@@ -4279,7 +4284,7 @@ export function Dashboard({
                              rivalPts: pendingSeasonResult.seasonStats.pts + 1,
                              rivalGd: Math.max(pendingSeasonResult.seasonStats.gf - pendingSeasonResult.seasonStats.ga + 4, -5),
                          }),
-                         universeMovements: storeNow.universeMovements
+                         universeMovements: scopeMovementsToYear(storeNow.universeMovements, latestHistAfterReleg[lastIdx]?.year ?? matchSeasonYear)
                      };
 
                      // Generate and cache authentic final table with relegation outcome
@@ -4320,6 +4325,7 @@ export function Dashboard({
                      pendingSeasonResult.nextTier = newTier;
                      pendingSeasonResult.clubTier = originalTier;
                      pendingSeasonResult.relegated = true;
+                     pendingSeasonResult.promoted = false;
                      pendingSeasonResult.survived = false;
                      if (newTier > 1) {
                          pendingSeasonResult.euroStatus = null;
@@ -5391,6 +5397,14 @@ export function Dashboard({
                 ? 'Continue to European Finals'
                 : queuedSuperGlobeMatches.length > 0
                 ? 'Continue to Super Globe'
+                : (String(activeCelebrationToast?.id || '').startsWith('supercup-') ||
+                    /(supercup|super cup|superpokal|superkup|supercoppa|supertaca|supertaça|supercopa|szuperkupa|superpuchar|supercupa|supercupen|troph[eé]e des champions|meistarakeppni)/i.test(
+                      `${activeCelebrationToast?.title || ''} ${activeCelebrationToast?.message || ''}`
+                    )) &&
+                  !pendingSeasonResult &&
+                  !stagedSeasonResultData &&
+                  !seasonResultData
+                ? 'Continue to Season'
                 : 'Complete Season'
             }
         />

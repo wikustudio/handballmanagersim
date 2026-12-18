@@ -14,6 +14,7 @@ import {
   TrophyIconKind,
 } from '../utils/courtsideStats';
 import { buildClubHeritageTimeline } from '../utils/clubHeritageHistory';
+import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
 
 interface SeasonHistoryTableProps {
   state: GameState;
@@ -264,13 +265,13 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
     >
       {/* Table Header Bar */}
       <div
-        className={`flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b shrink-0 ${
+        className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-2 px-4 sm:px-5 py-3.5 border-b shrink-0 ${
           isLight ? 'border-black/[0.05]' : 'border-white/[0.05]'
         }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {isLight ? (
-            <h2 className="text-[15px] font-bold tracking-tight text-[#14161D] truncate">
+            <h2 className="text-[15px] font-bold tracking-tight text-[#14161D] whitespace-nowrap">
               Season &amp; Club History
             </h2>
           ) : (
@@ -586,7 +587,8 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                   {state.club?.name || 'Current Club'}
                 </span>
                 <span className={`text-[10px] truncate ${isLight ? 'text-[#525866]' : 'text-zinc-400'}`}>
-                  Current campaign in progress · Tier {state.club?.tier || 1}
+                  <span className="sm:hidden">Season in progress · Tier {state.club?.tier || 1}</span>
+                  <span className="hidden sm:inline">Current campaign in progress · Tier {state.club?.tier || 1}</span>
                 </span>
               </div>
             </button>
@@ -597,7 +599,7 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
               <button
                 type="button"
                 onClick={onOpenStandings}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-[#EAE8E1] border border-black/[0.06] text-[#14161D] text-[10px] font-semibold transition cursor-pointer"
+                className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-white hover:bg-[#EAE8E1] border border-black/[0.06] text-[#14161D] text-[10px] font-semibold transition cursor-pointer"
               >
                 Table →
               </button>
@@ -636,45 +638,24 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
             const originalIndex = historyLength - 1 - reversedIndex;
             const isLast = originalIndex === historyLength - 1;
 
-            let nextTier = h.tier;
-            let sameClubNextSeason = false;
-
+            let observedNextSeasonTier: number | undefined;
             if (isLast) {
-              sameClubNextSeason = state.club.name === h.clubName;
-              if (sameClubNextSeason) {
-                nextTier = state.club.tier;
+              if (state.club.name === h.clubName) {
+                observedNextSeasonTier = state.club.tier;
               }
             } else {
               const nextHistoryItem = activeHistoryRows[originalIndex + 1];
-              sameClubNextSeason = nextHistoryItem.clubName === h.clubName;
-              if (sameClubNextSeason) {
-                nextTier = nextHistoryItem.tier;
+              if (nextHistoryItem && nextHistoryItem.clubName === h.clubName) {
+                observedNextSeasonTier = nextHistoryItem.tier;
               }
             }
 
-            let isPromoted = Boolean(h.promoted);
-            let isRelegated = Boolean(h.relegated);
-
-            if (sameClubNextSeason) {
-              isPromoted = isPromoted || nextTier < h.tier;
-              isRelegated = isRelegated || nextTier > h.tier;
-            } else {
-              const histCountry = h.country || state.club?.country || 'GER';
-              const leagueSize = (h as any).leagueSize || getLeagueSize(h.tier, histCountry);
-              const maxTierForCountry = getMaxTier(histCountry);
-              const dropCutoff = Math.max(1, leagueSize - 1);
-              const isReservePromoBarred = h.tier === 2 && isReserveClub(h.clubName);
-              if (h.tier > 1 && !isReservePromoBarred && (h.pos <= 2 || (h.pos === 3 && h.promoted))) {
-                isPromoted = true;
-              } else if (
-                h.tier < maxTierForCountry &&
-                h.pos >= dropCutoff &&
-                !(h as any).survived &&
-                h.relegated !== false
-              ) {
-                isRelegated = true;
-              }
-            }
+            const resolvedOutcome = resolveSeasonHistoryOutcome(h as any, {
+              fallbackCountry: h.country || state.club?.country || 'GER',
+              sameClubNextSeasonTier: observedNextSeasonTier,
+            });
+            const isRelegated = resolvedOutcome.relegated;
+            const isPromoted = !isRelegated && resolvedOutcome.promoted;
 
             const cleanHistoryName = (h.clubName || '').toLowerCase().replace(/[\.\s\-]/g, '');
             const isCurrentClub = Boolean(
@@ -830,18 +811,7 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                           C
                         </span>
                       )}
-                      {isPromoted && (
-                        <span
-                          className={`px-1.5 py-0.2 rounded border text-[10px] font-bold uppercase ${
-                            isLight
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                          }`}
-                        >
-                          ↑ PROMOTED
-                        </span>
-                      )}
-                      {isRelegated && (
+                      {isRelegated ? (
                         <span
                           className={`px-1.5 py-0.2 rounded border text-[10px] font-bold uppercase ${
                             isLight
@@ -851,7 +821,17 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                         >
                           ↓ RELEGATED
                         </span>
-                      )}
+                      ) : isPromoted ? (
+                        <span
+                          className={`px-1.5 py-0.2 rounded border text-[10px] font-bold uppercase ${
+                            isLight
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                          }`}
+                        >
+                          ↑ PROMOTED
+                        </span>
+                      ) : null}
                       {h.bankrupt && (
                         <span
                           className={`px-1.5 py-0.2 rounded border text-[10px] font-bold uppercase ${

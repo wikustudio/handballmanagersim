@@ -9,6 +9,11 @@ import { isAnyModActive } from '../utils/modManager';
 import { getAlmanacEntries, getAlmanacAvailableYears, AlmanacCompetitionFilter } from '../data/almanacHistory';
 import { ClubLogo } from './ClubLogo';
 import { useModalDismiss } from '../utils/modalUtils';
+import {
+  getStandingZoneLegend,
+  resolveStandingZone,
+  STANDING_ZONE_STYLES,
+} from '../utils/standingZones';
 
 interface LeagueTableModalProps {
   embedded?: boolean;
@@ -674,10 +679,16 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
 
               <div className={`w-full min-w-[290px] flex-1 min-h-0 overflow-y-auto custom-scrollbar ${embedded ? '' : 'sm:max-h-[60vh]'} overscroll-contain`}>
                 {tableData.map((r, i) => {
-                const isPromo = i < 2 || r.statusMarker === 'P';
-                const isPlayoff = r.statusMarker === 'PO' || (hasPromotionPlayoffs && i >= 2 && i < 6);
-                const isRelegation = !isMaxTier && (r.statusMarker === 'R' || i >= tableData.length - 2);
                 const isPlayer = (r.isUser || r.name === state.club.name) && normalizeCountry(state.club.country || 'GER') === normalizeCountry(selectedCountry);
+                const zoneKey = resolveStandingZone({
+                  pos: r.pos,
+                  leagueSize: tableData.length,
+                  tier: effectiveTier,
+                  country: currentCountry,
+                  clubName: r.name,
+                  statusMarker: r.statusMarker,
+                });
+                const zoneMeta = STANDING_ZONE_STYLES[zoneKey];
                 
                 const rowBg = isPlayer
                   ? 'bg-sky-500/[0.08] text-white font-medium'
@@ -686,26 +697,22 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
                 return (
                   <div
                     key={`${r.name}-${i}`}
+                    data-standing-zone={zoneKey}
                     className={`group relative flex items-center py-1.5 sm:py-2.5 px-2 sm:px-3 border-b border-white/[0.03] transition-colors ${rowBg}`}
                   >
-                    {/* Status indicator line */}
-                    <div className={`absolute left-0 top-0 bottom-0 w-1 opacity-90 ${
-                      isPlayer 
-                        ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]'
-                        : isPromo && isTier1 ? 'bg-amber-400'
-                        : isPromo && !isTier1 ? 'bg-emerald-400'
-                        : isPlayoff ? 'bg-amber-400'
-                        : isRelegation ? 'bg-rose-500'
-                        : 'bg-transparent'
-                    }`} />
-
-                    <div className={`w-6 sm:w-8 text-center font-mono font-semibold text-[11px] sm:text-xs shrink-0 tabular-nums ${
-                      isPlayer ? 'text-sky-300 font-semibold'
-                      : isPromo ? (isTier1 ? 'text-amber-400' : 'text-emerald-400')
-                      : isRelegation ? 'text-rose-400'
-                      : 'text-zinc-500'
-                    }`}>
-                      {r.pos}.
+                    <div className="w-7 sm:w-8 flex items-center justify-center shrink-0">
+                      <span
+                        title={zoneKey !== 'none' ? zoneMeta.label : undefined}
+                        className={`w-6 h-5 rounded-md font-mono font-semibold text-[11px] sm:text-xs flex items-center justify-center tabular-nums ${
+                          zoneKey !== 'none'
+                            ? zoneMeta.badgeLightClass
+                            : isPlayer
+                            ? 'text-sky-300 font-semibold'
+                            : 'text-zinc-500'
+                        }`}
+                      >
+                        {r.pos}
+                      </span>
                     </div>
 
                     <div className="flex-1 flex items-center gap-1.5 sm:gap-2 overflow-hidden px-1.5 sm:px-2 min-w-0">
@@ -768,15 +775,20 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
         </div>
 
           {/* Table Legend */}
-          <div className="mt-1.5 sm:mt-2.5 bg-[#10121a] rounded-xl px-2 py-1 sm:p-2 border border-white/[0.04] flex flex-wrap gap-x-3 sm:gap-x-4 gap-y-0.5 sm:gap-y-1 justify-center text-[9px] sm:text-[10px] text-zinc-400 font-medium shrink-0">
-            <div className="flex items-center gap-1"><span className="text-amber-400 font-semibold">(C)</span> <span className="sm:hidden">Champ</span><span className="hidden sm:inline">{isTier1 ? 'Champions (EHF CL)' : 'Champions (Promoted)'}</span></div>
-            {!isTier1 && <div className="flex items-center gap-1"><span className="text-emerald-400 font-semibold">(P)</span> <span className="sm:hidden">Promoted</span><span className="hidden sm:inline">Direct Promotion (1st-2nd)</span></div>}
-            {(hasPromotionPlayoffs || selectedTier > 1 || currentCountry === 'ESP' || currentCountry === 'SUI') && (
-              <div className="flex items-center gap-1"><span className="text-amber-300 font-semibold">(PO)</span> <span className="sm:hidden">Playoff</span><span className="hidden sm:inline">Playoff Contender</span></div>
+          <div className="mt-1.5 sm:mt-2.5 bg-[#10121a] rounded-xl px-2.5 py-1.5 sm:p-2 border border-white/[0.04] flex flex-wrap gap-x-3 sm:gap-x-4 gap-y-1 justify-center text-[10px] text-zinc-400 font-medium shrink-0">
+            {getStandingZoneLegend(effectiveTier, currentCountry, tableData.length || 18).map((item) => (
+              <div key={item.zone} className="flex items-center gap-1.5 whitespace-nowrap">
+                <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-[3px] shrink-0 ${item.swatchClass}`} />
+                <span className="sm:hidden">{item.shortLabel}</span>
+                <span className="hidden sm:inline">{item.label}</span>
+              </div>
+            ))}
+            {isMaxTier && (
+              <div className="flex items-center gap-1 text-zinc-500 font-medium whitespace-nowrap">
+                <span className="sm:hidden">No Relegation</span>
+                <span className="hidden sm:inline">Division Floor (No Relegation)</span>
+              </div>
             )}
-            {isTier1 && <div className="flex items-center gap-1"><span className="text-sky-400 font-semibold">(Q)</span> <span className="sm:hidden">Euro</span><span className="hidden sm:inline">European Qualification</span></div>}
-            {!isMaxTier && <div className="flex items-center gap-1"><span className="text-rose-400 font-semibold">(R)</span> <span className="sm:hidden">Relegated</span><span className="hidden sm:inline">Relegation Drop Zone</span></div>}
-            {isMaxTier && <div className="flex items-center gap-1"><span className="text-zinc-500 font-medium">🛡️</span> <span className="sm:hidden">Floor</span><span className="hidden sm:inline">Division Floor (No Relegation)</span></div>}
           </div>
         </div>
       )}

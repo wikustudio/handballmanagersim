@@ -56,8 +56,11 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
   const isChampionsLeague = !isSurvived && !isRelegated && rawMsg.includes('Champions League');
   const isEuroLeague = !isSurvived && !isRelegated && (rawMsg.includes('Euro League') || rawMsg.includes('European League'));
   const isEuropeanCup = !isSurvived && !isRelegated && (rawMsg.includes('European Cup') || rawMsg.includes('ECL'));
+  const isSupercup = !isSurvived && !isRelegated && /(supercup|super cup|superpokal|superkup|supercoppa|supertaca|supertaça|supercopa|szuperkupa|superpuchar|supercupa|supercupen|troph[eé]e des champions|meistarakeppni)/i.test(
+    `${rawMsg} ${toast.title || ''} ${toast.subtitle || ''}`
+  );
   const isPlatinum = !isSurvived && !isRelegated && (isSuperGlobe || isChampionsLeague || isEuroLeague || isEuropeanCup || toast.category === 'euro');
-  const isCup = !isSurvived && !isRelegated && (toast.category === 'cup' || (!isPlatinum && (rawMsg.includes('Pokal') || rawMsg.includes('Amateurcup') || rawMsg.includes('Cup') || rawMsg.includes('CUP'))));
+  const isCup = !isSurvived && !isRelegated && (isSupercup || toast.category === 'cup' || (!isPlatinum && (rawMsg.includes('Pokal') || rawMsg.includes('Amateurcup') || rawMsg.includes('Cup') || rawMsg.includes('CUP'))));
   const isMagicCup = Boolean(toast.subtitle?.includes('Magic Cup') || rawMsg.includes('Magic Cup'));
   const isPlayoffDefeat = !isRelegated && !isSurvived && Boolean(
     rawMsg.toLowerCase().includes('defeat') ||
@@ -361,6 +364,7 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
     if (isSuperGlobe) return 'WORLD CHAMPIONS!';
     if (isChampionsLeague) return 'CHAMPIONS OF EUROPE!';
     if (isEuroLeague || isEuropeanCup) return 'EUROPEAN GLORY!';
+    if (isSupercup) return 'SUPERCUP GLORY!';
     if (isCup) return 'CUP GLORY!';
     if (isRunnerUp) return 'RUNNER UP';
     if (isPromotion && !isWinner) return 'PROMOTION TRIUMPH!';
@@ -397,6 +401,7 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
     if (isSuperGlobe) return 'IHF WORLD SHOWPIECE · FINAL';
     if (isChampionsLeague) return 'EHF CHAMPIONS LEAGUE · FINAL';
     if (isEuroLeague || isEuropeanCup) return 'EUROPEAN SHOWPIECE · FINAL';
+    if (isSupercup) return 'SUPERCUP OPENER · SHOWPIECE';
     if (isCup) return 'NATIONAL CUP · FINAL FOUR';
     if (isRunnerUp) return isPromotion ? 'PROMOTION CONFIRMED · RUNNER-UP' : 'OFFICIAL RUNNER-UP';
     if (isWinner) return toast.category === 'decision_day' ? 'DECISION DAY · LEAGUE CHAMPIONS' : 'LEAGUE CHAMPIONSHIP · TROPHY PRESENTATION';
@@ -536,6 +541,10 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
               <>
                 European silverware raised high! <strong className="text-white font-semibold">{state?.club?.name}</strong> triumphs on the continental stage, hoisting the prestigious <strong className="text-amber-300 font-semibold">{formattedTrophyName}</strong> in front of ecstatic fans!
               </>
+            ) : isSupercup ? (
+              <>
+                Season-opening silverware! <strong className="text-white font-semibold">{state?.club?.name}</strong> triumphs in the curtain-raiser, hoisting the prestigious <strong className="text-amber-300 font-semibold">{formattedTrophyName}</strong> to kick off the campaign in front of ecstatic supporters!
+              </>
             ) : isCup ? (
               <>
                 Cup final triumph! <strong className="text-white font-semibold">{state?.club?.name}</strong> captures silverware in the showpiece event, hoisting the prestigious <strong className="text-amber-300 font-semibold">{formattedTrophyName}</strong> in front of ecstatic travelling supporters!
@@ -580,19 +589,19 @@ export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast
             </div>
           )}
 
-          {/* Domestic Cup Final Showcase Card */}
+          {/* Domestic Cup / Supercup Final Showcase Card */}
           {isCup && !isMagicCup && !isSurvived && (
             <div className="w-full mt-2 mb-2 bg-amber-500/[0.04] rounded-2xl p-3 sm:p-3.5 border border-amber-500/20 text-center shadow-sm">
               <div className="text-[10px] font-mono uppercase tracking-widest text-amber-300 font-semibold flex items-center justify-center gap-1.5 pb-1 mb-1 border-b border-white/[0.04]">
                 <i className="fas fa-shield-halved text-amber-400" />
-                <span>FINAL FOUR · CUP TRIUMPH</span>
+                <span>{isSupercup ? 'SUPERCUP · SEASON OPENER TRIUMPH' : 'FINAL FOUR · CUP TRIUMPH'}</span>
                 <i className="fas fa-shield-halved text-amber-400" />
               </div>
               <div className="text-base sm:text-lg font-semibold text-white tracking-tight py-1">
                 {state?.club?.name}
               </div>
               <div className="text-xs text-zinc-300 font-normal">
-                {toast.subtitle || 'Silverware secured in the national cup final'}
+                {toast.subtitle || (isSupercup ? 'Silverware secured in the season opener' : 'Silverware secured in the national cup final')}
               </div>
             </div>
           )}
