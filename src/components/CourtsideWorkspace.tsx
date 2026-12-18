@@ -90,6 +90,7 @@ interface CourtsideWorkspaceProps {
   isRelegationFight?: boolean;
   simulateDisabled?: boolean;
   isSimulatingLive?: boolean;
+  pauseBackground3D?: boolean;
   simulationPhase?: 'first_half' | 'second_half' | 'full' | 'idle';
   totalMatchdays?: number;
   onSimulationComplete?: () => void;
@@ -141,6 +142,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   isRelegationFight = false,
   simulateDisabled = false,
   isSimulatingLive = false,
+  pauseBackground3D = false,
   simulationPhase = 'full',
   totalMatchdays = 34,
   onSimulationComplete,
@@ -462,7 +464,16 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
   const academyLevel = state.club?.academyLevel || 1;
   const medicalLevel = state.club?.medicalLevel || 1;
-  const activeYouthCount = (state.youthPipeline || []).filter((p) => !p.isLoanedOut).length;
+  const activeYouthCohort = (state.youthPipeline || []).filter((p) => !p.isLoanedOut);
+  const activeYouthCount = activeYouthCohort.length;
+  const youthBidsCount = activeYouthCohort.filter((p) => Boolean(p.poachInterest)).length;
+  const youthRiskCount = activeYouthCohort.filter(
+    (p) =>
+      Boolean(p.poachInterest) ||
+      (p.age || 16) >= 19 ||
+      ((p.timer || 0) <= 0 && (p.seasonsReady || 0) >= 1) ||
+      (p.commitment ?? 80) < 60
+  ).length;
   const youthSlotLimit = getAcademySlotLimit(academyLevel);
   const isScoutDirector = state.directorArchetype === 'Scout / Youth Developer';
   const academyCost = getAcademyUpgradeCost(academyLevel, state.club?.tier || 1, country, isScoutDirector);
@@ -915,9 +926,27 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                             title={analytics.leagueName}
                           />
                           <div className="min-w-0">
-                            <h2 className="text-[15px] font-bold tracking-tight text-[#14161D]">
-                              Standings
-                            </h2>
+                            <div className="flex items-center gap-1.5">
+                              <h2 className="text-[15px] font-bold tracking-tight text-[#14161D]">
+                                Standings
+                              </h2>
+                              <span
+                                data-testid="standings-matchday-badge"
+                                className={`text-[10px] font-bold tabular-nums px-1.5 py-[1px] rounded-md ${
+                                  isSimulatingLive
+                                    ? 'bg-[#FDF1EE] text-[#B9381E]'
+                                    : analytics.gamesPlayed > 0
+                                    ? 'bg-[#F2F0EB] text-[#374151]'
+                                    : 'bg-[#F2F0EB] text-[#686D7B]'
+                                }`}
+                              >
+                                {analytics.gamesPlayed <= 0
+                                  ? `0/${analytics.totalGames}`
+                                  : analytics.gamesPlayed >= analytics.totalGames
+                                  ? `Final`
+                                  : `MD ${analytics.gamesPlayed}/${analytics.totalGames}`}
+                              </span>
+                            </div>
                             <p className="text-[10px] text-[#525866] truncate">
                               {analytics.leagueName}
                             </p>
@@ -1072,9 +1101,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 simState={state}
                 tactic={state.tactic || 'Balanced 6-0'}
                 isFirstHalf={isFirstHalf}
-                hasSupercup={Boolean(supercupMatch && isFirstHalf)}
-                supercupTitle={supercupMatch?.title}
-                supercupMatch={supercupMatch}
+                hasSupercup={Boolean(supercupMatch && isFirstHalf && analytics.selectedYear === state.year)}
+                supercupTitle={analytics.selectedYear === state.year ? supercupMatch?.title : undefined}
+                supercupMatch={analytics.selectedYear === state.year ? supercupMatch : undefined}
                 isRelegationFight={isRelegationFight}
                 mediaPressureScore={mediaScore}
                 disabled={simulateDisabled}
@@ -1105,6 +1134,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 onOpenPressRoom={onOpenPressRoom}
                 onOpenArena={() => onShowArenaOverview('market')}
                 onSelectMatchdayCall={(callId) => useGameStore.getState().setMatchdayCall(callId)}
+                paused={pauseBackground3D}
               />
             </div>
 
@@ -1507,10 +1537,33 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onShowYouth}
-                    className="bg-[#F5F4F0] hover:bg-[#E7E4DC] rounded-[12px] p-2.5 flex flex-col items-start text-left min-w-0 transition cursor-pointer"
-                    title="Open Youth Academy & U19 Pipeline"
+                    className={`rounded-[12px] p-2.5 flex flex-col items-start text-left min-w-0 transition cursor-pointer ${
+                      youthBidsCount > 0
+                        ? 'bg-[#FDF1EE] hover:bg-[#F9E3DD] ring-1 ring-[#D94E32]/25'
+                        : youthRiskCount > 0
+                        ? 'bg-[#FBF6EA] hover:bg-[#F5EBD4] ring-1 ring-[#C68A1E]/25'
+                        : 'bg-[#F5F4F0] hover:bg-[#E7E4DC]'
+                    }`}
+                    title={
+                      youthBidsCount > 0
+                        ? `${youthBidsCount} rival buyout bid(s) waiting in Youth Academy`
+                        : youthRiskCount > 0
+                        ? `${youthRiskCount} youth prospect(s) at flight risk or final U19 year`
+                        : 'Open Youth Academy & U19 Pipeline'
+                    }
                   >
-                    <span className="text-[10px] font-medium text-[#525866]">Youth Team Size</span>
+                    <div className="flex items-center justify-between w-full gap-1">
+                      <span className="text-[10px] font-medium text-[#525866] truncate">Youth Team Size</span>
+                      {youthBidsCount > 0 ? (
+                        <span className="text-[9px] font-bold text-[#B9381E] shrink-0 tabular-nums">
+                          {youthBidsCount} {youthBidsCount === 1 ? 'bid' : 'bids'}
+                        </span>
+                      ) : youthRiskCount > 0 ? (
+                        <span className="text-[9px] font-bold text-[#9A6510] shrink-0 tabular-nums">
+                          {youthRiskCount} risk
+                        </span>
+                      ) : null}
+                    </div>
                     <span className="text-[13px] font-extrabold text-[#14161D] tabular-nums truncate mt-0.5">
                       {activeYouthCount} / {youthSlotLimit}
                     </span>
@@ -2744,6 +2797,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               onOpenTactics={onOpenPhilosophy}
               onOpenPressRoom={onOpenPressRoom}
               onOpenArena={() => onShowArenaOverview('market')}
+              paused={pauseBackground3D}
             />
 
             {/* STREAMLINED VENUE CUSTOMIZATION CARD */}

@@ -76,6 +76,8 @@ export interface Arena3DViewportProps {
   scoreVisitor: number;
   clubLogoUrl?: string;
   stakesBoost?: number;
+  paused?: boolean;
+  broadcastAccentHex?: string;
 }
 
 const COURT_LENGTH = 40;
@@ -824,7 +826,7 @@ function createConcessionSignTexture(title: string, accentHex: string): THREE.Ca
   return tex;
 }
 
-function createJumbotronTexture(params: {
+interface JumbotronDrawParams {
   venueName: string;
   hostCode: string;
   visitorCode: string;
@@ -832,22 +834,28 @@ function createJumbotronTexture(params: {
   scoreVisitor: number;
   hostColor: string;
   visitorColor: string;
-}): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
+  accentHex?: string;
+}
+
+function drawJumbotronCanvas(canvas: HTMLCanvasElement, params: JumbotronDrawParams): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
 
   ctx.fillStyle = '#090D16';
   ctx.fillRect(0, 0, 512, 256);
 
   ctx.fillStyle = '#162035';
   ctx.fillRect(0, 0, 512, 56);
+  if (params.accentHex) {
+    ctx.fillStyle = params.accentHex;
+    ctx.fillRect(0, 0, 512, 6);
+    ctx.fillRect(0, 52, 512, 4);
+  }
   ctx.fillStyle = '#E2E8F0';
   ctx.font = '800 22px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(params.venueName.toUpperCase().slice(0, 26), 256, 28);
+  ctx.fillText(params.venueName.toUpperCase().slice(0, 26), 256, 29);
 
   ctx.fillStyle = params.hostColor;
   ctx.fillRect(26, 78, 16, 134);
@@ -867,14 +875,9 @@ function createJumbotronTexture(params: {
   ctx.fillText(`${params.scoreHome} : ${params.scoreVisitor}`, 256, 178);
 
   // Crisp ink bezel border
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = params.accentHex || '#334155';
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, 506, 250);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createGoalpostStripeTexture(): THREE.CanvasTexture {
@@ -1373,6 +1376,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
   const rebuildStadiumRef = useRef<(() => void) | null>(null);
   const rebuildPlayersRef = useRef<(() => void) | null>(null);
+  const updateJumbotronScoreRef = useRef<(() => void) | null>(null);
+  const syncPausedStateRef = useRef<((paused: boolean) => void) | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
   const setCameraTargetRef = useRef<
     ((mode: ArenaCameraMode, azimuthOffset: number, immediate?: boolean, forceFrustum?: boolean) => void) | null
@@ -1468,9 +1473,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0B101C');
 
-    // Shared cel-shading ramp texture (protected from per-rebuild disposal)
+    // Shared cel-shading ramp & persistent jumbotron textures (protected from per-rebuild disposal)
     const toonGradient = createToonGradientTexture();
-    const protectedTextures = new Set<THREE.Texture>([toonGradient]);
+    const jumbotronCanvas = document.createElement('canvas');
+    jumbotronCanvas.width = 512;
+    jumbotronCanvas.height = 256;
+    const jumbotronTexture = new THREE.CanvasTexture(jumbotronCanvas);
+    jumbotronTexture.colorSpace = THREE.SRGBColorSpace;
+    const protectedTextures = new Set<THREE.Texture>([toonGradient, jumbotronTexture]);
 
     const makeToonMat = (
       color: string | number,
@@ -3903,7 +3913,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
 
       // 8. Arena Scoreboard Architecture (jumbotron_cube | halo_ring | endzone_wall | classic_board)
-      const screenTex = createJumbotronTexture({
+      const resolvedJumbotronAccent =
+        p.broadcastAccentHex || (isNeutralVenue ? '#F59E0B' : hostPrimary);
+      drawJumbotronCanvas(jumbotronCanvas, {
         venueName: p.venueName,
         hostCode: p.hostClubCode,
         visitorCode: p.visitorClubCode,
@@ -3911,8 +3923,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         scoreVisitor: p.scoreVisitor,
         hostColor: hostPrimary,
         visitorColor: visitorPrimary,
+        accentHex: p.broadcastAccentHex,
       });
-      const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
+      jumbotronTexture.needsUpdate = true;
+      const screenMat = new THREE.MeshBasicMaterial({ map: jumbotronTexture });
       const frameMat = makeToonMat('#111827');
 
       const fixtureScale = 0.74 + sizeRatio * 0.44;
@@ -3931,7 +3945,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         addInkEdges(cube, 25, '#090D16', 0.9);
         jGroup.add(cube);
 
-        const jumbotronAccentHex = isNeutralVenue ? '#F59E0B' : hostPrimary;
+        const jumbotronAccentHex = resolvedJumbotronAccent;
         const topAccent = new THREE.Mesh(
           new THREE.BoxGeometry(5.9, 0.22, 4.6),
           new THREE.MeshBasicMaterial({ color: jumbotronAccentHex })
@@ -3965,14 +3979,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const haloH = 1.65 * fixtureScale;
         const ringCylinder = new THREE.Mesh(
           new THREE.CylinderGeometry(haloR, haloR, haloH, 32, 1, true),
-          new THREE.MeshBasicMaterial({ map: screenTex, side: THREE.DoubleSide })
+          new THREE.MeshBasicMaterial({ map: jumbotronTexture, side: THREE.DoubleSide })
         );
         ringCylinder.position.y = haloY;
         stadiumGroup.add(ringCylinder);
 
         const topLip = new THREE.Mesh(
           new THREE.TorusGeometry(haloR + 0.02, 0.12, 8, 36),
-          new THREE.MeshBasicMaterial({ color: hostPrimary })
+          new THREE.MeshBasicMaterial({ color: resolvedJumbotronAccent })
         );
         topLip.rotation.x = Math.PI / 2;
         topLip.position.y = haloY + haloH * 0.52;
@@ -3980,7 +3994,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const botLip = new THREE.Mesh(
           new THREE.TorusGeometry(haloR + 0.02, 0.12, 8, 36),
-          new THREE.MeshBasicMaterial({ color: '#38BDF8' })
+          new THREE.MeshBasicMaterial({ color: p.broadcastAccentHex || '#38BDF8' })
         );
         botLip.rotation.x = Math.PI / 2;
         botLip.position.y = haloY - haloH * 0.52;
@@ -5652,7 +5666,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     let lastRenderMs = -Infinity;
     let lastCrowdUpdateMs = -Infinity;
 
-    const isLoopPaused = () => hasRenderedInitial && (!inViewport || !pageVisible);
+    const isLoopPaused = () =>
+      hasRenderedInitial && (Boolean(propsRef.current.paused) || !inViewport || !pageVisible);
 
     const afterDraw = (onReady: () => void) => {
       if (disposed || isLoopPaused()) return;
@@ -5817,18 +5832,45 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (controls.enabled) controls.update();
       }
       if (
+        !isLoopPaused() &&
         (!propsRef.current.isEmptyInfrastructure || propsRef.current.showCrowd) &&
         !loopRunning
       ) {
         loop();
-      } else {
+      } else if (!isLoopPaused()) {
         requestRender();
       }
     };
     rebuildPlayersRef.current = () => {
       buildPlayersAndBall();
       updateMatchAnimation((performance.now() - startMs) / 1000);
-      requestRender();
+      if (!isLoopPaused()) requestRender();
+    };
+    updateJumbotronScoreRef.current = () => {
+      const p = propsRef.current;
+      drawJumbotronCanvas(jumbotronCanvas, {
+        venueName: p.venueName,
+        hostCode: p.hostClubCode,
+        visitorCode: p.visitorClubCode,
+        scoreHome: p.scoreHome,
+        scoreVisitor: p.scoreVisitor,
+        hostColor: normalizeHexColor(p.hostPrimaryHex, '#155A9C'),
+        visitorColor: normalizeHexColor(p.visitorPrimaryHex, '#B91C1C'),
+        accentHex: p.broadcastAccentHex,
+      });
+      jumbotronTexture.needsUpdate = true;
+      if (!loopRunning && !isLoopPaused()) {
+        requestRender();
+      }
+    };
+    syncPausedStateRef.current = (paused: boolean) => {
+      if (paused) {
+        loopRunning = false;
+        cancelAnimationFrame(rafId);
+        clearTimeout(pollTimerId);
+      } else {
+        resumeLoopIfNeeded();
+      }
     };
     requestRenderRef.current = requestRender;
 
@@ -5941,12 +5983,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       disposeObjectTree(stadiumGroup, protectedTextures);
       disposeObjectTree(playersGroup, protectedTextures);
       toonGradient.dispose();
+      jumbotronTexture.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
       rebuildStadiumRef.current = null;
       rebuildPlayersRef.current = null;
+      updateJumbotronScoreRef.current = null;
+      syncPausedStateRef.current = null;
       requestRenderRef.current = null;
       setCameraTargetRef.current = null;
       setOrbitControlRef.current = null;
@@ -5999,11 +6044,28 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.venueMode,
     props.isEmptyInfrastructure,
     props.showCrowd,
-    props.scoreHome,
-    props.scoreVisitor,
+    props.broadcastAccentHex,
     props.kitMakerLabel,
     sponsorSig,
   ]);
+
+  // Fast <0.2ms in-place Canvas2D jumbotron score repaint (never rebuilds 3D stadium geometry)
+  useEffect(() => {
+    updateJumbotronScoreRef.current?.();
+  }, [
+    props.scoreHome,
+    props.scoreVisitor,
+    props.hostClubCode,
+    props.visitorClubCode,
+    props.venueName,
+    props.hostPrimaryHex,
+    props.visitorPrimaryHex,
+    props.broadcastAccentHex,
+  ]);
+
+  useEffect(() => {
+    syncPausedStateRef.current?.(Boolean(props.paused));
+  }, [props.paused]);
 
   useEffect(() => {
     rebuildPlayersRef.current?.();

@@ -269,7 +269,6 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
     const fhOutcomes: ('W' | 'D' | 'L')[] | undefined = pendingMeta?.firstHalfOutcomes;
     if (
       isUserCurrentDivision &&
-      state.winterBreakSeenYear === state.year &&
       Array.isArray(fhOutcomes) &&
       fhOutcomes.length > 0
     ) {
@@ -280,8 +279,12 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
       const totalOutcomes = Array.isArray(pendingMeta?.allOutcomes) ? pendingMeta.allOutcomes.length : played * 2;
       const rawGf = pendingMeta?.initialRawGf ?? (state.pendingSeasonState as any)?.gf ?? played * 29;
       const rawGa = pendingMeta?.initialRawGa ?? (state.pendingSeasonState as any)?.ga ?? played * 28;
-      const midGf = Math.round(rawGf * (played / Math.max(1, totalOutcomes)));
-      const midGa = Math.round(rawGa * (played / Math.max(1, totalOutcomes)));
+      const midGf = typeof pendingMeta?.firstHalfGf === 'number'
+        ? pendingMeta.firstHalfGf
+        : Math.round(rawGf * (played / Math.max(1, totalOutcomes)));
+      const midGa = typeof pendingMeta?.firstHalfGa === 'number'
+        ? pendingMeta.firstHalfGa
+        : Math.round(rawGa * (played / Math.max(1, totalOutcomes)));
       return buildLiveLeagueStandings(
         state,
         clubsDb,

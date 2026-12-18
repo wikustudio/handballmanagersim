@@ -3,7 +3,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { t } from '../data/translations';
 import { Language, GameState } from '../types';
 import { ClubLogo } from './ClubLogo';
-import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
+import { CompetitionLogo } from './CompetitionLogo';
+import { BroadcastLogo } from './BroadcastLogo';
+import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../utils/modManager';
 import { formatMoney, normalizeCountry, isReserveClub, getCountryMult, getLeagueScaledVal } from '../data/gameConstants';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
 import { useGameStore } from '../store/useGameStore';
@@ -11,6 +13,7 @@ import { TvCupTieModal } from './TvCupTieModal';
 import { calculateProbabilisticSeason } from '../engine/engine';
 import { reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerator';
 import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
+import { resolveMatchBroadcastTheme } from '../utils/broadcastBranding';
 import type { LiveSeasonProgress } from '../utils/courtsideStats';
 
 export interface SimulatingOverlayProps {
@@ -238,6 +241,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     window.addEventListener('mod-state-change', onModChange);
     return () => window.removeEventListener('mod-state-change', onModChange);
   }, []);
+  const isModActive = useMemo(() => isAnyModActive(), [modTick]);
 
   const activeClubs = useMemo(() => {
     const base = (getActiveClubs && getActiveClubs(state?.club?.country)) || [];
@@ -246,6 +250,26 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     return base.map(c => (wc[c.id] || wc[String(c.id)]) ? mergeClubWithWorldState(c, wc[c.id] || wc[String(c.id)]) : c);
   }, [state?.worldClubs, state?.club?.country, modTick]);
   const currentCountry = normalizeCountry(state?.club?.country || 'GER');
+  const broadcastPackage = useMemo(
+    () =>
+      getBroadcastingPackage(currentCountry, false, {
+        tier,
+        year: state?.year || 2026,
+        clubName,
+        isModActive,
+      }),
+    [currentCountry, tier, state?.year, clubName, isModActive]
+  );
+  const brandTheme = useMemo(
+    () =>
+      resolveMatchBroadcastTheme({
+        matchType: 'league_sim',
+        country: currentCountry,
+        tier,
+        broadcastPackage,
+      }),
+    [currentCountry, tier, broadcastPackage]
+  );
   const sameTierClubs = useMemo(
     () => (activeClubs || []).filter(c => c.tier === tier && normalizeCountry(c.country || 'GER') === currentCountry),
     [activeClubs, tier, currentCountry]
@@ -779,16 +803,25 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     return list;
   }, [totalMatchdays, halfMatchdays, opponents, exactSeasonStats, playerOvr, tierBenchmarkOvr, state?.year, state?.club?.id]);
 
-  // 3. Safely sync to Zustand outside the render cycle with exact matchday GF/GA sum
+  // 3. Safely sync to Zustand once per simulation phase without re-running on unrelated store updates
+  const syncedPhaseSigRef = useRef<string>('');
   useEffect(() => {
     const totalGf = fixtures.reduce((sum, f) => sum + f.userGoals, 0);
     const totalGa = fixtures.reduce((sum, f) => sum + f.oppGoals, 0);
-    const currentPending = state?.pendingSeasonState as any;
+    const firstHalfSlice = fixtures.slice(0, halfMatchdays);
+    const firstHalfGf = firstHalfSlice.reduce((sum, f) => sum + f.userGoals, 0);
+    const firstHalfGa = firstHalfSlice.reduce((sum, f) => sum + f.oppGoals, 0);
     const targetMeta = (exactSeasonStats as any)?._meta;
+    const syncSig = `${state?.year ?? 0}|${state?.club?.id ?? ''}|${phase}|${exactSeasonStats.pts}|${exactSeasonStats.pos}|${totalGf}|${totalGa}|${firstHalfGf}|${firstHalfGa}|${targetMeta?.secondHalfAppliedKey ?? ''}`;
+    if (syncedPhaseSigRef.current === syncSig) return;
+    syncedPhaseSigRef.current = syncSig;
 
-    const reconciledWithFixtures = state
+    const latestState = useGameStore.getState();
+    const currentPending = latestState?.pendingSeasonState as any;
+
+    const reconciledBaseWithFixtures = latestState
       ? reconcileSeasonStatsWithLeagueTable(
-          state,
+          latestState,
           activeClubs,
           tier,
           {
@@ -796,13 +829,23 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
             gf: totalGf,
             ga: totalGa,
           },
-          state.year
+          latestState.year
         )
       : {
           ...exactSeasonStats,
           gf: totalGf,
           ga: totalGa,
         };
+
+    const reconciledWithFixtures = {
+      ...reconciledBaseWithFixtures,
+      _meta: {
+        ...((reconciledBaseWithFixtures as any)?._meta || targetMeta || {}),
+        firstHalfGf,
+        firstHalfGa,
+        firstHalfPlayed: firstHalfSlice.length,
+      },
+    };
 
     const needsSync =
       !currentPending ||
@@ -813,16 +856,18 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
       currentPending.pos !== reconciledWithFixtures.pos ||
       currentPending.gf !== totalGf ||
       currentPending.ga !== totalGa ||
-      JSON.stringify(currentPending.decisionDay ?? null) !== JSON.stringify(reconciledWithFixtures.decisionDay ?? null) ||
+      currentPending._meta?.firstHalfGf !== firstHalfGf ||
+      currentPending._meta?.firstHalfGa !== firstHalfGa ||
+      Boolean(currentPending.decisionDay) !== Boolean(reconciledWithFixtures.decisionDay) ||
       currentPending._meta?.secondHalfAppliedKey !== targetMeta?.secondHalfAppliedKey ||
       !currentPending._meta?.firstHalfOutcomes;
 
     if (needsSync) {
-      useGameStore.getState().updateState({
+      latestState.updateState({
         pendingSeasonState: reconciledWithFixtures,
       });
     }
-  }, [exactSeasonStats, fixtures, state, activeClubs, tier]);
+  }, [exactSeasonStats, fixtures, halfMatchdays, phase, state?.year, state?.club?.id, activeClubs, tier]);
 
   const currentFixtureIndex = Math.max(0, Math.min(fixtures.length - 1, matchday - 1));
   const currentFixture = fixtures[currentFixtureIndex] || fixtures[0];
@@ -856,33 +901,65 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
     onLiveFixtureChangeRef.current = onLiveFixtureChange;
   }, [onLiveFixtureChange]);
 
-  useLayoutEffect(() => {
-    if (currentFixture && onLiveFixtureChangeRef.current) {
-      onLiveFixtureChangeRef.current(currentFixture, matchday, targetEnd, {
-        matchday,
-        targetEnd,
-        wins: cumulativeStats.wins,
-        draws: cumulativeStats.draws,
-        losses: cumulativeStats.losses,
-        gf: cumulativeStats.gf,
-        ga: cumulativeStats.ga,
-        lastFive: cumulativeStats.lastFive,
+  const fixturesRef = useRef(fixtures);
+  fixturesRef.current = fixtures;
+
+  const emitLiveProgressForMatchday = React.useCallback(
+    (day: number, endDay: number) => {
+      const list = fixturesRef.current;
+      if (!list || list.length === 0 || !onLiveFixtureChangeRef.current) return;
+      const idx = Math.max(0, Math.min(list.length - 1, day - 1));
+      const fix = list[idx] || list[0];
+      if (!fix) return;
+
+      let wins = 0;
+      let draws = 0;
+      let losses = 0;
+      let gf = 0;
+      let ga = 0;
+      const outcomes: ('W' | 'D' | 'L')[] = [];
+      for (let i = 0; i <= idx; i++) {
+        const f = list[i];
+        if (!f) continue;
+        if (f.outcome === 'W') wins++;
+        else if (f.outcome === 'D') draws++;
+        else losses++;
+        gf += f.userGoals;
+        ga += f.oppGoals;
+        outcomes.push(f.outcome);
+      }
+
+      onLiveFixtureChangeRef.current(fix, day, endDay, {
+        matchday: day,
+        targetEnd: endDay,
+        wins,
+        draws,
+        losses,
+        gf,
+        ga,
+        lastFive: outcomes.slice(-5),
         latestFixture: {
-          opponentId: currentFixture.opponent.id,
-          opponentName: currentFixture.opponent.name,
-          opponentColor: currentFixture.opponent.color,
-          opponentColor2: currentFixture.opponent.color2,
-          opponentLogo: currentFixture.opponent.logo,
-          opponentFallbackLogo: currentFixture.opponent.fallbackLogo,
-          opponentOvr: currentFixture.opponent.baseOvr,
-          opponentStadium: currentFixture.opponent.stadium,
-          isHome: currentFixture.isHome,
-          userGoals: currentFixture.userGoals,
-          oppGoals: currentFixture.oppGoals,
+          opponentId: fix.opponent.id,
+          opponentName: fix.opponent.name,
+          opponentColor: fix.opponent.color,
+          opponentColor2: fix.opponent.color2,
+          opponentLogo: fix.opponent.logo,
+          opponentFallbackLogo: fix.opponent.fallbackLogo,
+          opponentOvr: fix.opponent.baseOvr,
+          opponentStadium: fix.opponent.stadium,
+          isHome: fix.isHome,
+          userGoals: fix.userGoals,
+          oppGoals: fix.oppGoals,
         },
       });
-    }
-  }, [currentFixture, matchday, targetEnd, cumulativeStats]);
+    },
+    []
+  );
+
+  // Use useLayoutEffect so initial matchday and any fixture updates synchronize BEFORE browser paint
+  useLayoutEffect(() => {
+    emitLiveProgressForMatchday(matchday, targetEnd);
+  }, [fixtures, matchday, targetEnd, emitLiveProgressForMatchday]);
 
   const progressFraction = Math.min(1, Math.max(0, (matchday - startDay) / Math.max(1, targetEnd - startDay)));
 
@@ -1215,8 +1292,12 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
       }
 
       if (currentDay < targetEnd) {
-        currentTickRef.current++;
-        setMatchday(currentTickRef.current);
+        const nextDay = currentTickRef.current + 1;
+        currentTickRef.current = nextDay;
+        // Emit live progress in the exact same tick as setMatchday so React 18 batches
+        // SimulatingOverlay + Standings + Season Snapshot into one atomic paint
+        setMatchday(nextDay);
+        emitLiveProgressForMatchday(nextDay, targetEnd);
       } else if (!hasCompletedRef.current) {
         hasCompletedRef.current = true;
         clearInterval(timer);
@@ -1285,11 +1366,21 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         >
           {/* MOBILE (< 640px) COMPACT LIVE MATCHDAY + SCOREBOARD STRIP */}
           <div className="flex sm:hidden flex-col gap-1.5">
-            <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3 py-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.16)] border border-black/[0.06]">
-              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#686D7B] mb-1.5 tabular-nums">
-                <div className="flex items-center gap-1.5">
+            <div className="pointer-events-auto bg-white/95 rounded-[18px] px-3 py-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.16)] border border-black/[0.06] overflow-hidden relative">
+              <div
+                className="absolute top-0 inset-x-0 h-[3px]"
+                style={{ background: brandTheme.progressGradient }}
+              />
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#686D7B] mb-1.5 tabular-nums pt-0.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CompetitionLogo
+                    kind={brandTheme.competitionLogoKind}
+                    country={currentCountry}
+                    tier={tier}
+                    className="w-4 h-4 object-contain shrink-0"
+                  />
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide text-white ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide text-white shrink-0 ${
                       isMatchWin
                         ? 'bg-emerald-600'
                         : isMatchDraw
@@ -1300,14 +1391,13 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
                     <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                     <span>LIVE</span>
                   </span>
-                  <span className="font-bold text-[#14161D]">
+                  <span className="font-bold text-[#14161D] shrink-0">
                     MD {matchday}/{targetEnd}
                   </span>
                 </div>
-                <span>
-                  {cumulativeStats.wins}W–{cumulativeStats.draws}D–{cumulativeStats.losses}L ·{' '}
-                  <strong className="text-emerald-700">{cumulativeStats.pts}P</strong>
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <BroadcastLogo packageOrKey={broadcastPackage} size="xs" isModActive={isModActive} />
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2">
@@ -1357,8 +1447,11 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
 
               <div className="mt-2 w-full h-1.5 rounded-full bg-[#ECEAE4] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[#18191F] transition-all duration-150"
-                  style={{ width: `${Math.max(6, Math.round(progressFraction * 100))}%` }}
+                  className="h-full w-full rounded-full origin-left transition-transform duration-150 will-change-transform"
+                  style={{
+                    background: brandTheme.progressGradient,
+                    transform: `scaleX(${Math.max(0.06, progressFraction)})`,
+                  }}
                 />
               </div>
             </div>
@@ -1367,9 +1460,19 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           {/* TABLET & DESKTOP (>= 640px) TWO FLOATING WHITE APPLE COURTSIDE LIVE MATCHDAY CARDS */}
           <div className="hidden sm:flex items-start justify-between gap-2.5">
             {/* Top-Left Live Matchday & Campaign Progress Card */}
-            <div className="pointer-events-auto bg-white/95 rounded-[22px] px-3.5 py-3 shadow-[0_12px_30px_rgba(15,23,42,0.16)] border border-black/[0.06] min-w-0 sm:max-w-[275px] xl:max-w-[335px]">
-              <div className="flex items-center justify-between gap-2">
+            <div className="pointer-events-auto bg-white/95 rounded-[22px] px-3.5 py-3 shadow-[0_12px_30px_rgba(15,23,42,0.16)] border border-black/[0.06] min-w-0 sm:max-w-[295px] xl:max-w-[355px] overflow-hidden relative">
+              <div
+                className="absolute top-0 inset-x-0 h-[3px]"
+                style={{ background: brandTheme.progressGradient }}
+              />
+              <div className="flex items-center justify-between gap-2 pt-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
+                  <CompetitionLogo
+                    kind={brandTheme.competitionLogoKind}
+                    country={currentCountry}
+                    tier={tier}
+                    className="w-4 h-4 object-contain shrink-0"
+                  />
                   <span
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide text-white shrink-0 ${
                       isMatchWin
@@ -1386,9 +1489,9 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
                     MD {matchday}/{targetEnd}
                   </span>
                 </div>
-                <span className="text-[10px] font-semibold text-[#686D7B] truncate">
-                  {tactic}
-                </span>
+                <div className="shrink-0">
+                  <BroadcastLogo packageOrKey={broadcastPackage} size="xs" isModActive={isModActive} />
+                </div>
               </div>
 
               <div className="mt-1.5 flex items-center gap-2 min-w-0">
@@ -1409,15 +1512,18 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
 
               <div className="mt-2.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold text-[#686D7B] mb-1 tabular-nums">
-                  <span className="truncate max-w-[180px]">{phaseLabel}</span>
+                  <span className="truncate max-w-[205px]">{phaseLabel}</span>
                   <span className="text-[#14161D] font-bold">
                     {Math.round(progressFraction * 100)}%
                   </span>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-[#ECEAE4] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#18191F] transition-all duration-150"
-                    style={{ width: `${Math.max(6, Math.round(progressFraction * 100))}%` }}
+                    className="h-full w-full rounded-full origin-left transition-transform duration-150 will-change-transform"
+                    style={{
+                      background: brandTheme.progressGradient,
+                      transform: `scaleX(${Math.max(0.06, progressFraction)})`,
+                    }}
                   />
                 </div>
               </div>
@@ -1555,34 +1661,50 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: "easeOut" }}
-          className="fixed inset-0 z-[9999] bg-[#07080d]/90 backdrop-blur-2xl flex flex-col items-center justify-center p-4 sm:p-6 select-none"
+          data-broadcast-dark="true"
+          className="fixed inset-0 z-[9999] bg-[#07080d]/92 flex flex-col items-center justify-center p-4 sm:p-6 select-none"
         >
-          <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-sky-400/30 to-transparent pointer-events-none" />
+          <div
+            className="absolute top-0 inset-x-0 h-[2px] pointer-events-none"
+            style={{ background: brandTheme.topHairlineGradient }}
+          />
 
           <motion.div 
             initial={{ scale: 0.95, opacity: 0, y: 12 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.97, opacity: 0, y: 6 }}
             transition={{ type: "spring", damping: 28, stiffness: 360 }}
-            className="w-full max-w-[380px] sm:max-w-[420px] bg-[#0e1018]/95 border border-white/10 rounded-3xl p-6 sm:p-7 shadow-[0_30px_90px_rgba(0,0,0,0.9),0_0_40px_rgba(56,189,248,0.12)] flex flex-col items-center relative overflow-hidden"
+            className="w-full max-w-[380px] sm:max-w-[420px] bg-[#0e1018]/98 rounded-3xl p-6 sm:p-7 flex flex-col items-center relative overflow-hidden"
+            style={{
+              border: `1px solid ${brandTheme.cardBorder}`,
+              boxShadow: `0 30px 90px rgba(0,0,0,0.9), ${brandTheme.cardGlow}`,
+            }}
           >
+            <div
+              className="absolute top-0 inset-x-0 h-1 pointer-events-none"
+              style={{ background: brandTheme.progressGradient }}
+            />
             <div 
-              className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 blur-[60px] rounded-full pointer-events-none transition-all duration-500 ${ambientGlowClass}`} 
+              className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 blur-[52px] rounded-full pointer-events-none transition-opacity duration-300 ${ambientGlowClass}`} 
             />
 
-            <div className="flex items-center justify-between w-full mb-5 relative z-10">
-              <div className="flex items-center gap-2">
-                <span className={`w-2 h-2 rounded-full animate-pulse ${headerDotClass}`} />
-                <span className="text-[10px] sm:text-[11px] uppercase font-bold tracking-widest text-zinc-300">
+            <div className="flex items-center justify-between w-full mb-5 relative z-10 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CompetitionLogo
+                  kind={brandTheme.competitionLogoKind}
+                  country={currentCountry}
+                  tier={tier}
+                  className="w-5 h-5 object-contain shrink-0"
+                />
+                <span className={`w-2 h-2 rounded-full animate-pulse shrink-0 ${headerDotClass}`} />
+                <span className="text-[10px] sm:text-[11px] uppercase font-bold tracking-widest text-zinc-200 truncate">
                   {phaseLabel}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-mono font-semibold text-zinc-400 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 tabular-nums">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <BroadcastLogo packageOrKey={broadcastPackage} size="xs" isModActive={isModActive} />
+                <span className="text-[11px] font-mono font-semibold text-zinc-300 px-2 py-0.5 rounded-full bg-white/5 border border-white/10 tabular-nums">
                   MD {matchday}/{targetEnd}
-                </span>
-                <span className="text-[11px] font-mono font-bold text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 tabular-nums">
-                  {cumulativeStats.pts} PTS
                 </span>
               </div>
             </div>
@@ -1693,17 +1815,17 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
                     ? i >= 12 && ((i - 12) / 12) <= (liveMomentumPercent / 100)
                     : i < 12 && ((12 - i) / 12) <= (Math.abs(liveMomentumPercent) / 100);
                   
-                  const barHeight = Math.max(3, Math.sin((i / 24) * Math.PI + progressFraction * 4) * 14 * (1 - distanceFromCenter * 0.4));
+                  const barScale = Math.max(0.2, Math.min(1, Math.abs(Math.sin((i / 24) * Math.PI + progressFraction * 4)) * (1 - distanceFromCenter * 0.4)));
 
                   return (
                     <div 
                       key={i}
-                      className={`flex-1 rounded-full transition-all duration-150 ${
+                      className={`flex-1 h-3.5 rounded-full transition-transform duration-150 will-change-transform ${
                         isActive
                           ? liveMomentumPercent >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
                           : isMatchDraw ? 'bg-amber-400/40' : 'bg-white/10'
                       }`}
-                      style={{ height: `${barHeight}px` }}
+                      style={{ transform: `scaleY(${barScale})` }}
                     />
                   );
                 })}
@@ -1741,7 +1863,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
       )}
 
       {activeDilemma && (
-          <div className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-2xl animate-in fade-in duration-200">
+          <div data-broadcast-dark="true" className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-5 bg-[#05060a]/90 animate-in fade-in duration-200">
           <motion.div
             initial={{ scale: 0.92, opacity: 0, y: 15 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}

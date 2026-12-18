@@ -350,7 +350,37 @@ export function Dashboard({
   }, [state?.club?.id, state?.year, state?.cupQualifiedForSf, state?.euroQualifiedForSf]);
 
   useEffect(() => {
-    setActivePressureMoment(state?.activePressureMoment && state.activePressureMoment.year === state?.year ? state.activePressureMoment : null);
+    const saved = state?.activePressureMoment && state.activePressureMoment.year === state?.year ? state.activePressureMoment : null;
+    if (
+      saved &&
+      !saved.resolvedChoiceId &&
+      (saved.choices?.some((c) => /Put .* on Notice|Publicly Back .*Head Coach|Accountable GM|From Staff/i.test(`${c.label} ${c.stanceTag}`)) ||
+        saved.journalistQuestions?.some((q) => /as Sporting Director/i.test(q.question || '')))
+    ) {
+      const refreshedName = state.managerName || (lang === 'de' ? 'Cheftrainer' : 'Head Coach');
+      const refreshed = generatePressureMoment({
+        clubName: state.club?.name || 'Club',
+        country: state.club?.country || 'GER',
+        year: saved.year,
+        tier: state.club?.tier || 1,
+        phase: saved.phase,
+        context: saved.context,
+        mediaPressure: Number.isFinite(saved.mediaPressure) ? saved.mediaPressure : (state.mediaPressure ?? 40),
+        coachHeat: Number.isFinite(saved.coachHeat) ? saved.coachHeat : (state.coachHeat ?? state.mediaPressure ?? 40),
+        gmHeat: Number.isFinite(saved.gmHeat) ? saved.gmHeat : (state.gmHeat ?? state.mediaPressure ?? 40),
+        targetPos: saved.targetPos,
+        currentPos: saved.currentPos,
+        numTeams: saved.numTeams,
+        coachName: refreshedName,
+        gmName: refreshedName,
+        tactic: saved.tactic || state.tactic || 'Balanced 6-0',
+        trophyDrought: state.trophyDrought || 0,
+      });
+      useGameStore.getState().updateState({ activePressureMoment: refreshed });
+      setActivePressureMoment(refreshed);
+    } else {
+      setActivePressureMoment(saved);
+    }
     setOpenWinterBreakAfterPressure(false);
   }, [state?.club?.id]);
 
@@ -609,12 +639,9 @@ export function Dashboard({
     const leagueAvgOvr = Math.round(getDynamicLeagueAvgOvr(liveMidState, tier, country));
     const targetPos = liveMidState.boardTargetPos || Math.max(1, Math.floor(numTeams / 2));
     const coachDisplay =
+      liveMidState.managerName ||
       liveMidState.currentCoach?.name ||
-      (liveMidState.headCoachArchetype && liveMidState.headCoachArchetype !== 'Standard'
-        ? `${lang === 'de' ? 'Cheftrainer' : 'Head Coach'} (${liveMidState.headCoachArchetype})`
-        : lang === 'de'
-        ? 'Cheftrainer'
-        : 'Head Coach');
+      (lang === 'de' ? 'Cheftrainer' : 'Head Coach');
 
     const liveMidStanding = resolveMidSeasonStanding(liveMidState, clubsDb);
     const evalResult = evaluateMidSeasonPressure({
@@ -664,7 +691,7 @@ export function Dashboard({
         currentPos: evalResult.standing.midSeasonPos,
         numTeams: evalResult.standing.numTeams,
         coachName: coachDisplay,
-        gmName: liveMidState.managerName || 'Sporting Director',
+        gmName: coachDisplay,
         tactic: liveMidState.tactic || 'Balanced 6-0',
         trophyDrought: liveMidState.trophyDrought || 0,
       });
@@ -692,7 +719,41 @@ export function Dashboard({
 
   const handleOpenPressRoom = () => {
     const live = useGameStore.getState();
+    const hasLegacySplitRoleCopy = (m: PressureMoment | null | undefined) =>
+      Boolean(
+        m &&
+          !m.resolvedChoiceId &&
+          (m.choices?.some((c) => /Put .* on Notice|Publicly Back .*Head Coach|Accountable GM|From Staff/i.test(`${c.label} ${c.stanceTag}`)) ||
+            m.journalistQuestions?.some((q) => /as Sporting Director/i.test(q.question || '')))
+      );
+
     if (live.activePressureMoment && live.activePressureMoment.year === live.year) {
+      if (hasLegacySplitRoleCopy(live.activePressureMoment)) {
+        const legacy = live.activePressureMoment;
+        const refreshedName = live.managerName || (lang === 'de' ? 'Cheftrainer' : 'Head Coach');
+        const refreshed = generatePressureMoment({
+          clubName: live.club?.name || 'Club',
+          country: live.club?.country || 'GER',
+          year: legacy.year,
+          tier: live.club?.tier || 1,
+          phase: legacy.phase,
+          context: legacy.context,
+          mediaPressure: Number.isFinite(legacy.mediaPressure) ? legacy.mediaPressure : (live.mediaPressure ?? 40),
+          coachHeat: Number.isFinite(legacy.coachHeat) ? legacy.coachHeat : (live.coachHeat ?? live.mediaPressure ?? 40),
+          gmHeat: Number.isFinite(legacy.gmHeat) ? legacy.gmHeat : (live.gmHeat ?? live.mediaPressure ?? 40),
+          targetPos: legacy.targetPos,
+          currentPos: legacy.currentPos,
+          numTeams: legacy.numTeams,
+          coachName: refreshedName,
+          gmName: refreshedName,
+          tactic: legacy.tactic || live.tactic || 'Balanced 6-0',
+          trophyDrought: live.trophyDrought || 0,
+        });
+        useGameStore.getState().updateState({ activePressureMoment: refreshed });
+        setOpenWinterBreakAfterPressure(false);
+        setActivePressureMoment(refreshed);
+        return;
+      }
       setOpenWinterBreakAfterPressure(false);
       setActivePressureMoment(live.activePressureMoment);
       return;
@@ -720,12 +781,9 @@ export function Dashboard({
       midSeasonPosOverride: livePressStanding?.fromSimulation ? livePressStanding.pos : undefined,
     });
     const coachDisplay =
+      live.managerName ||
       live.currentCoach?.name ||
-      (live.headCoachArchetype && live.headCoachArchetype !== 'Standard'
-        ? `${lang === 'de' ? 'Cheftrainer' : 'Head Coach'} (${live.headCoachArchetype})`
-        : lang === 'de'
-        ? 'Cheftrainer'
-        : 'Head Coach');
+      (lang === 'de' ? 'Cheftrainer' : 'Head Coach');
 
     const context = live.pressureContext || 'steady';
     const briefingMoment = generatePressureMoment({
@@ -742,7 +800,7 @@ export function Dashboard({
       currentPos: standing.midSeasonPos,
       numTeams: standing.numTeams,
       coachName: coachDisplay,
-      gmName: live.managerName || 'Sporting Director',
+      gmName: coachDisplay,
       tactic: live.tactic || 'Balanced 6-0',
       trophyDrought: live.trophyDrought || 0,
     });
@@ -902,6 +960,7 @@ export function Dashboard({
       resolvedMatchContext: undefined,
       playoffVictoryOverride: undefined,
       pendingSupercupTrophies: undefined,
+      lockedSupercupMatch: null,
       cupQualifiedForSf: null,
       euroQualifiedForSf: null,
       youthPullsThisSeason: 0,
@@ -960,11 +1019,29 @@ export function Dashboard({
 
   const qualifiedSupercups = useMemo(() => {
     if (!state?.club || state.year <= winterBreakSeenYear) return [];
+    // Never resolve or preview next season's Supercup while the previous season's
+    // post-season Cup Finals, Decision Day, or Season Summary are still pending.
+    if (
+      state.postSeasonPending ||
+      pendingMatches.length > 0 ||
+      Boolean(seasonResultData) ||
+      Boolean(stagedSeasonResultData) ||
+      Boolean(statusChange)
+    ) {
+      return [];
+    }
     return getQualifiedSupercupMatches(state, clubsDb, isAnyModActive());
   }, [
     state?.year,
     state?.supercupPlayedYear,
+    state?.postSeasonPending,
+    state?.lockedSupercupMatch,
+    state?.universeMovements,
     winterBreakSeenYear,
+    pendingMatches.length,
+    seasonResultData,
+    stagedSeasonResultData,
+    statusChange,
     state?.club?.id,
     state?.club?.name,
     state?.club?.tier,
@@ -976,6 +1053,50 @@ export function Dashboard({
     state?.managerSkills,
     state?.history,
     clubsDb
+  ]);
+
+  // Lock the settled Supercup matchup for the active season so mid-preseason OVR shifts,
+  // transfers, or worldClub updates never flip the Supercup opponent before kickoff.
+  useEffect(() => {
+    if (!state?.club || qualifiedSupercups.length === 0) return;
+    if (
+      state.postSeasonPending ||
+      pendingMatches.length > 0 ||
+      Boolean(seasonResultData) ||
+      Boolean(stagedSeasonResultData) ||
+      Boolean(statusChange)
+    ) {
+      return;
+    }
+    const country = normalizeCountry(state.club.country || 'GER');
+    const existingLock = state.lockedSupercupMatch;
+    if (
+      existingLock &&
+      existingLock.year === state.year &&
+      String(existingLock.clubId) === String(state.club.id) &&
+      normalizeCountry(existingLock.country) === country
+    ) {
+      return;
+    }
+    useGameStore.getState().updateState({
+      lockedSupercupMatch: {
+        year: state.year,
+        clubId: state.club.id,
+        country,
+        match: qualifiedSupercups[0]
+      }
+    });
+  }, [
+    qualifiedSupercups,
+    state?.year,
+    state?.club?.id,
+    state?.club?.country,
+    state?.postSeasonPending,
+    state?.lockedSupercupMatch,
+    pendingMatches.length,
+    seasonResultData,
+    stagedSeasonResultData,
+    statusChange
   ]);
 
   const buildSupercupModalPayload = (scMatch: any) => {
@@ -1106,7 +1227,7 @@ export function Dashboard({
           intTrophies: store.totals?.intTrophies || 0,
           trophies: (store.totals?.trophies || 0) + 1
         },
-        ...(remaining.length === 0 ? { supercupPlayedYear: store.year } : {}),
+        ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
         notifications: [scNotif, ...(store.notifications || [])]
       });
 
@@ -1122,7 +1243,7 @@ export function Dashboard({
           matches: (store.totals?.matches || 0) + 1,
           att: (store.totals?.att || 0) + (currentMatch.hostCapacity || 6000)
         },
-        ...(remaining.length === 0 ? { supercupPlayedYear: store.year } : {}),
+        ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
         notifications: [scNotif, ...(store.notifications || [])]
       });
 
@@ -2505,10 +2626,10 @@ export function Dashboard({
     store.updateState({ universeMovements: updatedMovements });
 
     const history = [...store.history];
-    if (history.length > 0) {
-      const targetHistYear = history[history.length - 1].year ?? seasonYear;
-      const yearScopedMovements = updatedMovements.filter(m => m && (m.year === undefined || m.year === targetHistYear));
-      history[history.length - 1] = { ...history[history.length - 1], universeMovements: yearScopedMovements };
+    const matchingHistIdx = history.findIndex(h => h && h.year === seasonYear);
+    if (matchingHistIdx !== -1) {
+      const yearScopedMovements = updatedMovements.filter(m => m && (m.year === undefined || m.year === seasonYear));
+      history[matchingHistIdx] = { ...history[matchingHistIdx], universeMovements: yearScopedMovements };
       store.updateState({ history });
     }
     if (pendingSeasonResult) {
@@ -2584,9 +2705,10 @@ export function Dashboard({
       ...(Object.keys(updatedWorldClubs).length > 0 ? { worldClubs: updatedWorldClubs } : {})
     });
     const historyAfterCtx = [...useGameStore.getState().history];
-    if (historyAfterCtx.length > 0) {
-      historyAfterCtx[historyAfterCtx.length - 1] = {
-        ...historyAfterCtx[historyAfterCtx.length - 1],
+    const matchingCtxHistIdx = historyAfterCtx.findIndex(h => h && h.year === seasonYear);
+    if (matchingCtxHistIdx !== -1) {
+      historyAfterCtx[matchingCtxHistIdx] = {
+        ...historyAfterCtx[matchingCtxHistIdx],
         resolvedMatchContext: updatedContext
       } as any;
       useGameStore.getState().updateState({ history: historyAfterCtx });
@@ -4879,6 +5001,7 @@ export function Dashboard({
         isRelegationFight={isRelegationDanger}
         simulateDisabled={simulateBlocked}
         isSimulatingLive={showSimulatingOverlay}
+        pauseBackground3D={Boolean((anyModalOpen && !showSimulatingOverlay) || showYouthChampionship)}
         simulationPhase={simulationPhase}
         totalMatchdays={totalMatchdaysForOverlay}
         onSimulationComplete={handleSimulateSeasonComplete}

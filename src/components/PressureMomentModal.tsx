@@ -315,10 +315,10 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
             <div className="sm:col-span-7 bg-[#161922] border border-white/[0.07] rounded-2xl p-3 flex flex-col justify-between gap-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-300">
-                  {isDe ? 'Podium: Trainer & Management' : 'Podium Scrutiny'}
+                  {isDe ? 'Podium: Cheftrainer-Fokus' : 'Podium Scrutiny'}
                 </span>
                 <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                  {activeMoment.gmName} · {activeMoment.tactic} · Coach {activeMoment.coachHeat}/100
+                  {activeMoment.coachName || activeMoment.gmName} · {activeMoment.tactic} · Bench Heat {activeMoment.coachHeat}/100
                 </span>
               </div>
               <p className="text-xs text-zinc-300 leading-snug">
@@ -377,8 +377,8 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
             <div className="space-y-2">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
                 {isDe
-                  ? `Statement am Mikrofon wählen (${activeMoment.gmName})`
-                  : `Step to the Microphones (${activeMoment.gmName})`}
+                  ? `Statement am Mikrofon wählen (${activeMoment.coachName || activeMoment.gmName})`
+                  : `Step to the Microphones (${activeMoment.coachName || activeMoment.gmName})`}
               </div>
               <div className="space-y-2">
                 {activeMoment.choices.map((choice) => (
@@ -445,9 +445,9 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
               {activeMoment.resolvedCoachQuote && (
                 <div className="bg-black/35 border border-white/[0.07] rounded-xl p-3 text-xs text-zinc-300 italic">
                   <span className="not-italic font-semibold text-zinc-200 mr-1.5">
-                    {activeMoment.gmName}:
+                    {activeMoment.coachName || activeMoment.gmName}:
                   </span>
-                  &ldquo;{activeMoment.resolvedCoachQuote}&rdquo;
+                  &ldquo;{activeMoment.resolvedCoachQuote.replace(/^["“„]+|["”]+$/g, '').trim()}&rdquo;
                 </div>
               )}
             </div>

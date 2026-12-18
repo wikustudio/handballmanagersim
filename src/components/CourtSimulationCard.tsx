@@ -71,6 +71,7 @@ interface CourtSimulationCardProps {
   onOpenPressRoom: () => void;
   onOpenArena: () => void;
   onSelectMatchdayCall?: (callId: MatchdayCallId) => void;
+  paused?: boolean;
 }
 
 export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
@@ -107,6 +108,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   onOpenTactics,
   onOpenArena,
   onSelectMatchdayCall,
+  paused = false,
 }) => {
   const activeSponsors = useMemo(
     () => sponsors ?? resolveActiveSponsorBrands(simState),
@@ -143,15 +145,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     }
   };
 
-  const [liveFixtureState, setLiveFixtureState] = useState<{
-    isHome: boolean;
-    opponentId?: number | string;
-    opponentName: string;
-    opponentColor?: string;
-    opponentColor2?: string;
-    opponentLogo?: string;
-    opponentStadium?: number;
-    opponentCountry?: string;
+  const [liveScoreSnapshot, setLiveScoreSnapshot] = useState<{
+    userGoals: number;
+    oppGoals: number;
+    opponentCode: string;
   } | null>(null);
 
   const onLiveProgressChangeRef = React.useRef(onLiveProgressChange);
@@ -159,9 +156,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     onLiveProgressChangeRef.current = onLiveProgressChange;
   }, [onLiveProgressChange]);
 
+  const lastProgressEmitSigRef = React.useRef<string>('');
+
   useEffect(() => {
     if (!isSimulatingLive) {
-      setLiveFixtureState(null);
+      setLiveScoreSnapshot(null);
+      lastProgressEmitSigRef.current = '';
       onLiveProgressChangeRef.current?.(null);
     }
   }, [isSimulatingLive]);
@@ -169,20 +169,21 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const handleLiveFixtureChange = useCallback(
     (
       fixture: SimulatedFixture,
-      _matchday: number,
-      _targetEnd: number,
+      matchday: number,
+      targetEnd: number,
       liveProgress: LiveSeasonProgress
     ) => {
-      setLiveFixtureState({
-        isHome: fixture.isHome,
-        opponentId: fixture.opponent.id,
-        opponentName: fixture.opponent.name,
-        opponentColor: fixture.opponent.color,
-        opponentColor2: fixture.opponent.color2,
-        opponentLogo: fixture.opponent.logo,
-        opponentStadium: fixture.opponent.stadium,
-        opponentCountry: fixture.opponent.country,
+      const sig = `${matchday}|${targetEnd}|${liveProgress.wins}|${liveProgress.draws}|${liveProgress.losses}|${liveProgress.gf}|${liveProgress.ga}`;
+      if (sig === lastProgressEmitSigRef.current) return;
+      lastProgressEmitSigRef.current = sig;
+
+      // Only repaint the lightweight 2D jumbotron score texture; never tear down/rebuild the 3D arena mid-sim
+      setLiveScoreSnapshot({
+        userGoals: fixture.userGoals,
+        oppGoals: fixture.oppGoals,
+        opponentCode: getClubTriCode(fixture.opponent.name),
       });
+      // Sync standings and season snapshot atomically on every single matchday
       onLiveProgressChangeRef.current?.(liveProgress);
     },
     []
@@ -190,19 +191,11 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
 
   const isEmptyInfrastructure = variant === 'infrastructure';
 
-  // Automatically reflects Home or Away venue from live simulation or scheduled fixture
+  // Keep the 3D arena bowl locked to the pre-sim venue during live simulation to avoid 17x stadium rebuild stalls
   const effectiveIsHomeGame = useMemo(() => {
     if (isEmptyInfrastructure) return true;
-    if (isSimulatingLive && liveFixtureState) {
-      return liveFixtureState.isHome;
-    }
     return analytics.featuredMatch.isHome ?? true;
-  }, [
-    isEmptyInfrastructure,
-    isSimulatingLive,
-    liveFixtureState,
-    analytics.featuredMatch.isHome,
-  ]);
+  }, [isEmptyInfrastructure, analytics.featuredMatch.isHome]);
 
   const activeCallSpec = useMemo(
     () => resolveMatchdayCallSpec(simState?.matchdayCall),
@@ -215,16 +208,16 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   }, [analytics.standingsPreview]);
 
   const oppRank = useMemo(() => {
-    const oppName = (liveFixtureState?.opponentName ?? analytics.featuredMatch.opponentName ?? '').toLowerCase();
+    const oppName = (analytics.featuredMatch.opponentName ?? '').toLowerCase();
     const row = analytics.standingsPreview?.find((r) => r.name.toLowerCase() === oppName);
     return row?.pos;
-  }, [analytics.standingsPreview, liveFixtureState?.opponentName, analytics.featuredMatch.opponentName]);
+  }, [analytics.standingsPreview, analytics.featuredMatch.opponentName]);
 
   const stakesContext = useMemo(
     () =>
       resolveMatchdayStakesContext({
         clubName: analytics.clubFullName,
-        opponentName: liveFixtureState?.opponentName ?? analytics.featuredMatch.opponentName,
+        opponentName: analytics.featuredMatch.opponentName,
         declaredRivalName: simState?.rivalClubName,
         userRank,
         opponentRank: oppRank,
@@ -240,7 +233,6 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       analytics.clubFullName,
       analytics.featuredMatch.opponentName,
       analytics.standingsPreview?.length,
-      liveFixtureState?.opponentName,
       simState?.rivalClubName,
       simState?.consecutiveTitles,
       simState?.trophyDrought,
@@ -288,10 +280,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const activeFanStrategy = club?.fanStrategy || simState?.fanStrategy || 'balanced';
   const isVipStrategyActive = activeFanStrategy === 'corporate';
 
-  const oppNameResolved = liveFixtureState?.opponentName ?? analytics.featuredMatch.opponentName;
-  const oppCountryResolved = liveFixtureState?.opponentCountry || club?.country || 'GER';
+  const oppNameResolved = analytics.featuredMatch.opponentName;
+  const oppCountryResolved = club?.country || 'GER';
   const oppRealArenaName = getClubHomeArena({
-    id: liveFixtureState?.opponentId ?? analytics.featuredMatch.opponentId,
+    id: analytics.featuredMatch.opponentId,
     name: oppNameResolved,
     country: oppCountryResolved,
   });
@@ -304,7 +296,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     if (isNeutralSupercupPreview) {
       const oppClubObj = {
         id: analytics.featuredMatch.opponentId,
-        name: supercupMatch?.opponentName || analytics.featuredMatch.opponentName,
+        name: supercupMatch?.opponent || supercupMatch?.opponentName || analytics.featuredMatch.opponentName,
         shortName: analytics.featuredMatch.opponentCode,
         color: analytics.featuredMatch.opponentColor,
         color2: analytics.featuredMatch.opponentColor2,
@@ -359,19 +351,13 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       userFeatures: userInteriorFeatures,
       userCustomConfig,
       opponent: {
-        id: liveFixtureState?.opponentId ?? analytics.featuredMatch.opponentId,
+        id: analytics.featuredMatch.opponentId,
         name: oppNameResolved,
-        code: liveFixtureState
-          ? getClubTriCode(oppNameResolved)
-          : analytics.featuredMatch.opponentCode,
-        color: liveFixtureState
-          ? liveFixtureState.opponentColor || '#1E293B'
-          : analytics.featuredMatch.opponentColor,
-        color2: liveFixtureState
-          ? liveFixtureState.opponentColor2
-          : analytics.featuredMatch.opponentColor2,
+        code: analytics.featuredMatch.opponentCode,
+        color: analytics.featuredMatch.opponentColor,
+        color2: analytics.featuredMatch.opponentColor2,
         country: oppCountryResolved,
-        stadium: liveFixtureState?.opponentStadium ?? analytics.featuredMatch.opponentStadium,
+        stadium: analytics.featuredMatch.opponentStadium,
         arenaName: oppRealArenaName,
         tier: club?.tier ?? 1,
         baseOvr: analytics.featuredMatch.opponentOvr,
@@ -405,7 +391,6 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     userDesignId,
     userInteriorFeatures,
     userCustomConfig,
-    liveFixtureState,
   ]);
 
   const effectiveVenueMode: 'home' | 'away' | 'neutral' = isNeutralSupercupPreview
@@ -492,12 +477,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     [analytics.featuredMatch]
   );
 
-  const scoreHome = effectiveIsHomeGame
-    ? analytics.featuredMatch.userScore
-    : analytics.featuredMatch.opponentScore;
-  const scoreVisitor = effectiveIsHomeGame
-    ? analytics.featuredMatch.opponentScore
-    : analytics.featuredMatch.userScore;
+  const emptySponsors = useMemo<ActiveSponsorBrand[]>(() => [], []);
+  const liveUserScore = isSimulatingLive && liveScoreSnapshot ? liveScoreSnapshot.userGoals : analytics.featuredMatch.userScore;
+  const liveOppScore = isSimulatingLive && liveScoreSnapshot ? liveScoreSnapshot.oppGoals : analytics.featuredMatch.opponentScore;
+
+  const scoreHome = effectiveIsHomeGame ? liveUserScore : liveOppScore;
+  const scoreVisitor = effectiveIsHomeGame ? liveOppScore : liveUserScore;
 
   if (variant === 'infrastructure') {
     const venueCameras: { id: CourtCameraMode; label: string }[] = [
@@ -567,6 +552,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             scoreVisitor={0}
             clubLogoUrl={club?.logo || analytics.clubLogo}
             stakesBoost={0.12}
+            paused={paused}
           />
         </div>
 
@@ -899,7 +885,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           isEmptyInfrastructure={isEmptyInfrastructure}
           showCrowd={effectiveShowCrowd}
           isSimulatingLive={isSimulatingLive}
-          sponsors={effectiveVenueMode === 'home' ? activeSponsors : []}
+          sponsors={effectiveVenueMode === 'home' ? activeSponsors : emptySponsors}
           kitMakerLabel={effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined}
           scoreHome={scoreHome}
           scoreVisitor={scoreVisitor}
@@ -907,13 +893,14 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             effectiveVenueMode === 'home'
               ? club?.logo || analytics.clubLogo
               : effectiveVenueMode === 'away'
-              ? liveFixtureState?.opponentLogo || analytics.featuredMatch.opponentLogo
+              ? analytics.featuredMatch.opponentLogo
               : undefined
           }
           stakesBoost={Math.min(
             0.65,
             stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
           )}
+          paused={paused}
         />
 
         {/* INLINE CENTER-COURT LIVE SEASON SIMULATION */}

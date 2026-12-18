@@ -22,6 +22,14 @@ import { applyMatchdayCallModifiers, MatchdayCallId } from '../utils/matchdayEng
 import { computeSeasonArchiveAttendance } from '../utils/attendanceEngine';
 import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 import { scopeMovementsToYear } from '../utils/seasonHistoryOutcome';
+import {
+    calculateCounterOfferCost,
+    calculatePathwayTalkCost,
+    calculateYouthMarketValue,
+    clampCommitment,
+    getInitialProspectCommitment,
+    processYouthAcademyOffseason,
+} from '../engine/youthAcademyEngine';
 
 export const getInitialBoardExpectations = (club?: Club, worldClubsArg: Record<string, Club> = {}) => {
     const cClub = club || defaultFallbackClub;
@@ -160,6 +168,7 @@ const initialState: GameState = {
     notificationHistory: [],
     isSacked: false,
     youthPipeline: [],
+    youthDepartureLog: [],
     boardExpectation: '',
     boardTargetPos: 18,
     bankruptcyPending: false,
@@ -324,6 +333,8 @@ interface GameStore extends GameState {
     pullYouthPlayer: (prospectId?: string) => { success: boolean; message: string; prospectName?: string };
     loanYouthProspect: (prospectId: string) => { success: boolean; message: string; prospectName?: string };
     sellYouthProspect: (prospectId: string) => { success: boolean; fee: number; message: string };
+    respondToYouthPoachBid: (prospectId: string, decision: 'accept' | 'counter') => { success: boolean; fee?: number; cost?: number; message: string };
+    holdYouthPathwayTalk: (prospectId: string) => { success: boolean; cost?: number; message: string };
     executeGenerationalRebuild: () => { success: boolean; message: string; windfall?: number; ovrDrop?: number };
     setHeadCoachArchetype: (archetype: 'Youth Developer' | 'Scout' | 'Continental Legend' | 'Tactician' | 'Motivator' | 'Standard') => void;
     setDirectorArchetype: (archetype: 'Scout / Youth Developer' | 'Financial Mogul' | 'Brand Ambassador' | 'Standard') => void;
@@ -455,6 +466,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             history: [],
             ovrHistory: [],
             youthPipeline: [],
+            youthDepartureLog: [],
             notifications: [],
             notificationHistory: [],
             stadiumExpandedThisSeason: 0,
@@ -493,6 +505,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             kitMakerDeal: null,
             supercupPlayedYear: undefined,
             pendingSupercupTrophies: undefined,
+            lockedSupercupMatch: undefined,
             budget: getStartingBudget(freshClub.tier, freshClub.country || 'GER'),
             reputation: calculateInitialReputation(freshClub.baseOvr),
             lastOvr: freshClub.baseOvr,
@@ -898,6 +911,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             namingRightsDeal: null,
             kitMakerDeal: null,
             pendingSupercupTrophies: undefined,
+            lockedSupercupMatch: undefined,
             stadiumExpandedThisSeason: 0,
             infraActionsThisSeason: 0,
             facilitiesUpgradedThisSeason: 0,
@@ -905,6 +919,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             medicalUpgradedThisSeason: 0,
             regTransfersThisSeason: 0,
             youthPipeline: [],
+            youthDepartureLog: [],
             ovrHistory: [],
             keyTransfersThisSeason: 0,
             galacticosThisSeason: 0,
@@ -1521,7 +1536,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const prospect = {
             ...prospectRaw,
             id: prospectRaw.id || ('youth_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7)),
-            enrolledYear: state.year
+            enrolledYear: state.year,
+            seasonsInAcademy: prospectRaw.seasonsInAcademy ?? 0,
+            seasonsReady: prospectRaw.seasonsReady ?? 0,
+            commitment: prospectRaw.commitment ?? getInitialProspectCommitment(prospectRaw, level),
+            poachInterest: prospectRaw.poachInterest ?? null,
         };
 
         r.push(prospect);
@@ -1547,7 +1566,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const target = (n.youthPipeline || []).find(p => p.id === id || p.name === id);
         if (!target || target.isProtected) return n;
         const level = n.club.academyLevel || 1;
-        const defenseChance = Math.min(99, 45 + 10 * level);
+        const defenseChance = Math.min(98, 48 + 10 * level);
         const nextProtectBudget = n.budget - cost;
         return {
             budget: nextProtectBudget,
@@ -1556,7 +1575,9 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             youthPipeline: (n.youthPipeline || []).map(p => (p.id === id || p.name === id) ? { 
                 ...p, 
                 isProtected: true,
-                protectionDefenseChance: defenseChance 
+                protectionDefenseChance: defenseChance,
+                protectionExpiresYear: n.year + 2,
+                commitment: clampCommitment((p.commitment ?? getInitialProspectCommitment(p, level)) + 12),
             } : p)
         };
     }),
@@ -2616,7 +2637,19 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             universeMovements: updatedMovements, 
             history,
             playoffVictoryOverride,
-            relegationWageReliefSeasons: newTier > oldTier ? 1 : 0
+            relegationWageReliefSeasons: newTier > oldTier ? 1 : 0,
+            ...(newTier > oldTier && Array.isArray(state.youthPipeline) && state.youthPipeline.length > 0
+                ? {
+                    youthPipeline: state.youthPipeline.map((p) =>
+                        p.isLoanedOut
+                            ? p
+                            : {
+                                ...p,
+                                commitment: clampCommitment((p.commitment ?? 75) - 15),
+                            }
+                    ),
+                }
+                : {})
         };
     }),
     simulateSeason: () => {
@@ -2639,82 +2672,41 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         
         const playedTier = club.tier;
         const academyLevel = club.academyLevel || 1;
-        const returningLoans: string[] = [];
-        const hasEliteAcademyDefense = academyLevel >= 5;
-        let poachedThisSeason = 0;
-        let poachedSolidarityCompensation = 0;
-        
-        pipeline = pipeline.map(te => {
-            if (te.isLoanedOut && (state.year + 1 >= (te.loanReturnSeason || 0))) {
-                returningLoans.push(te.name);
-                return { ...te, isLoanedOut: false, loanBonusEarned: true, timer: Math.max(0, (te.timer || 0) - 1) };
-            }
-            if (te.isLoanedOut) {
-                return te; 
-            }
-            const isYouthCoach = state.headCoachArchetype === 'Youth Developer' || (state.managerSkills || []).includes('talentscout');
-            const coachAccel = isYouthCoach ? 0.20 : 0;
-            const rebuildBonus = (state.rebuildYouthAccelSeasons || 0) > 0 ? 0.30 : 0;
-            const accelChance = Math.min(0.95, (academyLevel >= 5 ? 0.65 : academyLevel >= 4 ? 0.45 : academyLevel >= 3 ? 0.25 : 0) + coachAccel + rebuildBonus);
-            const progress = (te.timer > 1 && Math.random() < accelChance) ? 2 : 1;
-            return { ...te, timer: Math.max(0, te.timer - progress) };
-        }).filter(te => {
-            if (te.isLoanedOut || returningLoans.includes(te.name)) return true;
-            if (poachedThisSeason >= 1) return true; // Hard cap: Max 1 prospect poached per season across entire cohort
+        const prevSeasonHist = (state.history || [])[(state.history || []).length - 1];
+        const youthRivalPool = ((getActiveClubs && getActiveClubs()) || ALL_CLUBS || []).map((rc) => ({
+            name: rc.name,
+            country: rc.country,
+            tier: rc.tier,
+            baseOvr: rc.baseOvr,
+        }));
 
-            const isStarProspect = (te.boost || 1) >= 3;
-            const hasTalentScout = (state.managerSkills || []).includes('talentscout');
-            if (!te.isProtected) {
-                let Ae = isStarProspect ? 0.35 + Math.random() * 0.15 : 0.10 + Math.random() * 0.10;
-                if ((te.boost || 1) >= 5) Ae = 0.50;
-                // Academy facility level provides retention defense (better coaching, facilities, contracts)
-                const academyShield = (academyLevel - 1) * 0.08;
-                Ae = Math.max(0.04, Ae - academyShield);
-                // Level 5 academy slashes poaching odds heavily (~80% reduction) rather than granting 100% immunity
-                if (hasEliteAcademyDefense) {
-                    Ae *= isStarProspect ? 0.25 : 0.12;
-                }
-                // In lower leagues (playedTier > 1), predatory poaching by top-flight giants intensifies
-                if (playedTier > 1) {
-                    const tierVulnerability = (playedTier - 1) * 0.10;
-                    const starMultiplier = isStarProspect ? 0.14 : 0.04;
-                    Ae = Math.min(0.80, Ae + tierVulnerability + starMultiplier);
-                }
-                if (hasTalentScout) {
-                    Ae *= 0.5;
-                }
-                if (Math.random() < Ae) {
-                    poachedThisSeason += 1;
-                    const comp = Math.round(getLeagueScaledVal(playedTier, 50000 + (te.boost || 1) * 25000, club.country || 'GER'));
-                    poachedSolidarityCompensation += comp;
-                    fe.push(`${te.name} (+${formatMoney(comp)} solidarity comp)`);
-                    return false;
-                }
-            } else {
-                // Base legal shield protection provided by academy facilities
-                const baseDefenseRate = (te.protectionDefenseChance || (45 + 10 * academyLevel)) / 100;
-                let effectiveDefenseRate = hasEliteAcademyDefense ? Math.min(0.97, baseDefenseRate + 0.05) : baseDefenseRate;
-                // Lower leagues (playedTier > 1) suffer aggressive raids from top tiers despite level 3, 4, 5 academy
-                if (playedTier > 1) {
-                    // Tier penalty: each tier below Tier 1 weakens legal defense hold by 9%
-                    const tierPenalty = (playedTier - 1) * 0.09;
-                    // Elite >2 OVR talents face aggressive statutory buyout / tapping-up pressure from Champions League giants
-                    const starTargetPenalty = isStarProspect ? 0.12 : 0.04;
-                    effectiveDefenseRate = Math.max(0.15, effectiveDefenseRate - tierPenalty - starTargetPenalty);
-                }
-                if (hasTalentScout) {
-                    effectiveDefenseRate = 1 - (1 - effectiveDefenseRate) * 0.5;
-                }
-                if (Math.random() > effectiveDefenseRate) {
-                    poachedThisSeason += 1;
-                    const comp = Math.round(getLeagueScaledVal(playedTier, 75000 + (te.boost || 1) * 35000, club.country || 'GER'));
-                    poachedSolidarityCompensation += comp;
-                    fe.push(`${te.name} (+${formatMoney(comp)} buyout compensation)`);
-                    return false;
-                }
-            }
-            return true;
+        const youthOffseason = processYouthAcademyOffseason({
+            pipeline,
+            currentYear: state.year,
+            clubName: club.name,
+            clubCountry: club.country || 'GER',
+            playedTier,
+            academyLevel,
+            clubOvr: club.baseOvr || 70,
+            relegated: Boolean((state.relegationWageReliefSeasons || 0) > 0),
+            promoted: Boolean(prevSeasonHist && prevSeasonHist.tier > playedTier),
+            wonTitle: Boolean((state.consecutiveTitles || 0) > 0),
+            headCoachArchetype: state.headCoachArchetype,
+            directorArchetype: state.directorArchetype,
+            managerSkills: state.managerSkills,
+            clubVision: state.clubVision,
+            rebuildYouthAccelSeasons: state.rebuildYouthAccelSeasons || 0,
+            rivalClubs: youthRivalPool,
         });
+
+        pipeline = youthOffseason.updatedPipeline;
+        fe = [...youthOffseason.departedSummaryStrings];
+        const returningLoans = youthOffseason.returningLoans;
+        const poachedSolidarityCompensation = youthOffseason.solidarityCompensation;
+        const updatedYouthDepartureLog = [
+            ...youthOffseason.departures,
+            ...(state.youthDepartureLog || []),
+        ].slice(0, 16);
 
         if (returningLoans.length > 0) {
             extraNotifications.push({
@@ -2726,13 +2718,33 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             });
         }
 
-        const matureCount = pipeline.filter(p => p.timer <= 0 && !p.isLoanedOut).length;
+        if (youthOffseason.expiredShieldNames.length > 0) {
+            extraNotifications.push({
+                id: Math.random().toString(),
+                type: 'warning',
+                title: 'YOUTH SHIELDS EXPIRED',
+                message: `🛡️ 2-Year Contract Shield expired for ${youthOffseason.expiredShieldNames.join(', ')}. Renew protection, promote, or sell before rivals swoop in.`,
+                read: false
+            });
+        }
+
+        if (youthOffseason.newPoachBidNames.length > 0) {
+            extraNotifications.push({
+                id: Math.random().toString(),
+                type: 'warning',
+                title: 'RIVAL ACADEMY POACH BID',
+                message: `⚡ Rival clubs tabled buyout offers for ${youthOffseason.newPoachBidNames.join(', ')}! Open Youth Academy to Counter & Retain or Cash In for a premium fee.`,
+                read: false
+            });
+        }
+
+        const matureCount = youthOffseason.matureCount;
         if (matureCount > 0) {
             extraNotifications.push({
                 id: Math.random().toString(),
                 type: 'info',
                 title: 'ACADEMY GRADUATION READY',
-                message: `🎓 Academy Graduation: ${matureCount} prospect(s) have matured! Visit Youth Academy to decide their path (Senior Squad, Farm Loan, or Training Compensation).`,
+                message: `🎓 Academy Graduation: ${matureCount} prospect(s) have matured! Promote, loan, or sell them promptly — graduates left idle in U19 will grow restless and walk.`,
                 read: false
             });
         }
@@ -2742,7 +2754,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             H = { 
                 id: Math.random().toString(), 
                 type: "warning", 
-                message: `Rival top-flight club signed youth talent: ${fe.join(', ')}. Training compensation credited to club treasury.`, 
+                title: "YOUTH ACADEMY DEPARTURES",
+                message: `Academy movement (${fe.length}): ${fe.join(' · ')}.`, 
                 read: false 
             };
         }
@@ -4127,8 +4140,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                     targetPos: oldTarget,
                     currentPos: seasonStats.pos,
                     numTeams: w,
-                    coachName: state.currentCoach?.name || `${club.name} Head Coach`,
-                    gmName: state.managerName || 'Sporting Director',
+                    coachName: state.managerName || state.currentCoach?.name || 'Head Coach',
+                    gmName: state.managerName || state.currentCoach?.name || 'Head Coach',
                     tactic: state.tactic,
                     relegated,
                     trophyDrought: wonAnyTrophy ? 0 : (state.trophyDrought || 0) + 1,
@@ -4462,6 +4475,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             budget: budget + roadmapCashBonus,
             club: { ...club, currentBudget: budget + roadmapCashBonus, stockPrice: updatedStockPrice },
             youthPipeline: pipeline,
+            youthDepartureLog: updatedYouthDepartureLog,
             totals: {
                 matches: (state.totals?.matches || 0) + S,
                 wins: (state.totals?.wins || 0) + seasonStats.wins,
@@ -4548,6 +4562,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             namingRightsDeal: nextNamingRightsDeal,
             kitMakerDeal: nextKitMakerDeal,
             pendingSupercupTrophies: undefined,
+            lockedSupercupMatch: undefined,
             regionalToursThisSeason: 0,
             brandCampaignsThisSeason: 0,
             teamBondingThisSeason: 0,
@@ -5140,6 +5155,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             history: [],
             ovrHistory: [],
             youthPipeline: [],
+            youthDepartureLog: [],
             stadiumExpandedThisSeason: 0,
             infraActionsThisSeason: 0,
             facilitySpend: 0,
@@ -5158,6 +5174,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             pendingSeasonState: null,
             supercupPlayedYear: undefined,
             pendingSupercupTrophies: undefined,
+            lockedSupercupMatch: undefined,
             winterBreakSeenYear: -1,
             winterTransfersOpenedYear: -1,
             winterBreakTournamentYear: -1,
@@ -5674,7 +5691,8 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             };
             ovrHistory = [newLog, ...ovrHistory].slice(0, 30);
         }
-        const newMorale = Math.min(100, (state.club.morale ?? 75) + 2);
+        const highCommitment = (promoted.commitment ?? 75) >= 80 && isMature;
+        const newMorale = Math.min(100, (state.club.morale ?? 75) + (highCommitment ? 4 : 2));
 
         const prevYouthPulls = currentPulls;
         const prevGraduates = (state as any).graduatedYouthsSeasonYear === state.year ? [...((state as any).graduatedYouthsSeasonYear ? (state as any).graduatedYouthsThisSeason || [] : [])] : [];
@@ -5682,9 +5700,22 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
         const notifMsg = actualChange > 0
             ? (isMature
-                ? `🎓 Academy Graduate Signed: ${prospectName} promoted to the senior squad (+${actualChange} OVR${gainResult.diminished ? ` · ${gainResult.reason}` : ''})!`
+                ? `🎓 Academy Graduate Signed: ${prospectName} promoted to the senior squad (+${actualChange} OVR${highCommitment ? ' · +4 Morale Homegrown Surge' : ''}${gainResult.diminished ? ` · ${gainResult.reason}` : ''})!`
                 : `🌱 Youth Call-Up: ${prospectName} promoted to first team (+${actualChange} OVR${gainResult.diminished ? ` · ${gainResult.reason}` : ''}).`)
             : `🎓 Squad Depth Signed: ${prospectName} joined the senior roster (+1 squad slot · ${gainResult.reason}).`;
+
+        const promoLogEntry = {
+            id: `ypromo_${state.year}_${promoted.id}`,
+            season: state.year,
+            prospectName,
+            age: promoted.age || 18,
+            position: promoted.position,
+            boost: rawBoost,
+            destinationClub: state.club.name,
+            reason: 'promoted' as const,
+            compensation: 0,
+            summary: `${prospectName} promoted to ${state.club.name} first team (${actualChange > 0 ? `+${actualChange} OVR` : 'Depth'})`,
+        };
 
         set({
             youthPullsThisSeason: prevYouthPulls + 1,
@@ -5692,6 +5723,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             graduatedYouthsThisSeason: prevGraduates,
             graduatedYouthsSeasonYear: state.year,
             youthPipeline: pipeline,
+            youthDepartureLog: [promoLogEntry, ...(state.youthDepartureLog || [])].slice(0, 16),
             youthDevQueue: (state.youthDevQueue || 0) + queuedGain,
             lastOvr: typeof state.lastOvr === 'number' ? state.lastOvr : currentClubOvr,
             startOfSeasonOvr: typeof state.startOfSeasonOvr === 'number' ? state.startOfSeasonOvr : currentClubOvr,
@@ -5897,12 +5929,25 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         const newPipeline = pipeline.filter(p => p.id !== prospectId && p.name !== prospectId);
         const newBudget = state.budget + fee;
         const newSalesCount = !isMature ? salesThisSeason + 1 : salesThisSeason;
+        const soldLogEntry = {
+            id: `ysold_${state.year}_${prospect.id}`,
+            season: state.year,
+            prospectName: prospect.name,
+            age: prospect.age || 17,
+            position: prospect.position,
+            boost: prospect.boost || 1,
+            destinationClub: buyer,
+            reason: 'sold' as const,
+            compensation: fee,
+            summary: `Sold ${prospect.name} to ${buyer} (+${formatMoney(fee, cleanCountry)})`,
+        };
 
         set({
             budget: newBudget,
             club: { ...state.club, currentBudget: newBudget },
             ...(newBudget >= 0 ? { seasonsInDebt: 0, bankruptcyPending: false } : {}),
             youthPipeline: newPipeline,
+            youthDepartureLog: [soldLogEntry, ...(state.youthDepartureLog || [])].slice(0, 16),
             youthSalesThisSeason: newSalesCount,
             youthSalesSeasonYear: state.year,
             notifications: [
@@ -5921,6 +5966,144 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             success: true,
             fee,
             message: `Sold ${prospect.name} to ${buyer} for +${formatMoney(fee, cleanCountry)}!`
+        };
+    },
+    respondToYouthPoachBid: (prospectId: string, decision: 'accept' | 'counter') => {
+        const state = get();
+        const pipeline = state.youthPipeline || [];
+        const prospect = pipeline.find(p => p.id === prospectId || p.name === prospectId);
+        if (!prospect || !prospect.poachInterest) {
+            return { success: false, message: 'No active rival poaching offer found for this prospect.' };
+        }
+        const bid = prospect.poachInterest;
+        const country = normalizeCountry(state.club?.country || 'GER');
+        const tier = state.club?.tier || 1;
+        const level = state.club?.academyLevel || 1;
+
+        if (decision === 'accept') {
+            const fee = Math.max(bid.offerFee || 0, calculateYouthMarketValue(prospect, tier, country));
+            const newPipeline = pipeline.filter(p => p.id !== prospect.id);
+            const newBudget = state.budget + fee;
+            const bidLogEntry = {
+                id: `ybid_${state.year}_${prospect.id}`,
+                season: state.year,
+                prospectName: prospect.name,
+                age: prospect.age || 17,
+                position: prospect.position,
+                boost: prospect.boost || 1,
+                destinationClub: bid.clubName,
+                reason: 'bid_accepted' as const,
+                compensation: fee,
+                summary: `Accepted ${bid.clubName} buyout bid for ${prospect.name} (+${formatMoney(fee, country)})`,
+            };
+            set({
+                budget: newBudget,
+                club: { ...state.club, currentBudget: newBudget },
+                ...(newBudget >= 0 ? { seasonsInDebt: 0, bankruptcyPending: false } : {}),
+                youthPipeline: newPipeline,
+                youthDepartureLog: [bidLogEntry, ...(state.youthDepartureLog || [])].slice(0, 16),
+                notifications: [
+                    {
+                        id: Math.random().toString(36).substring(7),
+                        type: 'celebration',
+                        title: 'RIVAL BUYOUT ACCEPTED',
+                        message: `💰 Cashed in! Accepted ${bid.clubName}'s premium buyout bid for ${prospect.name} (+${formatMoney(fee, country)}).`,
+                        read: false
+                    },
+                    ...(state.notifications || [])
+                ]
+            });
+            return {
+                success: true,
+                fee,
+                message: `Accepted ${bid.clubName}'s bid for ${prospect.name} (+${formatMoney(fee, country)})!`
+            };
+        }
+
+        // Decision === 'counter': Match rival pitch with 2-year Contract Shield + Commitment Surge
+        const cost = calculateCounterOfferCost(prospect, tier, country);
+        const creditLimit = getCreditLimit(tier, country);
+        if (state.budget + creditLimit < cost) {
+            return {
+                success: false,
+                cost,
+                message: `Insufficient funds to counter ${bid.clubName}'s bid (Needs ${formatMoney(cost, country)}).`
+            };
+        }
+        const nextBudget = state.budget - cost;
+        const defenseChance = Math.min(98, 52 + 10 * level);
+        const updatedPipeline = pipeline.map(p =>
+            p.id === prospect.id
+                ? {
+                    ...p,
+                    poachInterest: null,
+                    isProtected: true,
+                    protectionDefenseChance: defenseChance,
+                    protectionExpiresYear: state.year + 2,
+                    commitment: clampCommitment((p.commitment ?? 68) + 25),
+                    lastTalkYear: state.year,
+                }
+                : p
+        );
+        set({
+            budget: nextBudget,
+            club: { ...state.club, currentBudget: nextBudget },
+            youthSpend: (state.youthSpend || 0) + cost,
+            youthPipeline: updatedPipeline,
+            notifications: [
+                {
+                    id: Math.random().toString(36).substring(7),
+                    type: 'success',
+                    title: 'POACHING RAID REPELLED',
+                    message: `🛡️ Counter-offer accepted! ${prospect.name} rejected ${bid.clubName} and signed a 2-year protected youth deal (-${formatMoney(cost, country)}, +25 Commitment).`,
+                    read: false
+                },
+                ...(state.notifications || [])
+            ]
+        });
+        return {
+            success: true,
+            cost,
+            message: `${prospect.name} rejected ${bid.clubName}! Locked 2-year Shield (-${formatMoney(cost, country)}).`
+        };
+    },
+    holdYouthPathwayTalk: (prospectId: string) => {
+        const state = get();
+        const pipeline = state.youthPipeline || [];
+        const prospect = pipeline.find(p => p.id === prospectId || p.name === prospectId);
+        if (!prospect || prospect.isLoanedOut) {
+            return { success: false, message: 'Prospect unavailable for individual pathway meeting.' };
+        }
+        if (prospect.lastTalkYear === state.year) {
+            return { success: false, message: `Already held a pathway & mentorship review with ${prospect.name} this season.` };
+        }
+        const country = normalizeCountry(state.club?.country || 'GER');
+        const tier = state.club?.tier || 1;
+        const cost = calculatePathwayTalkCost(tier, country);
+        const creditLimit = getCreditLimit(tier, country);
+        if (state.budget + creditLimit < cost) {
+            return { success: false, cost, message: `Insufficient funds for mentorship program (${formatMoney(cost, country)}).` };
+        }
+        const nextBudget = state.budget - cost;
+        const updatedPipeline = pipeline.map(p =>
+            p.id === prospect.id
+                ? {
+                    ...p,
+                    commitment: clampCommitment((p.commitment ?? 70) + 18),
+                    lastTalkYear: state.year,
+                }
+                : p
+        );
+        set({
+            budget: nextBudget,
+            club: { ...state.club, currentBudget: nextBudget },
+            youthSpend: (state.youthSpend || 0) + cost,
+            youthPipeline: updatedPipeline,
+        });
+        return {
+            success: true,
+            cost,
+            message: `Pathway review with ${prospect.name} restored +18 Commitment (-${formatMoney(cost, country)}).`
         };
     },
     executeGenerationalRebuild: () => {

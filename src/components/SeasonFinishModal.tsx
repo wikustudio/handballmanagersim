@@ -2094,14 +2094,13 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
 
                       {seasonData.departedYouths && seasonData.departedYouths.length > 0 && (
                         <div className="mt-2 pt-2 border-t border-white/[0.06]">
-                          <div className="text-[10px] font-medium text-zinc-400 uppercase tracking-wider mb-1 flex items-center gap-1">
-                            <i className="fas fa-handshake-angle text-[10px]" />
-                            <span>Signed by Top-Flight Rival (Compensated)</span>
+                          <div className="text-[10px] font-medium text-amber-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                            <i className="fas fa-right-from-bracket text-[10px]" />
+                            <span>Academy Departures (Poached · Walked · Aged Out)</span>
                           </div>
                           {seasonData.departedYouths.map((dep, dIdx) => (
-                            <div key={`dep-${dIdx}`} className="bg-white/[0.02] border border-white/[0.04] rounded-lg px-2.5 py-1.5 flex items-center justify-between text-[11px] mb-1">
-                              <span className="text-zinc-200 truncate">{dep}</span>
-                              <span className="text-[10px] font-medium text-zinc-400 shrink-0">Compensated</span>
+                            <div key={`dep-${dIdx}`} className="bg-white/[0.02] border border-white/[0.04] rounded-lg px-2.5 py-1.5 flex items-start justify-between gap-2 text-[11px] mb-1">
+                              <span className="text-zinc-200 leading-snug">{dep}</span>
                             </div>
                           ))}
                         </div>

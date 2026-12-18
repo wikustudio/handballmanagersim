@@ -7,6 +7,7 @@ import {
 } from '../data/gameConstants';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
 import { ALL_CLUBS } from '../data/clubsData';
+import { buildCourtsideAnalytics } from '../utils/courtsideStats';
 
 const ALL_20_COUNTRIES = [
   'GER', 'FRA', 'ESP', 'POL', 'DEN', 'HUN', 'CRO', 'SWE', 'POR', 'NOR',
@@ -226,6 +227,150 @@ assert.ok(oppInDb, `Opponent ${barcaSupercup[0].opponent} should exist in ALL_CL
 assert.strictEqual(oppInDb.country, 'ESP', `Supercopa Ibérica opponent (${oppInDb.name}) must be from ESP`);
 console.log(`✓ Test 5 Passed: FC Barcelona in Supercopa Ibérica faces Spanish domestic rival (${barcaSupercup[0].opponent}), never ${flensburg.name}.`);
 
+// Test 6: Portugal Tier 2 Cup Winner must NEVER face Tier 2 rival (e.g. Académico de Viseu) as League Champion
+console.log('Test 6: Verifying Portugal Tier 2 Cup Winner faces Tier 1 League Champion (e.g. SL Benfica), never Tier 2 rival Académico de Viseu...');
+const porClubs = ALL_CLUBS.filter(c => c.country === 'POR' && !(c as any).isReserve);
+const viseu = porClubs.find(c => c.name.includes('Viseu'))!;
+const benfica = porClubs.find(c => c.name.includes('Benfica'))!;
+const porTier2User = porClubs.find(c => c.tier === 2 && c.id !== viseu?.id)!;
+assert.ok(viseu && benfica && porTier2User, 'Expected Portuguese Tier 1 & Tier 2 clubs in ALL_CLUBS');
+
+const statePorTier2CupWinner = {
+  year: 2027,
+  club: { ...porTier2User, tier: 2 },
+  history: [
+    {
+      year: 2026,
+      clubId: porTier2User.id,
+      clubName: porTier2User.name,
+      tier: 2,
+      pos: 3,
+      rivalName: viseu.name,
+      trophiesThisYear: { bl: 0, dfb: 1 },
+      finalTable: [
+        { pos: 1, name: viseu.name },
+        { pos: 2, name: 'Boavista FC' },
+        { pos: 3, name: porTier2User.name },
+      ],
+      universeMovements: [
+        {
+          id: `${benfica.id}-2026-champ`,
+          year: 2026,
+          clubId: String(benfica.id),
+          clubName: benfica.name,
+          country: 'POR',
+          type: 'champion',
+          fromTier: 1,
+          toTier: 1,
+        },
+      ],
+      resolvedMatchContext: {
+        cupFinals: {
+          nat_cup: {
+            cupId: 'nat_cup',
+            cupName: 'Taça de Portugal',
+            year: 2026,
+            winnerName: porTier2User.name,
+            runnerUpName: benfica.name,
+            userWon: true,
+          },
+        },
+      },
+    },
+  ],
+};
+
+const porSupercup = getQualifiedSupercupMatches(statePorTier2CupWinner, ALL_CLUBS, true);
+assert.strictEqual(porSupercup.length, 1);
+assert.strictEqual(porSupercup[0].opponent, benfica.name, `Expected Tier 1 champion ${benfica.name}, got ${porSupercup[0].opponent}`);
+assert.notStrictEqual(porSupercup[0].opponent, viseu.name, 'Tier 2 rival Académico de Viseu must NEVER appear as Tier 1 League Champion');
+assert.strictEqual(porSupercup[0].opponentName, benfica.name, 'opponentName must mirror opponent for modal/card parity');
+
+// Even without a recorded champion movement in universeMovements, Tier 2 rival must STILL never leak as League Champion
+const statePorTier2NoMovements = {
+  ...statePorTier2CupWinner,
+  history: [
+    {
+      ...statePorTier2CupWinner.history[0],
+      universeMovements: [],
+    },
+  ],
+};
+const porSupercupFallback = getQualifiedSupercupMatches(statePorTier2NoMovements, ALL_CLUBS, true);
+assert.strictEqual(porSupercupFallback.length, 1);
+assert.notStrictEqual(porSupercupFallback[0].opponent, viseu.name, 'Fallback must never pick Tier 2 rival Viseu');
+const fallbackOppClub = porClubs.find(c => c.name === porSupercupFallback[0].opponent);
+assert.ok(fallbackOppClub && fallbackOppClub.tier === 1, `Fallback League Champion (${porSupercupFallback[0].opponent}) must be Tier 1`);
+console.log(`✓ Test 6 Passed: Portugal Tier 2 Cup Winner faces Tier 1 League Champion (${porSupercup[0].opponent}), never ${viseu.name}.`);
+
+// Test 7: Locked Supercup opponent persists across mid-preseason OVR/worldClubs shifts and resets on year/club change
+console.log('Test 7: Verifying lockedSupercupMatch stability across preseason changes...');
+const lockedState = {
+  ...statePorTier2CupWinner,
+  club: { ...porTier2User, tier: 2, baseOvr: 84, morale: 92 },
+  lockedSupercupMatch: {
+    year: 2027,
+    clubId: porTier2User.id,
+    country: 'POR',
+    match: porSupercup[0],
+  },
+  // Simulate mid-preseason worldClubs OVR jump for another club
+  worldClubs: {
+    [benfica.id]: { ...benfica, baseOvr: 70 },
+    [viseu.id]: { ...viseu, tier: 1, baseOvr: 99 },
+  },
+};
+const lockedResolved = getQualifiedSupercupMatches(lockedState, ALL_CLUBS, true);
+assert.strictEqual(lockedResolved.length, 1);
+assert.strictEqual(lockedResolved[0].opponent, benfica.name, 'Locked Supercup opponent must stay Benfica despite preseason shifts');
+assert.strictEqual(lockedResolved[0].opponentOvr, 70, 'Dynamic opponentOvr should refresh from worldClubs while opponent identity stays locked');
+assert.ok(
+  lockedResolved[0].baseWinProb > porSupercup[0].baseWinProb,
+  'Dynamic baseWinProb should refresh when user OVR rises from 72 to 84'
+);
+
+// Switching clubs must invalidate the previous club's lock
+const sporting = porClubs.find(c => c.name.includes('Sporting'))!;
+assert.ok(sporting, 'Sporting CP should exist in POR clubs');
+const switchedClubState = { ...lockedState, club: sporting, history: [] };
+const switchedClubResolved = getQualifiedSupercupMatches(switchedClubState, ALL_CLUBS, true);
+assert.strictEqual(switchedClubResolved.length, 1);
+assert.notStrictEqual(switchedClubResolved[0].opponent, sporting.name, 'Switched club must never face itself');
+console.log('✓ Test 7 Passed: Locked Supercup matchup stays immutable all preseason and refreshes dynamic win probability.');
+
+// Test 8: Courtside preview & Supercup modal opponent parity (active year vs historical archive year)
+console.log('Test 8: Verifying Courtside Dashboard preview always matches Supercup opponent on active season...');
+const activeAnalytics = buildCourtsideAnalytics(
+  lockedState as any,
+  ALL_CLUBS,
+  2027,
+  true,
+  lockedResolved[0]
+);
+assert.strictEqual(
+  activeAnalytics.featuredMatch.opponentName,
+  lockedResolved[0].opponent,
+  'Active season Courtside featuredMatch must exactly match Supercup opponent'
+);
+assert.strictEqual(activeAnalytics.featuredMatch.phaseBadge, 'Supercup Final');
+assert.strictEqual(activeAnalytics.nextFixtures[0]?.competition, lockedResolved[0].title);
+
+const archiveAnalytics = buildCourtsideAnalytics(
+  lockedState as any,
+  ALL_CLUBS,
+  2026,
+  true,
+  lockedResolved[0]
+);
+assert.strictEqual(archiveAnalytics.selectedYear, 2026);
+assert.notStrictEqual(
+  archiveAnalytics.featuredMatch.phaseBadge,
+  'Supercup Final',
+  'Archive year view must not mix active Supercup competition metadata into a past season'
+);
+console.log('✓ Test 8 Passed: Courtside preview matches Supercup modal 1:1 on active season and isolates archive snapshots.');
+
 console.log('========================================================================');
-console.log('ALL SUPERCUP OPENER AUDIT TESTS PASSED SUCCESSFULLY (5/5)');
+console.log('ALL SUPERCUP OPENER AUDIT TESTS PASSED SUCCESSFULLY (8/8)');
 console.log('========================================================================');
+

@@ -651,6 +651,67 @@ export const getQualifiedSupercupMatches = (
     c => String(c.id) !== String(state.club.id) && c.name !== state.club.name
   );
 
+  // If this season's Supercup fixture is already locked for this (year, club, country), keep the EXACT opponent
+  // so mid-preseason transfers, OVR changes, morale shifts, or worldClubs updates can never swap opponents.
+  const lockedEntry = state.lockedSupercupMatch;
+  if (
+    lockedEntry &&
+    lockedEntry.year === state.year &&
+    String(lockedEntry.clubId) === String(state.club.id) &&
+    normalizeCountry(lockedEntry.country || 'GER') === country &&
+    lockedEntry.match &&
+    lockedEntry.match.opponent &&
+    lockedEntry.match.opponent !== state.club.name
+  ) {
+    const lockedMatch = lockedEntry.match;
+    const domInfo = getDomesticSupercupInfo(country, isModActive);
+    const fallbackLeagueAvg = getLeagueInfo(1, country)?.avgOvr || 75;
+    const oppClubResolved = mergedClubs.find(
+      c =>
+        (lockedMatch.opponentId !== undefined && String(c.id) === String(lockedMatch.opponentId)) ||
+        (c.name === lockedMatch.opponent && normalizeCountry(c.country || 'GER') === country)
+    );
+    const oppOvr = Math.max(
+      52,
+      Math.min(94, oppClubResolved?.baseOvr || lockedMatch.opponentOvr || Math.round(fallbackLeagueAvg + 4))
+    );
+    const userOvr = state.club.baseOvr || fallbackLeagueAvg;
+    const baseWinProb = calculateKeyMatchWinProb({
+      matchType: 'domestic_supercup',
+      playerOvr: userOvr,
+      opponentOvr: oppOvr,
+      tactic: (state as any).tactic,
+      headCoachArchetype: (state as any).headCoachArchetype,
+      managerSkills: (state as any).managerSkills,
+      morale: state.club.morale,
+      isHome: false,
+    }).baseWinProb;
+    const userRole = lockedMatch.userQualificationRole || 'League Champion';
+    const oppRole = lockedMatch.opponentQualificationRole || 'Cup Winner';
+    return [
+      {
+        ...lockedMatch,
+        type: 'domestic_supercup',
+        title: domInfo.name,
+        subtitle: `${userRole} vs. ${oppRole} • ${domInfo.arena}`,
+        opponent: lockedMatch.opponent,
+        opponentName: lockedMatch.opponent,
+        opponentOvr: oppOvr,
+        baseWinProb,
+        opponentId: oppClubResolved?.id ?? lockedMatch.opponentId,
+        opponentCountry: country,
+        opponentLogo: oppClubResolved?.logo ?? lockedMatch.opponentLogo,
+        opponentFallbackLogo: oppClubResolved?.fallbackLogo ?? lockedMatch.opponentFallbackLogo,
+        opponentColor: oppClubResolved?.color ?? lockedMatch.opponentColor,
+        hostArena: domInfo.arena,
+        hostCapacity: domInfo.capacity,
+        prizeMoney: domInfo.prizeMoney,
+        runnerUpMoney: domInfo.runnerUpMoney,
+        country,
+      },
+    ];
+  }
+
   const matches: any[] = [];
   const hasHistory = Array.isArray(state.history) && state.history.length > 0;
   const lastHist = hasHistory ? state.history[state.history.length - 1] : null;
@@ -659,10 +720,12 @@ export const getQualifiedSupercupMatches = (
   let domesticQualified = false;
   let userDomesticRole = 'League Champion';
   let oppDomesticRole = 'Cup Winner';
+  let oppMustBeTier1 = false;
   let oppClub: Club | undefined;
   let explicitOppName: string | undefined;
 
   if (lastHist) {
+    const lastHistYear = lastHist.year;
     const lastHistClub = mergedClubs.find(
       c =>
         (lastHist.clubId !== undefined && String(c.id) === String(lastHist.clubId)) ||
@@ -675,15 +738,24 @@ export const getQualifiedSupercupMatches = (
       sameClubAsLastSeason ||
       (lastHistClub ? normalizeCountry(lastHistClub.country || 'GER') === country : false);
     const canUseLastHistTable = sameCountryAsLastSeason && (lastHist.tier === 1 || lastHist.tier === undefined);
+    // Only use lastHist.rivalName as a fallback when lastHist was a Tier 1 campaign in the same country;
+    // never let a Tier 2/3 division rival leak in as a Tier 1 League Champion or League Runner-Up.
     const domesticRivalFallback =
-      sameClubAsLastSeason && lastHist.rivalName && lastHist.rivalName !== state.club.name
+      canUseLastHistTable && sameClubAsLastSeason && lastHist.rivalName && lastHist.rivalName !== state.club.name
         ? lastHist.rivalName
         : undefined;
+
+    const combinedMovements = [
+      ...(Array.isArray(lastHist.universeMovements) ? lastHist.universeMovements : []),
+      ...(Array.isArray(state.universeMovements) ? state.universeMovements : []),
+    ].filter(
+      (m: any) => m && (lastHistYear === undefined || m.year === undefined || m.year === lastHistYear)
+    );
 
     const wonLeague = sameClubAsLastSeason
       ? ((lastHist.trophiesThisYear?.bl || 0) > 0 || (lastHist.tier === 1 && lastHist.pos === 1))
       : Boolean(
-          lastHist.universeMovements?.some(
+          combinedMovements.some(
             (m: any) =>
               m.type === 'champion' &&
               m.fromTier === 1 &&
@@ -693,7 +765,7 @@ export const getQualifiedSupercupMatches = (
         );
 
     const cupInfo = getDomesticCupInfo(country, 1);
-    const cupWinnerFromMovements = lastHist.universeMovements?.find(
+    const cupWinnerFromMovements = combinedMovements.find(
       (m: any) =>
         m.type === 'intl_cup' &&
         normalizeCountry(m.country || 'GER') === country &&
@@ -701,9 +773,13 @@ export const getQualifiedSupercupMatches = (
           (m.cupTitle && m.cupTitle.toLowerCase() === cupInfo.name.toLowerCase()))
     )?.clubName;
 
-    const natCupFinalFromContext = sameCountryAsLastSeason
+    const rawNatCupFinal = sameCountryAsLastSeason
       ? lastHist.resolvedMatchContext?.cupFinals?.['nat_cup']
       : undefined;
+    const natCupFinalFromContext =
+      rawNatCupFinal && (lastHistYear === undefined || !rawNatCupFinal.year || rawNatCupFinal.year === lastHistYear)
+        ? rawNatCupFinal
+        : undefined;
 
     const wonCup = sameClubAsLastSeason
       ? ((lastHist.trophiesThisYear?.dfb || 0) > 0 || Boolean(natCupFinalFromContext?.userWon))
@@ -715,6 +791,7 @@ export const getQualifiedSupercupMatches = (
       if (wonLeague && wonCup) {
         userDomesticRole = 'Domestic Double Winner';
         oppDomesticRole = 'League Runner-Up';
+        oppMustBeTier1 = true;
         const runnerUpFromTable = canUseLastHistTable
           ? lastHist.finalTable?.find(
               (row: any) => (row.pos === 2 || row.rank === 2) && row.name !== state.club.name && row.clubName !== state.club.name
@@ -728,6 +805,7 @@ export const getQualifiedSupercupMatches = (
         if (cupWinnerName && cupWinnerName !== state.club.name) {
           explicitOppName = cupWinnerName;
         } else {
+          oppMustBeTier1 = true;
           const runnerUpFromTable = canUseLastHistTable
             ? lastHist.finalTable?.find(
                 (row: any) => (row.pos === 2 || row.rank === 2) && row.name !== state.club.name && row.clubName !== state.club.name
@@ -738,12 +816,13 @@ export const getQualifiedSupercupMatches = (
       } else {
         userDomesticRole = `${cupInfo.name} Winner`;
         oppDomesticRole = 'League Champion';
+        oppMustBeTier1 = true;
         const champFromTable = canUseLastHistTable
           ? lastHist.finalTable?.find(
               (row: any) => (row.pos === 1 || row.rank === 1) && row.name !== state.club.name && row.clubName !== state.club.name
             )
           : undefined;
-        const champFromMovements = lastHist.universeMovements?.find(
+        const champFromMovements = combinedMovements.find(
           (m: any) => m.type === 'champion' && m.fromTier === 1 && normalizeCountry(m.country || 'GER') === country && m.clubName !== state.club.name
         )?.clubName;
         explicitOppName = champFromTable?.name || champFromTable?.clubName || champFromMovements || domesticRivalFallback;
@@ -779,7 +858,12 @@ export const getQualifiedSupercupMatches = (
           String(c.id) !== String(state.club.id)
       );
       if (matchedInCountry) {
-        oppClub = matchedInCountry;
+        // When the opponent role is League Champion or League Runner-Up, verify the club isn't a lower-tier mismatch
+        if (!oppMustBeTier1 || matchedInCountry.tier === 1) {
+          oppClub = matchedInCountry;
+        } else {
+          explicitOppName = undefined;
+        }
       } else {
         const isForeignClub = mergedClubs.some(
           c => c.name === explicitOppName && normalizeCountry(c.country || 'GER') !== country
@@ -813,6 +897,7 @@ export const getQualifiedSupercupMatches = (
       title: domInfo.name,
       subtitle: `${userDomesticRole} vs. ${oppDomesticRole} • ${domInfo.arena}`,
       opponent: oppName,
+      opponentName: oppName,
       opponentOvr: oppOvr,
       baseWinProb,
       opponentId: oppClub?.id,

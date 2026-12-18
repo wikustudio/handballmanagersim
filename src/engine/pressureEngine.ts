@@ -160,8 +160,8 @@ export function getPressureTier(pressure: number): PressureTierInfo {
       label: 'Crisis Point',
       labelDe: 'Krisenpunkt',
       tone: 'rose',
-      description: 'Relentless back-page scrutiny. Coach and Sporting Director face urgent board accountability.',
-      descriptionDe: 'Gnadenloser Mediendruck. Trainer und Sportdirektor stehen vor dem Vorstand unter Druck.',
+      description: 'Relentless back-page scrutiny. As Head Coach, you face urgent board and media accountability.',
+      descriptionDe: 'Gnadenloser Mediendruck. Als Cheftrainer stehen Sie vor Vorstand und Medien massiv unter Druck.',
     };
   }
   if (p >= 70) {
@@ -170,7 +170,7 @@ export function getPressureTier(pressure: number): PressureTierInfo {
       label: 'Under Siege',
       labelDe: 'Unter Beschuss',
       tone: 'orange',
-      description: 'National press is dissecting tactics and recruitment after sharp sporting underperformance.',
+      description: 'National press is dissecting your tactics and squad building after sharp sporting underperformance.',
       descriptionDe: 'Die Fachpresse zerlegt Taktik und Kaderplanung nach deutlichem Leistungsabfall.',
     };
   }
@@ -199,8 +199,8 @@ export function getPressureTier(pressure: number): PressureTierInfo {
     label: 'Composed',
     labelDe: 'Ruhiges Umfeld',
     tone: 'emerald',
-    description: 'Constructive press coverage with unified confidence behind Coach and Sporting Director.',
-    descriptionDe: 'Sachliche Berichterstattung und geschlossenes Vertrauen in Trainer und Sportdirektor.',
+    description: 'Constructive press coverage with unified confidence behind the Head Coach and locker room.',
+    descriptionDe: 'Sachliche Berichterstattung und geschlossenes Vertrauen in Cheftrainer und Mannschaft.',
   };
 }
 
@@ -343,8 +343,8 @@ export function evaluateMidSeasonPressure(
     shouldTriggerMoment = true;
     headline = `TITLE COLLAPSE SCRUTINY: ${input.clubName} Languishing #${midSeasonPos} Despite Championship Mandate`;
     headlineDe = `MEISTERSCHAFTS-KRISE: ${input.clubName} stürzt trotz Titelanspruch auf Platz ${midSeasonPos} ab`;
-    summary = `Targeting Top ${targetPos} yet stuck at #${midSeasonPos} of ${numTeams} has ignited fierce press questioning of both Coach tactics and GM squad building.`;
-    summaryDe = `Anspruch Top ${targetPos}, Realität Platz ${midSeasonPos} von ${numTeams}: Medien nehmen Trainer-Taktik und GM-Kaderplanung ins Kreuzverhör.`;
+    summary = `Targeting Top ${targetPos} yet stuck at #${midSeasonPos} of ${numTeams} has ignited fierce press questioning of your tactics and squad building.`;
+    summaryDe = `Anspruch Top ${targetPos}, Realität Platz ${midSeasonPos} von ${numTeams}: Medien nehmen Taktik und Kaderplanung ins Kreuzverhör.`;
   }
   // 2. Relegation Spiral / Drop-Zone Crisis
   else if (isRelegationThreat && (shortfall >= 2 || midSeasonPos >= numTeams - 1)) {
@@ -355,8 +355,8 @@ export function evaluateMidSeasonPressure(
     gmDelta = 25 + Math.round(dangerBoost * 0.8);
     shouldTriggerMoment = true;
     headline = `RELEGATION ALARM: ${input.clubName} Trapped in Drop Zone (#${midSeasonPos}) as Pressure Boils Over`;
-    headlineDe = `ABSTIEGSALARM: ${input.clubName} steckt auf Platz ${midSeasonPos} fest – Druck auf Trainer & GM wächst`;
-    summary = `Sitting #${midSeasonPos} in ${numTeams}-team league battle leaves zero margin for error; press demands answers on survival plan.`;
+    headlineDe = `ABSTIEGSALARM: ${input.clubName} steckt auf Platz ${midSeasonPos} fest – Druck auf die Trainerbank wächst`;
+    summary = `Sitting #${midSeasonPos} in ${numTeams}-team league battle leaves zero margin for error; press demands answers on your survival plan.`;
     summaryDe = `Platz ${midSeasonPos} in der ${numTeams}er-Liga lässt keinen Spielraum – die Presse fordert einen sofortigen Rettungsplan.`;
   }
   // 3. Title Contender Off the Pace (Moderate shortfall 2–3 places)
@@ -502,8 +502,8 @@ export function evaluatePostSeasonPressure(
     shouldTriggerMoment = true;
     headline = `CHAMPIONSHIP POST-MORTEM: ${input.clubName} Finishes #${input.finalPos} After Pre-Season Title Push`;
     headlineDe = `TITEL-DEBAKEL: ${input.clubName} landet trotz Meisterziel nur auf Platz ${input.finalPos}`;
-    summary = `Falling ${shortfall} places short of a Top-${targetPos} mandate triggers fierce criticism of Head Coach tactics and GM transfer strategy.`;
-    summaryDe = `${shortfall} Plätze hinter dem Top-${targetPos}-Anspruch: Presse und Vorstand verlangen Rechenschaft von Trainer und GM.`;
+    summary = `Falling ${shortfall} places short of a Top-${targetPos} mandate triggers fierce criticism of your tactics and recruitment strategy.`;
+    summaryDe = `${shortfall} Plätze hinter dem Top-${targetPos}-Anspruch: Presse und Vorstand verlangen Rechenschaft vom Cheftrainer.`;
   }
   // Case B: Relegation or Scraping Survival in Drop Zone
   else if (input.relegated || (input.finalPos >= Math.max(2, numTeams - 2) && input.playedTier < input.maxTier)) {
@@ -523,13 +523,13 @@ export function evaluatePostSeasonPressure(
       : `SURVIVAL SCARE: Late Escape Leaves Questions Over ${input.clubName} Direction`;
     headlineDe = input.relegated
       ? `ABSTIEGS-ANALYSE: Presse und Fans fordern Konsequenzen`
-      : `MIT BLAUEM AUGE: Zittersaison wirft Fragen an Trainer & GM auf`;
+      : `MIT BLAUEM AUGE: Zittersaison wirft Fragen an die sportliche Leitung auf`;
     summary = input.relegated
-      ? `Relegation after finishing #${input.finalPos} exposes fractures between front-office planning and court execution.`
-      : `Finishing #${input.finalPos} in the survival scrap spared relegation, yet press scrutiny on Coach & GM stays intense.`;
+      ? `Relegation after finishing #${input.finalPos} exposes severe gaps in squad planning and court execution.`
+      : `Finishing #${input.finalPos} in the survival scrap spared relegation, yet press scrutiny on your touchline direction stays intense.`;
     summaryDe = input.relegated
       ? `Der Abstieg auf Platz ${input.finalPos} legt schonungslos Defizite in Kaderplanung und Coaching offen.`
-      : `Platz ${input.finalPos} sicherte knapp den Klassenerhalt, doch die Kritik an der Führungsetage bleibt laut.`;
+      : `Platz ${input.finalPos} sicherte knapp den Klassenerhalt, doch die Kritik an der sportlichen Leitung bleibt laut.`;
   }
   // Case C: Significant Shortfall for non-title clubs (e.g. target 6th, finished 13th)
   else if (shortfall >= 4 && !input.wonAnyTrophy) {
@@ -545,7 +545,7 @@ export function evaluatePostSeasonPressure(
     shouldTriggerMoment = basePressure + delta >= 65 || shortfall >= 6;
     headline = `UNDERACHIEVEMENT REVIEW: ${input.clubName} Slides to #${input.finalPos} (Target Top ${targetPos})`;
     headlineDe = `SAISONBILANZ UNTER SOLL: ${input.clubName} nur #${input.finalPos} statt Top ${targetPos}`;
-    summary = `Finishing ${shortfall} places off target raises uncomfortable summer questions for both the GM's desk and coaching bench.`;
+    summary = `Finishing ${shortfall} places off target raises uncomfortable summer questions over your gameplan and roster direction.`;
     summaryDe = `Ein Rückstand von ${shortfall} Plätzen auf das Saisonziel sorgt für hitzige Sommerdebatten.`;
   }
   // Case D: Delivered Title / Promotion / Met or Beat Target
@@ -560,10 +560,10 @@ export function evaluatePostSeasonPressure(
       ? `SILENCE THE CRITICS: ${input.clubName} Vindicates Leadership With Triumph`
       : `TARGET MET: Calm Restored Around ${input.clubName} Leadership`;
     headlineDe = triumphClear
-      ? `KRITIK VERSTUMMT: ${input.clubName} krönt Arbeit von Trainer & GM`
+      ? `KRITIK VERSTUMMT: ${input.clubName} krönt Arbeit des Cheftrainers`
       : `ZIEL ERREICHT: Ruhe kehrt rund um ${input.clubName} ein`;
-    summary = `Strong final execution eased press scrutiny across both the dressing room and sporting director's office.`;
-    summaryDe = `Das starke Saisonfinish hat den Druck auf Kabine und Sportliche Leitung abgebaut.`;
+    summary = `Strong final execution eased press scrutiny across the dressing room and boardroom.`;
+    summaryDe = `Das starke Saisonfinish hat den Druck auf Kabine und sportliche Leitung abgebaut.`;
   } else {
     delta = 4;
     coachDelta = 5;
@@ -597,16 +597,22 @@ export function evaluatePostSeasonPressure(
 }
 
 export function generatePressureMoment(input: GeneratePressureMomentInput): PressureMoment {
-  const coachName =
+  const rawCoach =
     (typeof input.coachName === 'string'
       ? input.coachName
       : (input.coachName as any)?.name || ''
-    ).trim() || 'Head Coach';
-  const gmName =
+    ).trim();
+  const rawGm =
     (typeof input.gmName === 'string'
       ? input.gmName
       : (input.gmName as any)?.name || ''
-    ).trim() || 'Sporting Director';
+    ).trim();
+  const isGenericRole = (name: string) =>
+    !name || /^(Head Coach|Cheftrainer|Sporting Director|Sportdirektor|Manager)$/i.test(name) || /^(Head Coach|Cheftrainer)\s*\(/i.test(name);
+  const headCoachName =
+    (!isGenericRole(rawGm) ? rawGm : !isGenericRole(rawCoach) ? rawCoach : rawCoach || rawGm || 'Head Coach');
+  const coachName = headCoachName;
+  const gmName = headCoachName;
   const tactic = input.tactic || 'Balanced 6-0';
   const shortfall = input.currentPos - input.targetPos;
   const mediaPressure = clampMetric(input.mediaPressure, 0, 100);
@@ -622,6 +628,7 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
     SWE: 'Handbollskanalen Desk',
     HUN: 'Nemzeti Sport Press Room',
     POL: 'Przegląd Sportowy Desk',
+    POR: 'A Bola & O Jogo Handball Desk',
     USA: 'National Handball Wire',
   };
   const outletName = outletByCountry[(input.country || 'GER').toUpperCase()] || 'Continental Handball Press Corps';
@@ -641,11 +648,11 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
         ? `TITEL-ABSTURZ: ${input.clubName} nur auf Platz ${input.currentPos} statt Top ${input.targetPos}`
         : `TITELDRUCK: ${input.clubName} hinkt auf Platz ${input.currentPos} hinterher`,
       subheadline: input.phase === 'postseason'
-        ? `Post-season press interrogation: Critics demand answers from ${gmName} and ${coachName} after falling ${Math.max(1, shortfall)} places short.`
-        : `Mid-season crisis briefing: Press surrounds ${gmName} and ${coachName} with the championship slipping out of reach.`,
+        ? `Post-season press interrogation: Critics demand answers from Head Coach ${headCoachName} after falling ${Math.max(1, shortfall)} places short.`
+        : `Mid-season crisis briefing: Press surrounds Head Coach ${headCoachName} with the championship slipping out of reach.`,
       subheadlineDe: input.phase === 'postseason'
-        ? `Saison-Bilanz-PK: Nach ${Math.max(1, shortfall)} Plätzen unter Soll stehen ${gmName} und ${coachName} im Kreuzverhör.`
-        : `Winter-Krisen-PK: Die Presse konfrontiert ${gmName} und ${coachName} mit dem abgerissenen Titelrennen.`,
+        ? `Saison-Bilanz-PK: Nach ${Math.max(1, shortfall)} Plätzen unter Soll steht Cheftrainer ${headCoachName} im Kreuzverhör.`
+        : `Winter-Krisen-PK: Die Presse konfrontiert Cheftrainer ${headCoachName} mit dem abgerissenen Titelrennen.`,
       mediaPressure,
       coachHeat,
       gmHeat,
@@ -656,35 +663,35 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
       coachName,
       gmName,
       tactic,
-      coachScrutiny: `Columnists accuse ${coachName}'s ${tactic} structure of being decoded by rivals, leaving high-wage stars isolated in crunch halves.`,
-      coachScrutinyDe: `Kommentatoren werfen ${coachName}s ${tactic}-System Ausrechenbarkeit gegen direkte Konkurrenten vor.`,
-      gmScrutiny: `Shareholders and ultras question ${gmName}'s recruitment balance, squad depth, and patience with the current bench leadership.`,
-      gmScrutinyDe: `Gremien und Anhänger hinterfragen ${gmName}s Kaderzusammenstellung, Transferpolitik und Rückendeckung für den Trainer.`,
+      coachScrutiny: `Columnists accuse ${headCoachName}'s ${tactic} structure of being decoded by rivals, leaving high-wage stars isolated in crunch halves.`,
+      coachScrutinyDe: `Kommentatoren werfen ${headCoachName}s ${tactic}-System Ausrechenbarkeit gegen direkte Konkurrenten vor.`,
+      gmScrutiny: `Columnists and supporters question ${headCoachName}'s ${tactic} playbook, rotation depth, and ability to spark an immediate turnaround.`,
+      gmScrutinyDe: `Kommentatoren und Anhänger hinterfragen ${headCoachName}s ${tactic}-System, die Kaderbreite und den Kurs für die Rückrunde.`,
       journalistQuestions: [
         {
           outlet: 'Sky Sports Studio',
           reporter: 'M. Lindner',
           targetRole: 'Coach',
-          question: `"${coachName}, you entered the year chasing Top ${input.targetPos}, yet you're sitting #${input.currentPos}. Has your ${tactic} playbook lost the dressing room?"`,
-          questionDe: `"${coachName}, Saisonziel war Top ${input.targetPos}, aktuell steht Platz ${input.currentPos}. Verliert Ihr ${tactic}-System die Kabine?"`,
+          question: `"${headCoachName}, you entered the year chasing Top ${input.targetPos}, yet you're sitting #${input.currentPos}. Has your ${tactic} playbook lost the dressing room?"`,
+          questionDe: `"${headCoachName}, Saisonziel war Top ${input.targetPos}, aktuell steht Platz ${input.currentPos}. Verliert Ihr ${tactic}-System die Kabine?"`,
         },
         {
           outlet: 'SportBild Handball',
           reporter: 'K. Becker',
-          targetRole: 'GM',
-          question: `"${gmName}, as Sporting Director you built this roster and backed the coach. Is this collapse on your recruitment, or are changes coming?"`,
-          questionDe: `"${gmName}, als Sportdirektor tragen Sie Verantwortung für Kader und Trainerwahl. Liegt der Absturz an der Kaderplanung oder drohen Konsequenzen?"`,
+          targetRole: 'Coach',
+          question: `"${headCoachName}, you built this squad and set the tactics. Are you sticking with this core, or are major lineup and tactical changes coming?"`,
+          questionDe: `"${headCoachName}, Sie tragen Verantwortung für Kader und Taktik. Halten Sie an diesem Kern fest oder drohen jetzt harte Umstellungen?"`,
         },
       ],
       choices: [
         {
           id: 'back_coach',
-          label: `Publicly Back ${coachName} & Absorb Fire`,
-          labelDe: `${coachName} öffentlich stützen & Druck abfangen`,
+          label: 'Shield the Locker Room & Absorb the Fire',
+          labelDe: 'Mannschaft öffentlich schützen & Kritik auf sich ziehen',
           stanceTag: 'Unity Shield · Protects Dressing Room',
-          stanceTagDe: 'Rückendeckung · Schützt Kabine',
-          description: 'Step in front of the microphones, own recruitment expectations, and shield the squad from panic.',
-          descriptionDe: 'Stellen Sie sich schützend vor Trainer und Mannschaft und übernehmen Sie die mediale Verantwortung.',
+          stanceTagDe: 'Schutzschild · Stärkt die Kabine',
+          description: 'Step in front of the microphones, take personal responsibility for expectations, and shield your squad from outside panic.',
+          descriptionDe: 'Stellen Sie sich schützend vor Ihre Spieler und übernehmen Sie persönlich die mediale Verantwortung.',
           mediaPressureDelta: -6,
           coachHeatDelta: -16,
           gmHeatDelta: +12,
@@ -693,21 +700,21 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           impactDelta: -2,
           secondHalfMoraleMod: 5,
           secondHalfOvrLift: 0,
-          pressReactionHeadline: `${gmName} Draws Line Under Speculation: "We Win and Lose Together"`,
-          pressReactionHeadlineDe: `${gmName} stärkt ${coachName} den Rücken: "Wir gehen diesen Weg gemeinsam"`,
-          outcomeSummary: 'Dressing room rallied around the unity pledge (+9 Morale, -16 Coach Heat), though pundits turn their spotlight onto your front-office decisions (+12 GM Heat).',
-          outcomeSummaryDe: 'Die Kabine dankt das Vertrauen (+9 Moral, -16 Trainer-Druck), während Experten nun Ihren Kader auf den Prüfstand stellen (+12 GM-Druck).',
-          coachResponseQuote: `"Having the Sporting Director stand beside me in public takes weight off the players' shoulders. We'll repay that backing on the court."`,
-          coachResponseQuoteDe: `"Dass der Sportdirektor öffentlich zu uns steht, nimmt enormen Druck von den Spielern."`,
+          pressReactionHeadline: `${headCoachName} Steps Into the Fire: "Blame Me, Not the Players"`,
+          pressReactionHeadlineDe: `${headCoachName} stellt sich vor das Team: "Die Verantwortung trage ich"`,
+          outcomeSummary: 'The dressing room rallied around your unity pledge (+9 Morale, -16 Bench Heat), though pundits turn their spotlight onto your long-term leadership (+12 Board Scrutiny).',
+          outcomeSummaryDe: 'Die Kabine dankt Ihnen die Rückendeckung (+9 Moral, -16 Kabinen-Druck), während Experten nun Ihren Kurs genauer prüfen (+12 Umfeld-Druck).',
+          coachResponseQuote: `"This squad gives everything in training every day. Put the headlines on my shoulders — we will answer together on the court."`,
+          coachResponseQuoteDe: `"Diese Mannschaft gibt jeden Tag alles. Richten Sie die Kritik auf mich – wir antworten gemeinsam auf dem Feld."`,
         },
         {
           id: 'public_ultimatum',
-          label: `Put ${coachName} on Notice & Demand Tactical Pivot`,
-          labelDe: `Öffentliches Ultimatum an ${coachName} & Taktikwechsel`,
-          stanceTag: 'Hardline Mandate · Shifts Heat to Bench',
-          stanceTagDe: 'Hartes Ultimatum · Druck auf Trainerbank',
-          description: 'Tell reporters #'+input.currentPos+' is unacceptable for this roster and demand immediate tactical adjustments.',
-          descriptionDe: 'Machen Sie öffentlich klar, dass Platz '+input.currentPos+' inakzeptabel ist und fordern Sie taktische Korrekturen.',
+          label: 'Challenge the Squad Publicly & Demand Tactical Pivot',
+          labelDe: 'Kader öffentlich fordern & taktischen Neustart verlangen',
+          stanceTag: 'Hardline Standard · Challenges Locker Room',
+          stanceTagDe: 'Klare Kante · Fordert Reaktion',
+          description: 'Tell reporters #'+input.currentPos+' is unacceptable for this roster and put starting roles and tactical execution on notice.',
+          descriptionDe: 'Machen Sie öffentlich klar, dass Platz '+input.currentPos+' inakzeptabel ist und ab sofort jeder Stammplatz auf dem Prüfstand steht.',
           mediaPressureDelta: +6,
           coachHeatDelta: +18,
           gmHeatDelta: -14,
@@ -716,21 +723,21 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           impactDelta: +3,
           secondHalfMoraleMod: -4,
           secondHalfOvrLift: 1,
-          pressReactionHeadline: `${gmName} Sounds Alarm: "Nobody at This Club Is Above Results"`,
-          pressReactionHeadlineDe: `${gmName} erhöht den Druck: "Bei diesem Anspruch zählt nur sofortige Reaktion"`,
-          outcomeSummary: 'Board and critics respect your toughness (-14 GM Heat, +3 Impact) and sharpens tactical urgency (+1 OVR focus), at the cost of dressing-room tension (-7 Morale).',
-          outcomeSummaryDe: 'Vorstand und Presse honorieren die klare Kante (-14 GM-Druck, +3 Impact), doch in der Kabine entsteht Reibung (-7 Moral).',
-          coachResponseQuote: `"Message received loud and clear. Every training session from tomorrow morning will be about fixing our execution."`,
-          coachResponseQuoteDe: `"Die Botschaft ist angekommen. Ab morgen gilt voller Fokus auf Ergebnisse."`,
+          pressReactionHeadline: `${headCoachName} Sounds Alarm: "Nobody's Place in This Lineup Is Safe"`,
+          pressReactionHeadlineDe: `${headCoachName} erhöht den Druck: "Bei diesem Anspruch zählt nur sofortige Reaktion"`,
+          outcomeSummary: 'Board and critics respect your toughness (-14 Board Scrutiny, +3 Impact) and sharpen matchday urgency (+1 OVR focus), at the cost of dressing-room tension (-7 Morale).',
+          outcomeSummaryDe: 'Vorstand und Presse honorieren die klare Kante (-14 Umfeld-Druck, +3 Impact), doch in der Kabine entsteht Reibung (-7 Moral).',
+          coachResponseQuote: `"#${input.currentPos} is nowhere near our standard. From tomorrow morning's session, every minute and every jersey is earned on the court."`,
+          coachResponseQuoteDe: `"Platz ${input.currentPos} entspricht nicht unserem Anspruch. Ab morgen zählt im Training jede einzelne Aktion."`,
         },
         {
           id: 'gm_accountability',
-          label: 'Announce Joint Accountability & Winter Review',
-          labelDe: 'Gemeinsame Analyse & Kader-Überprüfung ankündigen',
+          label: 'Present Tactical Audit & Winter Squad Review',
+          labelDe: 'Taktik-Analyse & Kader-Überprüfung ankündigen',
           stanceTag: 'Balanced Reset · Cools Media Storm',
           stanceTagDe: 'Sachlicher Reset · Beruhigt Medien',
           description: 'Present a sober performance audit covering injuries, shooting efficiency, and targeted market upgrades.',
-          descriptionDe: 'Präsentieren Sie eine nüchterne Leistungsanalyse samt gezielter Verstärkungspläne.',
+          descriptionDe: 'Präsentieren Sie eine nüchterne Leistungsanalyse zu Verletzungen, Wurfquote und gezielten Verstärkungen.',
           mediaPressureDelta: -16,
           coachHeatDelta: -6,
           gmHeatDelta: -6,
@@ -739,11 +746,11 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           impactDelta: +2,
           secondHalfMoraleMod: 2,
           secondHalfOvrLift: 0,
-          pressReactionHeadline: `${input.clubName} Leadership Unveils Corrective Blueprint After Frank Talks`,
-          pressReactionHeadlineDe: `${input.clubName}-Führung präsentiert nach Krisensitzung klaren Sanierungsplan`,
-          outcomeSummary: 'A measured technical briefing took heat out of the headlines (-16 Media Pressure) while keeping both Coach and front office aligned (+2 Impact).',
-          outcomeSummaryDe: 'Die sachliche Analyse nimmt Schärfe aus den Schlagzeilen (-16 Mediendruck) und stabilisiert die Führung (+2 Impact).',
-          coachResponseQuote: `"The review was honest and constructive. Now we have clear benchmarks to chase over the run-in."`,
+          pressReactionHeadline: `${headCoachName} Unveils Corrective Blueprint for ${input.clubName}`,
+          pressReactionHeadlineDe: `${headCoachName} präsentiert nach Analyse klaren Sanierungsplan für ${input.clubName}`,
+          outcomeSummary: 'A measured technical briefing took heat out of the headlines (-16 Media Pressure) while reinforcing board confidence (+2 Impact).',
+          outcomeSummaryDe: 'Die sachliche Analyse nimmt Schärfe aus den Schlagzeilen (-16 Mediendruck) und stabilisiert das Vertrauen im Vorstand (+2 Impact).',
+          coachResponseQuote: `"Our review was honest and data-driven. Now the staff and players have clear benchmarks to chase over the run-in."`,
           coachResponseQuoteDe: `"Die Analyse war ehrlich und konstruktiv. Wir wissen genau, woran wir arbeiten müssen."`,
         },
       ],
@@ -764,8 +771,8 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
       headlineDe: isRelegated
         ? `ABSTIEGS-SCHOCK: ${input.clubName} stürzt nach Platz ${input.currentPos} ab`
         : `ABSTIEGS-KRIMINAL: ${input.clubName} auf Platz ${input.currentPos} unter Volldruck`,
-      subheadline: `With the club entrenched at #${input.currentPos} of ${input.numTeams}, supporters and local press demand straight answers from ${gmName} and ${coachName}.`,
-      subheadlineDe: `Auf Platz ${input.currentPos} von ${input.numTeams} fordern Fans und Lokalpresse klare Antworten von ${gmName} und ${coachName}.`,
+      subheadline: `With the club entrenched at #${input.currentPos} of ${input.numTeams}, supporters and local press demand straight answers from Head Coach ${headCoachName}.`,
+      subheadlineDe: `Auf Platz ${input.currentPos} von ${input.numTeams} fordern Fans und Lokalpresse klare Antworten von Cheftrainer ${headCoachName}.`,
       mediaPressure,
       coachHeat,
       gmHeat,
@@ -776,24 +783,24 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
       coachName,
       gmName,
       tactic,
-      coachScrutiny: `Critics argue ${coachName}'s defensive rotations leak late goals and struggle to halt losing streaks under relegation tension.`,
-      coachScrutinyDe: `Kritiker bemängeln späte Gegentore unter Druck und mangelnde Stabilität in der Defensive von ${coachName}.`,
-      gmScrutiny: `Local media blasts ${gmName} for leaving the squad exposed to a dogfight without sufficient veteran depth or emergency fixes.`,
-      gmScrutinyDe: `Die Lokalpresse kritisiert ${gmName} für fehlende Kaderbreite und mangelnde Erfahrung im Abstiegskampf.`,
+      coachScrutiny: `Critics argue ${headCoachName}'s defensive rotations leak late goals and struggle to halt losing streaks under relegation tension.`,
+      coachScrutinyDe: `Kritiker bemängeln späte Gegentore unter Druck und mangelnde Stabilität in der Defensive unter ${headCoachName}.`,
+      gmScrutiny: `Local media questions ${headCoachName}'s defensive adjustments and whether this squad has the veteran depth to escape a dogfight.`,
+      gmScrutinyDe: `Die Lokalpresse hinterfragt ${headCoachName}s taktische Anpassungen und die Kaderbreite im Abstiegskampf.`,
       journalistQuestions: [
         {
           outlet: 'Regional Sports Desk',
           reporter: 'S. Hartmann',
-          targetRole: 'Both',
-          question: `"Fans packed the arena yet watched a slide to #${input.currentPos}. Why should they believe ${gmName} and ${coachName} can steer clear of the drop?"`,
-          questionDe: `"Die Fans füllen die Halle, doch das Team rutscht auf Platz ${input.currentPos}. Warum sollten sie an den Turnaround unter ${gmName} und ${coachName} glauben?"`,
+          targetRole: 'Coach',
+          question: `"Fans packed the arena yet watched a slide to #${input.currentPos}. Why should they believe you can steer ${input.clubName} clear of the drop, ${headCoachName}?"`,
+          questionDe: `"Die Fans füllen die Halle, doch das Team rutscht auf Platz ${input.currentPos}. Warum sollten sie an den Turnaround unter Ihnen glauben, ${headCoachName}?"`,
         },
         {
           outlet: 'Club Beat Reporter',
           reporter: 'T. Weber',
-          targetRole: 'GM',
-          question: `"If relegation survival demands bold moves, will the board back emergency squad surgery or is the coaching seat on the line?"`,
-          questionDe: `"Verlangt der Abstiegskampf jetzt sofortige Transfers, oder steht der Trainerposten bereits zur Disposition?"`,
+          targetRole: 'Coach',
+          question: `"If relegation survival demands bold moves, are you planning emergency signings or a complete overhaul of your ${tactic} system?"`,
+          questionDe: `"Verlangt der Abstiegskampf jetzt sofortige Transfers oder eine komplette Umstellung Ihres ${tactic}-Systems?"`,
         },
       ],
       choices: [
@@ -817,15 +824,15 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           pressReactionHeadlineDe: `Trotziges ${input.clubName} schaltet auf Wagenburg-Modus`,
           outcomeSummary: 'The dressing room caught fire (+12 Morale, +1 OVR grit), though reporters sharpen their pens (+8 Media Pressure).',
           outcomeSummaryDe: 'Die Mannschaft zieht mit (+12 Moral, +1 GES Kampfgeist), während die Medien skeptisch bleiben (+8 Mediendruck).',
-          coachResponseQuote: `"Let them write us off. Inside that locker room, nobody is flinching."`,
+          coachResponseQuote: `"Let them write us off. Inside our locker room, nobody is flinching."`,
           coachResponseQuoteDe: `"Sollen sie uns abschreiben – in dieser Kabine gibt niemand auf."`,
         },
         {
           id: 'emergency_backing',
-          label: 'Own Front-Office Gaps & Pledge Market Action',
+          label: 'Own Squad Gaps & Pledge Targeted Reinforcements',
           labelDe: 'Kader-Defizite einräumen & Verstärkung zusagen',
-          stanceTag: 'Accountable GM · Pacifies Press',
-          stanceTagDe: 'Klartext vom GM · Beruhigt Umfeld',
+          stanceTag: 'Accountable Leader · Pacifies Press',
+          stanceTagDe: 'Klartext · Beruhigt Umfeld',
           description: 'Acknowledge the roster needs reinforcement, take heat off the players, and commit to smart fixes.',
           descriptionDe: 'Übernehmen Sie Verantwortung für Kaderlücken und kündigen Sie gezielte Entlastung an.',
           mediaPressureDelta: -18,
@@ -836,21 +843,21 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           impactDelta: +3,
           secondHalfMoraleMod: 4,
           secondHalfOvrLift: 0,
-          pressReactionHeadline: `${gmName} Admits Recruitment Shortfalls, Vows Survival Push`,
-          pressReactionHeadlineDe: `${gmName} räumt Fehler ein und verspricht Unterstützung im Abstiegskampf`,
+          pressReactionHeadline: `${headCoachName} Admits Roster Shortfalls, Vows Survival Push`,
+          pressReactionHeadlineDe: `${headCoachName} räumt Fehler ein und verspricht Verstärkungen im Abstiegskampf`,
           outcomeSummary: 'Honesty disarmed the press pack (-18 Media Pressure, +3 Board Impact) and steadied nerves (+4 Morale), costing a touch of personal prestige (-3 Rep).',
           outcomeSummaryDe: 'Offene Selbstkritik nimmt Tempo aus der Debatte (-18 Mediendruck, +3 Impact) und beruhigt das Team (+4 Moral).',
-          coachResponseQuote: `"Even one or two targeted additions or fresh legs will transform how we finish tight games."`,
+          coachResponseQuote: `"Even one or two targeted additions and fresh legs will transform how we close out tight games."`,
           coachResponseQuoteDe: `"Gezielte Impulse werden uns in den Schlussphasen enorm helfen."`,
         },
         {
           id: 'public_ultimatum',
-          label: 'Demand Immediate Defensive Discipline From Staff',
-          labelDe: 'Sofortige defensive Disziplin von Trainerteam fordern',
-          stanceTag: 'Boardroom Ultimatum · Shifts Blame',
-          stanceTagDe: 'Vorstandsdruck · Fokus auf Trainer',
-          description: 'State bluntly that points per game must surge immediately or structural changes will follow.',
-          descriptionDe: 'Fordern Sie öffentlich sofortige Punkteausbeute – andernfalls drohen Konsequenzen.',
+          label: 'Demand Immediate Defensive Discipline From Squad',
+          labelDe: 'Sofortige defensive Disziplin von der Mannschaft fordern',
+          stanceTag: 'Touchline Ultimatum · Puts Squad on Notice',
+          stanceTagDe: 'Klare Ansage · Druck auf den Kader',
+          description: 'State bluntly that points per game must surge immediately or major lineup and tactical changes will follow.',
+          descriptionDe: 'Fordern Sie öffentlich sofortige Punkteausbeute und defensive Konsequenz – sonst folgen harte Umstellungen.',
           mediaPressureDelta: -6,
           coachHeatDelta: +18,
           gmHeatDelta: -12,
@@ -859,12 +866,12 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
           impactDelta: +4,
           secondHalfMoraleMod: -4,
           secondHalfOvrLift: 0,
-          pressReactionHeadline: `Survival Ultimatum Issued at ${input.clubName} Press Room`,
-          pressReactionHeadlineDe: `Überlebens-Ultimatum im Pressesaal von ${input.clubName}`,
-          outcomeSummary: 'Board confidence in your authority firmed up (-12 GM Heat, +4 Impact), leaving the Coach walking a tightrope (+18 Coach Heat, -6 Morale).',
-          outcomeSummaryDe: 'Ihre Autorität gegenüber dem Vorstand steigt (-12 GM-Druck, +4 Impact), doch der Coach steht massiv unter Strom (+18 Trainer-Druck).',
-          coachResponseQuote: `"I know the table doesn't lie. Every point from here on out is a cup final."`,
-          coachResponseQuoteDe: `"Die Tabelle lügt nicht. Jedes verbleibende Spiel ist ein Endspiel."`,
+          pressReactionHeadline: `${headCoachName} Issues Survival Ultimatum at ${input.clubName} Press Room`,
+          pressReactionHeadlineDe: `${headCoachName} setzt Überlebens-Ultimatum im Pressesaal von ${input.clubName}`,
+          outcomeSummary: 'Board confidence in your authority firmed up (-12 Board Scrutiny, +4 Impact), raising touchline stakes (+18 Bench Heat, -6 Morale).',
+          outcomeSummaryDe: 'Ihre Autorität gegenüber dem Vorstand steigt (-12 Umfeld-Druck, +4 Impact), während die Spannung in der Kabine zunimmt (-6 Moral).',
+          coachResponseQuote: `"The table doesn't lie. Every remaining match is a cup final, and I expect 60 minutes of defensive grit from everyone."`,
+          coachResponseQuoteDe: `"Die Tabelle lügt nicht. Jedes verbleibende Spiel ist ein Endspiel, und ich erwarte 60 Minuten volle Disziplin."`,
         },
       ],
     };
@@ -885,8 +892,8 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
       input.context === 'drought_scrutiny'
         ? `TITELFLAUTE IM FOKUS: Umfeld von ${input.clubName} verlangt Silberware`
         : `MEDIEN-BRIEFING: Stimmungsbild bei ${input.clubName} (Platz ${input.currentPos})`,
-    subheadline: `Routine media check-in assessing alignment between ${gmName} and ${coachName} against a Top-${input.targetPos} expectation.`,
-    subheadlineDe: `Aktuelle Einschätzung der Presse zur Zusammenarbeit zwischen ${gmName} und ${coachName} (Ziel Top ${input.targetPos}).`,
+    subheadline: `Routine media check-in with Head Coach ${headCoachName} on ${input.clubName}'s campaign against a Top-${input.targetPos} expectation.`,
+    subheadlineDe: `Aktuelle Einschätzung der Presse mit Cheftrainer ${headCoachName} zum Saisonverlauf (Ziel Top ${input.targetPos}).`,
     mediaPressure,
     coachHeat,
     gmHeat,
@@ -899,27 +906,27 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
     tactic,
     coachScrutiny:
       mediaPressure >= 40
-        ? `Pundits note minor tactical predictability in ${coachName}'s ${tactic} match plans.`
-        : `Analysts commend ${coachName}'s structured preparation and calm touchline demeanor.`,
+        ? `Pundits note minor tactical predictability in ${headCoachName}'s ${tactic} match plans.`
+        : `Analysts commend ${headCoachName}'s structured preparation and calm touchline demeanor.`,
     coachScrutinyDe:
       mediaPressure >= 40
-        ? `Experten sehen kleinere taktische Baustellen in ${coachName}s ${tactic}-Konzept.`
-        : `Fachleute loben ${coachName}s klare Struktur und ruhige Ausstrahlung an der Seitenlinie.`,
+        ? `Experten sehen kleinere taktische Baustellen in ${headCoachName}s ${tactic}-Konzept.`
+        : `Fachleute loben ${headCoachName}s klare Struktur und ruhige Ausstrahlung an der Seitenlinie.`,
     gmScrutiny:
       mediaPressure >= 40
-        ? `Local columnists want to see decisive long-term ambition from ${gmName} in upcoming windows.`
-        : `Board and local press recognize steady stewardship and disciplined squad management from ${gmName}.`,
+        ? `Local columnists want to see bolder tactical and transfer ambition from ${headCoachName} in upcoming windows.`
+        : `Board and local press recognize steady touchline stewardship and disciplined squad management from ${headCoachName}.`,
     gmScrutinyDe:
       mediaPressure >= 40
-        ? `Kolumnisten erwarten von ${gmName} in den kommenden Fenstern klare Impulse.`
-        : `Vorstand und Presse bescheinigen ${gmName} eine solide und besonnene Kaderführung.`,
+        ? `Kolumnisten erwarten von ${headCoachName} in den kommenden Fenstern klare Impulse.`
+        : `Vorstand und Presse bescheinigen ${headCoachName} eine solide und besonnene Kaderführung.`,
     journalistQuestions: [
       {
         outlet: outletName,
         reporter: 'J. Vance',
-        targetRole: 'Both',
-        question: `"${gmName}, with expectations set at Top ${input.targetPos}, how aligned are you and ${coachName} entering the decisive stretch?"`,
-        questionDe: `"${gmName}, bei Saisonziel Top ${input.targetPos}: Wie eng sind Sie und ${coachName} für die entscheidende Phase abgestimmt?"`,
+        targetRole: 'Coach',
+        question: `"${headCoachName}, with expectations set at Top ${input.targetPos}, how confident are you in your squad and ${tactic} gameplan entering the decisive stretch?"`,
+        questionDe: `"${headCoachName}, bei Saisonziel Top ${input.targetPos}: Wie zuversichtlich sind Sie mit Kader und ${tactic}-System für die entscheidende Phase?"`,
       },
     ],
     choices: [
@@ -929,8 +936,8 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
         labelDe: 'Gelassenheit & Langfrist-Strategie betonen',
         stanceTag: 'Steady Hand · Reduces Noise',
         stanceTagDe: 'Ruhige Hand · Senkt Druck',
-        description: 'Deliver a poised briefing reinforcing mutual trust between board, front office, and coaching staff.',
-        descriptionDe: 'Betonen Sie Geschlossenheit zwischen Vorstand, Sportdirektor und Trainerteam.',
+        description: 'Deliver a poised briefing reinforcing mutual trust between your locker room, staff, and board.',
+        descriptionDe: 'Betonen Sie Geschlossenheit zwischen Mannschaft, Trainerteam und Vorstand.',
         mediaPressureDelta: -10,
         coachHeatDelta: -8,
         gmHeatDelta: -8,
@@ -939,12 +946,12 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
         impactDelta: +2,
         secondHalfMoraleMod: 2,
         secondHalfOvrLift: 0,
-        pressReactionHeadline: `Measured Tone From ${input.clubName} Wins Praise Across Press Room`,
-        pressReactionHeadlineDe: `Souveräner Auftritt der ${input.clubName}-Führung überzeugt Medien`,
+        pressReactionHeadline: `Measured Tone From ${headCoachName} Wins Praise Across Press Room`,
+        pressReactionHeadlineDe: `Souveräner Auftritt von ${headCoachName} überzeugt Medien`,
         outcomeSummary: 'Composed messaging calmed speculation (-10 Media Pressure) and nudged confidence upward (+3 Morale, +2 Impact).',
         outcomeSummaryDe: 'Der ruhige Auftritt senkt den Druck (-10 Mediendruck) und stärkt das Vertrauen (+3 Moral, +2 Impact).',
-        coachResponseQuote: `"Clarity from the top lets the whole locker room focus purely on matchday details."`,
-        coachResponseQuoteDe: `"Klarheit von oben gibt der Mannschaft volle Konzentration für den Spieltag."`,
+        coachResponseQuote: `"Staying calm and disciplined lets the whole locker room focus purely on matchday details."`,
+        coachResponseQuoteDe: `"Ruhe und Klarheit geben der Mannschaft volle Konzentration für den Spieltag."`,
       },
       {
         id: 'public_ultimatum',
@@ -952,7 +959,7 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
         labelDe: 'Öffentlich höchste Ansprüche einfordern',
         stanceTag: 'Ambitious Edge · Sharpens Focus',
         stanceTagDe: 'Ambitioniert · Schärft Fokus',
-        description: 'Remind players and pundits that complacency is not tolerated at this club.',
+        description: 'Remind your players and pundits that complacency is not tolerated at this club.',
         descriptionDe: 'Erinnern Sie Umfeld und Kader daran, dass Stillstand keine Option ist.',
         mediaPressureDelta: +4,
         coachHeatDelta: +6,
@@ -962,10 +969,10 @@ export function generatePressureMoment(input: GeneratePressureMomentInput): Pres
         impactDelta: +2,
         secondHalfMoraleMod: 0,
         secondHalfOvrLift: 1,
-        pressReactionHeadline: `${gmName} Sets Demanding Tone: "Good Enough Isn't Enough Here"`,
-        pressReactionHeadlineDe: `${gmName} setzt Reizpunkt: "Zufriedenheit darf es hier nie geben"`,
-        outcomeSummary: 'Your high standards raised external expectations (+2 Rep, +1 OVR focus), adding mild edge around the bench (+6 Coach Heat).',
-        outcomeSummaryDe: 'Klare Ambitionen stärken Ihr Profil (+2 Reputation), erhöhen aber leicht die Erwartung an die Bank.',
+        pressReactionHeadline: `${headCoachName} Sets Demanding Tone: "Good Enough Isn't Enough Here"`,
+        pressReactionHeadlineDe: `${headCoachName} setzt Reizpunkt: "Zufriedenheit darf es hier nie geben"`,
+        outcomeSummary: 'Your high standards raised external expectations (+2 Rep, +1 OVR focus), adding mild edge around the squad (+6 Bench Heat).',
+        outcomeSummaryDe: 'Klare Ambitionen stärken Ihr Profil (+2 Reputation), erhöhen aber leicht die Erwartung an das Team.',
         coachResponseQuote: `"We embrace that standard. High expectations push elite competitors forward."`,
         coachResponseQuoteDe: `"Diesen Anspruch nehmen wir gerne an."`,
       },

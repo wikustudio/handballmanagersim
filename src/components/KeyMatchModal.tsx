@@ -17,12 +17,14 @@ import {
 import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
+import { CompetitionLogo } from './CompetitionLogo';
 import { Arena3DViewport, ArenaCameraMode } from './Arena3DViewport';
 import { buildArenaArchitectureModel } from '../utils/arenaArchitecture';
 import { resolveArenaColorScheme } from '../utils/courtsideStats';
 import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
 import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
+import { hexToRgba, resolveMatchBroadcastTheme } from '../utils/broadcastBranding';
 
 interface KeyMatchModalProps {
   matchData: any;
@@ -523,6 +525,163 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       namingRightsDeal,
     });
   }, [gameYear, seasonSponsorDeals, seasonSponsorDealsYear, namingRightsDeal]);
+
+  const emptySponsors = useMemo(() => [], []);
+
+  const brandTheme = useMemo(
+    () =>
+      resolveMatchBroadcastTheme({
+        matchType: matchData.type,
+        country: clubCountry,
+        tier: matchData.tier || clubState?.tier || 1,
+        cupName: matchData.cupName,
+        title: matchData.title,
+        subtitle: matchData.subtitle,
+        isEuroMatch,
+        isIhfMatch,
+        isRelegationBattle,
+        isDecisionDay,
+        isAmateurCup: Boolean(matchData.isAmateurCup),
+        broadcastPackage,
+      }),
+    [
+      matchData.type,
+      clubCountry,
+      matchData.tier,
+      clubState?.tier,
+      matchData.cupName,
+      matchData.title,
+      matchData.subtitle,
+      isEuroMatch,
+      isIhfMatch,
+      isRelegationBattle,
+      isDecisionDay,
+      matchData.isAmateurCup,
+      broadcastPackage,
+    ]
+  );
+
+  const decisionDayStandings = useMemo(() => {
+    if (!isDecisionDay) return [];
+    const activeTier = matchData.tier || playerClub?.tier || clubState?.tier || 1;
+    const activeCountry = matchData.broadcastPackage?.country || playerClub?.country || clubState?.country || 'GER';
+    const numTeams = matchData.numTeams || getLeagueSize(activeTier, activeCountry);
+    const totalMatches = (numTeams - 1) * 2;
+    const maxPts = totalMatches * 2;
+
+    const safePos = Math.max(1, numTeams - 3);
+    const poPos = Math.max(1, numTeams - 2);
+    const dropPos1 = Math.max(1, numTeams - 1);
+    const dropPos2 = numTeams;
+
+    const safePts = Math.max(10, Math.round(maxPts * 0.32));
+    const poPts = Math.max(8, safePts - 3);
+    const drop1Pts = Math.max(6, poPts - 1);
+    const drop2Pts = Math.max(4, drop1Pts - 4);
+
+    const tierClubs = clubs
+      .filter(c => (c.country || 'GER') === activeCountry && c.tier === activeTier && c.name !== matchData.playerClubName && c.name !== matchData.opponentName)
+      .sort((a, b) => b.baseOvr - a.baseOvr);
+    const authenticTierOpp = tierClubs[0]?.name;
+
+    const defaultTierThird = activeTier === 2
+      ? (activeCountry === 'FRA' ? 'Billère Handball' : activeCountry === 'ESP' ? 'BM Guadalajara' : 'TuS N-Lübbecke')
+      : activeTier >= 3
+      ? 'HC Empor Rostock'
+      : (activeCountry === 'FRA' ? 'Montpellier Handball' : activeCountry === 'ESP' ? 'Fraikin BM Granollers' : activeCountry === 'POL' ? 'Orlen Wisła Płock' : 'Füchse Berlin');
+
+    const fallbackThird = authenticTierOpp || defaultTierThird;
+    const titleRival = matchData.rivalName || (matchData.isDirect ? matchData.opponentName : (fallbackThird || 'Title Contenders'));
+
+    let fallbackTable = [
+      { pos: 1, name: matchData.playerClubName, pts: Math.round(maxPts * 0.85), diff: '+124', stake: '🏆 TITLE' },
+      { pos: 2, name: titleRival, pts: Math.round(maxPts * 0.83), diff: '+118', stake: '🥈 2ND' },
+      { pos: 3, name: fallbackThird, pts: Math.round(maxPts * 0.74), diff: '+72', stake: '🥉 3RD' }
+    ];
+
+    if (isRelegationBattle) {
+      fallbackTable = [
+        { pos: safePos, name: 'Safe Contender', pts: safePts, diff: '-32', stake: '🛡️ SAFE' },
+        { pos: poPos, name: matchData.playerClubName, pts: poPts, diff: '-75', stake: '⚠️ PLAYOFF' },
+        { pos: dropPos1, name: matchData.opponentName, pts: drop1Pts, diff: '-88', stake: '⬇️ DROP' },
+        { pos: dropPos2, name: fallbackThird, pts: drop2Pts, diff: '-120', stake: '⬇️ DROP' }
+      ];
+    } else if (matchData.type === 'playoff') {
+      fallbackTable = [
+        { pos: 1, name: 'Title Winners', pts: Math.round(maxPts * 0.85), diff: '+112', stake: '🏆 TITLE' },
+        { pos: 2, name: fallbackThird || 'Runner-Up', pts: Math.round(maxPts * 0.76), diff: '+88', stake: '🥈 2ND' },
+        { pos: 3, name: matchData.playerClubName, pts: Math.round(maxPts * 0.70), diff: '+65', stake: '⚠️ PLAYOFF' }
+      ];
+    }
+
+    let rawRows = [...(matchData.standings || fallbackTable)];
+    if (result !== null) {
+      if (isRelegationBattle) {
+        if (result === true) {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, pts: t.pts + 2, status: 'SAFE', stake: '🛡️ SURVIVED' };
+            }
+            if (t.name === matchData.opponentName) {
+              return { ...t, status: 'RELEGATED', stake: '⬇️ DROP' };
+            }
+            return t;
+          });
+        } else {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, status: 'RELEGATED', stake: '⬇️ RELEGATED' };
+            }
+            if (t.name === matchData.opponentName) {
+              return { ...t, pts: t.pts + 2, status: 'SAFE', stake: '🛡️ SAFE' };
+            }
+            return t;
+          });
+        }
+      } else if (matchData.type === 'championship_decider') {
+        if (result === true) {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, pos: 1, pts: t.pts + 2, status: '🏆 CHAMPIONS', stake: '🏆 CHAMPIONS' };
+            }
+            if (t.name === titleRival) {
+              return { ...t, pos: 2, status: '🥈 RUNNER-UP', stake: '🥈 2ND' };
+            }
+            return t;
+          });
+        } else {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, pos: 2, status: '🥈 RUNNER-UP', stake: '🥈 2ND' };
+            }
+            if (t.name === titleRival) {
+              return { ...t, pos: 1, pts: t.pts + 2, status: '🏆 CHAMPIONS', stake: '🏆 CHAMPIONS' };
+            }
+            return t;
+          });
+        }
+      } else if (matchData.type === 'playoff') {
+        if (result === true) {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, pos: t.pos || 3, pts: t.pts + 2, status: '🏆 PROMOTED', stake: '🏆 PROMOTED' };
+            }
+            return t;
+          });
+        } else {
+          rawRows = rawRows.map(t => {
+            if (t.name === matchData.playerClubName) {
+              return { ...t, pos: t.pos || 3, status: 'ELIMINATED', stake: 'STAYS IN TIER' };
+            }
+            return t;
+          });
+        }
+      }
+    }
+
+    rawRows.sort((a: any, b: any) => (a.pos || 1) - (b.pos || 1));
+    return rawRows;
+  }, [isDecisionDay, matchData, playerClub?.tier, playerClub?.country, clubState?.tier, clubState?.country, clubs, isRelegationBattle, result]);
 
   const arenaScoreHome = keyMatchVenue.venueMode === 'away' ? score[1] : score[0];
   const arenaScoreVisitor = keyMatchVenue.venueMode === 'away' ? score[0] : score[1];
@@ -1254,34 +1413,43 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-xl animate-fade-in">
+    <div data-broadcast-dark="true" className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-[#05060a]/92 animate-fade-in">
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl mx-auto rounded-[28px] bg-gradient-to-b from-[#181613] via-[#0f0e11] to-[#0a0a0c] border border-amber-500/35 shadow-[0_0_60px_-10px_rgba(245,158,11,0.25),0_25px_60px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col max-h-[min(92dvh,92vh)]"
+        data-broadcast-category={brandTheme.category}
+        className="relative w-full max-w-2xl mx-auto rounded-[28px] bg-gradient-to-b from-[#13141c] via-[#0e0f15] to-[#0a0b10] overflow-hidden flex flex-col max-h-[min(92dvh,92vh)]"
+        style={{
+          border: `1px solid ${brandTheme.cardBorder}`,
+          boxShadow: `${brandTheme.cardGlow}, 0 25px 60px rgba(0,0,0,0.92)`,
+        }}
       >
-        {/* Ambient Halo & Top Hairline Rim */}
+        {/* Ambient Halo & Top Broadcast Color Bar */}
         <div
-          className="absolute -top-24 left-1/2 -translate-x-1/2 w-88 h-48 rounded-full blur-[72px] opacity-25 pointer-events-none transition-all duration-300"
+          className="absolute -top-24 left-1/2 -translate-x-1/2 w-88 h-48 rounded-full blur-[64px] opacity-25 pointer-events-none"
           style={{
             backgroundColor: matchData.isRivalClash
               ? '#f43f5e'
-              : matchData.type === 'relegation_playoff'
-              ? '#dc2626'
-              : broadcastPackage?.primaryColor || '#f59e0b',
+              : brandTheme.primaryHex,
           }}
         />
-        <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-300/60 to-transparent pointer-events-none" />
+        <div
+          className="absolute inset-x-0 top-0 h-[3px] pointer-events-none z-30"
+          style={{ background: brandTheme.topHairlineGradient }}
+        />
 
         {/* ========================================================================= */}
         {/* OFFICIAL BROADCASTING SUITE HEADER BAR                                    */}
         {/* ========================================================================= */}
-        <div className="w-full px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-white/[0.08] bg-black/40 flex items-center justify-between text-xs gap-2 relative z-20">
+        <div
+          className="w-full px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-white/[0.08] flex items-center justify-between text-xs gap-2 relative z-20"
+          style={{ background: brandTheme.headerWash }}
+        >
           {/* Left: Clean LIVE Indicator & Host Arena */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-red-950/40 border border-red-500/35 backdrop-blur-md shadow-[0_0_14px_rgba(239,68,68,0.25),inset_0_1px_0_rgba(255,255,255,0.1)] text-[10px] font-mono font-bold text-red-100 shrink-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-red-950/60 border border-red-500/40 shadow-[0_0_12px_rgba(239,68,68,0.22)] text-[10px] font-mono font-bold text-red-100 shrink-0">
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_#ef4444]" />
@@ -1292,7 +1460,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
             <span className="text-zinc-600 shrink-0">·</span>
 
             {/* Host Arena + Home / Away / Neutral indicator */}
-            <div className="text-[10px] sm:text-[11px] text-zinc-300 font-mono flex items-center gap-1.5 min-w-0">
+            <div className="text-[10px] sm:text-[11px] text-zinc-200 font-mono flex items-center gap-1.5 min-w-0">
               <span
                 data-testid="keymatch-venue-badge"
                 className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shrink-0 border ${
@@ -1300,19 +1468,22 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
                     : keyMatchVenue.venueMode === 'away'
                     ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
-                    : 'bg-indigo-500/20 text-indigo-300 border-indigo-400/40'
+                    : 'bg-sky-500/20 text-sky-200 border-sky-400/40'
                 }`}
               >
                 {keyMatchVenue.venueLabel}
               </span>
-              <i className="fas fa-location-dot text-amber-400 text-[10px] shrink-0" />
+              <i
+                className="fas fa-location-dot text-[10px] shrink-0"
+                style={{ color: brandTheme.badgeTextHex }}
+              />
               <span className="truncate">{keyMatchVenue.arenaName}</span>
             </div>
           </div>
 
           {/* Right: Broadcaster Logo */}
           <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden md:inline text-[10px] font-mono text-zinc-500 uppercase tracking-wider truncate max-w-[260px] lg:max-w-none">
+            <span className="hidden md:inline text-[10px] font-mono text-zinc-300/80 uppercase tracking-wider truncate max-w-[260px] lg:max-w-none">
               {broadcastPackage.networkTag}
             </span>
             <BroadcastLogo packageOrKey={broadcastPackage} size="sm" isModActive={isModActive} />
@@ -1324,32 +1495,57 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         {/* ========================================================================= */}
         {stage === 'intro' && (
           <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col gap-4 relative overflow-y-auto custom-scrollbar z-10 flex-1 min-h-0">
-            {/* Top Match Card Plaque matching user screenshot */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-white/[0.025] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-              {/* Left Trophy & Match Identity */}
+            {/* Top Match Card Plaque */}
+            <div
+              className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+              style={{
+                background: `linear-gradient(135deg, ${hexToRgba(brandTheme.primaryHex, 0.1)} 0%, rgba(255,255,255,0.02) 60%, rgba(0,0,0,0.22) 100%)`,
+                border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.3)}`,
+              }}
+            >
+              {/* Left Competition Emblem / Trophy & Match Identity */}
               <div className="flex items-center gap-3.5 sm:gap-4 w-full sm:w-auto min-w-0">
                 {isRelegationBattle ? (
-                  <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 text-2xl shadow-lg shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400 text-2xl shadow-lg shrink-0">
                     <i className="fas fa-shield-halved animate-pulse" />
                   </div>
                 ) : (
-                  <TrophyGraphic
-                    size="md"
-                    showStars={true}
-                    type={isIhfMatch ? 'globe' : isEuroMatch ? 'euro' : matchData.type === 'championship_decider' ? 'league' : 'cup'}
-                  />
+                  <div className="relative shrink-0 flex items-center justify-center">
+                    <div
+                      className="w-14 h-14 rounded-2xl flex items-center justify-center p-2 shadow-lg"
+                      style={{
+                        backgroundColor: hexToRgba(brandTheme.primaryHex, 0.14),
+                        border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.38)}`,
+                      }}
+                    >
+                      <CompetitionLogo
+                        kind={brandTheme.competitionLogoKind}
+                        country={clubCountry}
+                        tier={matchData.tier || clubState?.tier || 1}
+                        className="w-10 h-10 object-contain drop-shadow"
+                      />
+                    </div>
+                    <div className="hidden sm:block absolute -bottom-1.5 -right-1.5 scale-[0.58] origin-bottom-right">
+                      <TrophyGraphic
+                        size="sm"
+                        showStars={false}
+                        type={isIhfMatch ? 'globe' : isEuroMatch ? 'euro' : matchData.type === 'championship_decider' ? 'league' : 'cup'}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 <div className="flex flex-col min-w-0 flex-1">
                   {/* Pills Row */}
                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                      isRelegationBattle 
-                        ? 'bg-rose-500/20 border border-rose-500/40 text-rose-300' 
-                        : isIhfMatch || isSupercupMatch
-                        ? 'bg-amber-500/15 border border-amber-400/30 text-amber-300'
-                        : 'bg-sky-500/15 border border-sky-400/30 text-sky-300'
-                    }`}>
+                    <span
+                      className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: brandTheme.badgeBg,
+                        border: `1px solid ${brandTheme.badgeBorder}`,
+                        color: brandTheme.badgeTextHex,
+                      }}
+                    >
                       {isRelegationBattle
                         ? 'RELEGATION FIGHT'
                         : isIhfMatch
@@ -1366,13 +1562,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                         ? 'PROMOTION PLAYOFF'
                         : 'NATIONAL CUP'}
                     </span>
-                    <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
-                      isRelegationBattle
-                        ? 'bg-rose-950/50 border border-rose-700/40 text-rose-200'
-                        : isSupercupMatch
-                        ? 'bg-amber-950/50 border border-amber-500/30 text-amber-200'
-                        : 'bg-white/[0.06] border border-white/10 text-zinc-300'
-                    }`}>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-zinc-200">
                       {isRelegationBattle
                         ? 'SURVIVAL PLAYOFF'
                         : isSupercupMatch
@@ -1415,7 +1605,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                         ? 'AWAY'
                         : 'NEUTRAL'}
                     </span>
-                    <i className="fas fa-location-dot text-amber-400 text-[11px] shrink-0" />
+                    <i
+                      className="fas fa-location-dot text-[11px] shrink-0"
+                      style={{ color: brandTheme.badgeTextHex }}
+                    />
                     <span className="truncate max-w-[180px] sm:max-w-none">{keyMatchVenue.arenaName}</span>
                     <span>·</span>
                     <span className="tabular-nums shrink-0">
@@ -1445,7 +1638,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               <div className="flex items-center justify-between text-xs border-b border-white/[0.06] pb-2.5">
                 <div className="flex items-center gap-2 text-zinc-300 font-bold uppercase tracking-wider text-[11px] flex-wrap">
                   <div className="flex items-center gap-1.5">
-                    <i className="fas fa-hand-fist text-amber-400 text-xs shrink-0" />
+                    <i
+                      className="fas fa-hand-fist text-xs shrink-0"
+                      style={{ color: brandTheme.badgeTextHex }}
+                    />
                     <span>HEAD TO HEAD MATCHUP</span>
                   </div>
                   {oppNarrativeTag && (
@@ -1511,12 +1707,19 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
             {/* Standings Table on Decision Day */}
             {isDecisionDay && (
-              <div className="w-full bg-white/[0.02] rounded-2xl p-3.5 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] text-left">
-                <div className={`text-[10px] font-extrabold uppercase tracking-wider flex items-center justify-between pb-2 mb-2 border-b border-white/[0.08] ${
-                  isRelegationBattle ? 'text-rose-400' : 'text-amber-400'
-                }`}>
+              <div
+                className="w-full bg-white/[0.02] rounded-2xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] text-left"
+                style={{ border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.3)}` }}
+              >
+                <div
+                  className="text-[10px] font-extrabold uppercase tracking-wider flex items-center justify-between pb-2 mb-2 border-b border-white/[0.08]"
+                  style={{ color: brandTheme.badgeTextHex }}
+                >
                   <span className="flex items-center gap-1.5">
-                    <i className={`fas ${isRelegationBattle ? 'fa-triangle-exclamation text-rose-400' : 'fa-table-list text-amber-400'} text-xs`} />
+                    <i
+                      className={`fas ${isRelegationBattle ? 'fa-triangle-exclamation' : 'fa-table-list'} text-xs`}
+                      style={{ color: brandTheme.badgeTextHex }}
+                    />
                     <span>{isRelegationBattle ? 'RELEGATION BATTLE · LIVE DROP ZONE' : (broadcastPackage.decisionDayShow || 'OFFICIAL LIVE STANDINGS')}</span>
                   </span>
                   <div className="flex items-center gap-2">
@@ -1526,7 +1729,12 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                         const el = document.getElementById('tactical-directives-section');
                         el?.scrollIntoView({ behavior: 'smooth' });
                       }}
-                      className="sm:hidden px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 font-sans font-bold text-[10px] flex items-center gap-1 active:scale-95 cursor-pointer"
+                      className="sm:hidden px-2 py-0.5 rounded-lg font-sans font-bold text-[10px] flex items-center gap-1 active:scale-95 cursor-pointer"
+                      style={{
+                        backgroundColor: brandTheme.badgeBg,
+                        border: `1px solid ${brandTheme.badgeBorder}`,
+                        color: brandTheme.badgeTextHex,
+                      }}
                     >
                       <i className="fas fa-bolt text-[10px]" />
                       <span>Tactics</span>
@@ -1552,129 +1760,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
                 {/* Table Rows */}
                 <div className="flex flex-col gap-1.5 text-xs">
-                  {(() => {
-                    const activeTier = matchData.tier || playerClub?.tier || clubState?.tier || 1;
-                    const activeCountry = matchData.broadcastPackage?.country || playerClub?.country || clubState?.country || 'GER';
-                    const numTeams = matchData.numTeams || getLeagueSize(activeTier, activeCountry);
-                    const totalMatches = (numTeams - 1) * 2;
-                    const maxPts = totalMatches * 2;
-
-                    const safePos = Math.max(1, numTeams - 3);
-                    const poPos = Math.max(1, numTeams - 2);
-                    const dropPos1 = Math.max(1, numTeams - 1);
-                    const dropPos2 = numTeams;
-
-                    const safePts = Math.max(10, Math.round(maxPts * 0.32));
-                    const poPts = Math.max(8, safePts - 3);
-                    const drop1Pts = Math.max(6, poPts - 1);
-                    const drop2Pts = Math.max(4, drop1Pts - 4);
-
-                    const tierClubs = getActiveClubs()
-                      .filter(c => (c.country || 'GER') === activeCountry && c.tier === activeTier && c.name !== matchData.playerClubName && c.name !== matchData.opponentName)
-                      .sort((a, b) => b.baseOvr - a.baseOvr);
-                    const authenticTierOpp = tierClubs[0]?.name;
-
-                    const defaultTierThird = activeTier === 2 
-                      ? (activeCountry === 'FRA' ? 'Billère Handball' : activeCountry === 'ESP' ? 'BM Guadalajara' : 'TuS N-Lübbecke')
-                      : activeTier >= 3 
-                      ? 'HC Empor Rostock'
-                      : (activeCountry === 'FRA' ? 'Montpellier Handball' : activeCountry === 'ESP' ? 'Fraikin BM Granollers' : activeCountry === 'POL' ? 'Orlen Wisła Płock' : 'Füchse Berlin');
-
-                    const fallbackThird = authenticTierOpp || defaultTierThird;
-                    const titleRival = matchData.rivalName || (matchData.isDirect ? matchData.opponentName : (fallbackThird || 'Title Contenders'));
-
-                    let fallbackTable = [
-                      { pos: 1, name: matchData.playerClubName, pts: Math.round(maxPts * 0.85), diff: '+124', stake: '🏆 TITLE' },
-                      { pos: 2, name: titleRival, pts: Math.round(maxPts * 0.83), diff: '+118', stake: '🥈 2ND' },
-                      { pos: 3, name: fallbackThird, pts: Math.round(maxPts * 0.74), diff: '+72', stake: '🥉 3RD' }
-                    ];
-
-                    if (isRelegationBattle) {
-                      fallbackTable = [
-                        { pos: safePos, name: 'Safe Contender', pts: safePts, diff: '-32', stake: '🛡️ SAFE' },
-                        { pos: poPos, name: matchData.playerClubName, pts: poPts, diff: '-75', stake: '⚠️ PLAYOFF' },
-                        { pos: dropPos1, name: matchData.opponentName, pts: drop1Pts, diff: '-88', stake: '⬇️ DROP' },
-                        { pos: dropPos2, name: fallbackThird, pts: drop2Pts, diff: '-120', stake: '⬇️ DROP' }
-                      ];
-                    } else if (matchData.type === 'playoff') {
-                      fallbackTable = [
-                        { pos: 1, name: 'Title Winners', pts: Math.round(maxPts * 0.85), diff: '+112', stake: '🏆 TITLE' },
-                        { pos: 2, name: fallbackThird || 'Runner-Up', pts: Math.round(maxPts * 0.76), diff: '+88', stake: '🥈 2ND' },
-                        { pos: 3, name: matchData.playerClubName, pts: Math.round(maxPts * 0.70), diff: '+65', stake: '⚠️ PLAYOFF' }
-                      ];
-                    }
-
-                    let rawRows = [...(matchData.standings || fallbackTable)];
-                    if (result !== null) {
-                      if (isRelegationBattle) {
-                        if (result === true) {
-                          // Survived!
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              return { ...t, pts: t.pts + 2, status: 'SAFE', stake: '🛡️ SURVIVED' };
-                            }
-                            if (t.name === matchData.opponentName) {
-                              return { ...t, status: 'RELEGATED', stake: '⬇️ DROP' };
-                            }
-                            return t;
-                          });
-                        } else {
-                          // Relegated
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              return { ...t, status: 'RELEGATED', stake: '⬇️ RELEGATED' };
-                            }
-                            if (t.name === matchData.opponentName) {
-                              return { ...t, pts: t.pts + 2, status: 'SAFE', stake: '🛡️ SAFE' };
-                            }
-                            return t;
-                          });
-                        }
-                      } else if (matchData.type === 'championship_decider') {
-                        if (result === true) {
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              return { ...t, pos: 1, pts: t.pts + 2, status: '🏆 CHAMPIONS', stake: '🏆 CHAMPIONS' };
-                            }
-                            if (t.name === titleRival) {
-                              return { ...t, pos: 2, status: '🥈 RUNNER-UP', stake: '🥈 2ND' };
-                            }
-                            return t;
-                          });
-                        } else {
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              return { ...t, pos: 2, status: '🥈 RUNNER-UP', stake: '🥈 2ND' };
-                            }
-                            if (t.name === titleRival) {
-                              return { ...t, pos: 1, pts: t.pts + 2, status: '🏆 CHAMPIONS', stake: '🏆 CHAMPIONS' };
-                            }
-                            return t;
-                          });
-                        }
-                      } else if (matchData.type === 'playoff') {
-                        if (result === true) {
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              // Playoff winner maintains their authentic 3rd regular season position with PROMOTED stake!
-                              return { ...t, pos: t.pos || 3, pts: t.pts + 2, status: '🏆 PROMOTED', stake: '🏆 PROMOTED' };
-                            }
-                            return t;
-                          });
-                        } else {
-                          rawRows = rawRows.map(t => {
-                            if (t.name === matchData.playerClubName) {
-                              return { ...t, pos: t.pos || 3, status: 'ELIMINATED', stake: 'STAYS IN TIER' };
-                            }
-                            return t;
-                          });
-                        }
-                      }
-                    }
-
-                    rawRows.sort((a: any, b: any) => (a.pos || 1) - (b.pos || 1));
-                    return rawRows;
-                  })().map((team: any, idx: number) => {
+                  {decisionDayStandings.map((team: any, idx: number) => {
                     const isPlayer = team.name === matchData.playerClubName;
                     const isDrop = team.stake?.includes('DROP') || team.stake?.includes('RELEGATED') || team.status === 'RELEGATED';
                     const isPlayoff = team.stake?.includes('PLAYOFF') || team.status === 'PLAYOFF';
@@ -1744,7 +1830,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
             <div className="flex items-center justify-between gap-1 flex-wrap text-xs pt-1">
               <div className="flex items-center gap-2 text-white font-bold tracking-tight">
                 <i className="fas fa-clipboard-list text-sky-400" />
-                <span>Director Recommendation to Head Coach</span>
+                <span>Head Coach Matchday Directives</span>
               </div>
               <span className="text-zinc-400 text-[11px] font-medium">Gameplan Approach</span>
             </div>
@@ -1872,45 +1958,75 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* STAGE 2: LIVE BROADCAST SCOREBUG & MATCH SIMULATION                       */}
+        {/* STAGE 2 & 3: SHARED 3D ARENA + LIVE BROADCAST SCOREBUG / 7M DECIDER       */}
         {/* ========================================================================= */}
-        {stage === 'match' && (
+        {(stage === 'match' || stage === 'clutch_7m') && (
           <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col items-center text-center relative z-10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
             {/* Competition Stage Label + 2x Speed / Instant Result Controls */}
-            <div className="w-full flex items-center justify-between gap-2 mb-3 flex-wrap">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400 truncate">
-                {matchData.cupName || matchData.title || 'MATCH SIMULATION'}
-              </span>
+            {stage === 'match' && (
+              <div className="w-full flex items-center justify-between gap-2 mb-3 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CompetitionLogo
+                    kind={brandTheme.competitionLogoKind}
+                    country={clubCountry}
+                    tier={matchData.tier || clubState?.tier || 1}
+                    className="w-5 h-5 object-contain shrink-0"
+                  />
+                  <span
+                    className="text-[11px] font-mono font-bold uppercase tracking-wider truncate"
+                    style={{ color: brandTheme.badgeTextHex }}
+                  >
+                    {matchData.cupName || matchData.title || brandTheme.competitionLabel}
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-1.5 ml-auto">
-                <button
-                  type="button"
-                  onClick={toggleSimSpeed}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer active:scale-95 ${
-                    simSpeed === 2
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-400/40 shadow-[0_0_10px_rgba(245,158,11,0.2)]'
-                      : 'bg-white/[0.05] text-zinc-300 border-white/10 hover:bg-white/[0.1]'
-                  }`}
-                  title="Toggle 2x Match Playback Speed"
-                >
-                  ⚡ {simSpeed === 2 ? '2x SPEED' : '1x SPEED'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleInstantResult}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer active:scale-95"
-                  title="Skip immediately to final match result"
-                >
-                  ⏩ Instant Result
-                </button>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={toggleSimSpeed}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition cursor-pointer active:scale-95 ${
+                      simSpeed === 2
+                        ? 'text-white'
+                        : 'bg-white/[0.05] text-zinc-300 border-white/10 hover:bg-white/[0.1]'
+                    }`}
+                    style={
+                      simSpeed === 2
+                        ? {
+                            backgroundColor: brandTheme.badgeBg,
+                            borderColor: brandTheme.badgeBorder,
+                            color: brandTheme.badgeTextHex,
+                          }
+                        : undefined
+                    }
+                    title="Toggle 2x Match Playback Speed"
+                  >
+                    ⚡ {simSpeed === 2 ? '2x SPEED' : '1x SPEED'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleInstantResult}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white border border-white/10 transition cursor-pointer active:scale-95"
+                    title="Skip immediately to final match result"
+                  >
+                    ⏩ Instant Result
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Live 3D Matchday Arena Stage (Home / Away / Neutral) */}
+            {/* Single Shared Live 3D Matchday Arena Stage (never unmounts when entering 7M Decider!) */}
             <div
               data-testid="keymatch-arena-3d-stage"
               data-venue-mode={keyMatchVenue.venueMode}
-              className="relative w-full h-[215px] sm:h-[255px] rounded-2xl overflow-hidden border border-white/15 bg-[#0b101d] mb-3.5 shadow-2xl shrink-0"
+              className={`relative w-full rounded-2xl overflow-hidden bg-[#0b101d] mb-3.5 shadow-2xl shrink-0 transition-[height] duration-200 ${
+                stage === 'clutch_7m' ? 'h-[170px] sm:h-[195px]' : 'h-[215px] sm:h-[255px]'
+              }`}
+              style={{
+                border:
+                  stage === 'clutch_7m'
+                    ? '1px solid rgba(239,68,68,0.45)'
+                    : `1px solid ${hexToRgba(brandTheme.primaryHex, 0.35)}`,
+              }}
             >
               <Arena3DViewport
                 arenaModel={keyMatchArenaModel}
@@ -1930,17 +2046,18 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 isHomeGame={keyMatchVenue.venueMode === 'home'}
                 venueMode={keyMatchVenue.venueMode}
                 cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
-                cameraMode={arenaCamera}
+                cameraMode={stage === 'clutch_7m' ? 'endzone' : arenaCamera}
                 orbitEnabled={false}
                 autoOrbit={false}
                 tactic={selectedTactic || userTactic}
                 isEmptyInfrastructure={false}
                 showCrowd={true}
                 isSimulatingLive={true}
-                sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : []}
+                sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : emptySponsors}
                 kitMakerLabel={keyMatchVenue.venueMode === 'home' ? kitMakerDeal?.brandName : undefined}
                 scoreHome={arenaScoreHome}
                 scoreVisitor={arenaScoreVisitor}
+                broadcastAccentHex={brandTheme.arenaJumbotronAccentHex}
                 clubLogoUrl={
                   keyMatchVenue.venueMode === 'home'
                     ? playerClub?.logo
@@ -1948,285 +2065,326 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     ? oppClub?.logo || matchData.opponentLogo
                     : undefined
                 }
-                stakesBoost={1.35}
+                stakesBoost={stage === 'clutch_7m' ? 1.6 : 1.35}
               />
 
-              {/* Top-left Venue Pill (high-contrast white pill matching Venue/Board/HQ/Gym) */}
-              <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-bold text-[#14161D] shadow-md">
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    keyMatchVenue.venueMode === 'home'
-                      ? 'bg-emerald-500'
-                      : keyMatchVenue.venueMode === 'away'
-                      ? 'bg-amber-500'
-                      : 'bg-indigo-500'
-                  }`}
-                />
-                <span className="uppercase tracking-wider text-[#14161D]">{keyMatchVenue.venueLabel}</span>
-                <span className="text-[#8A8F9D]">·</span>
-                <span className="truncate max-w-[140px] sm:max-w-[210px] text-[#525866] font-semibold">
-                  {keyMatchVenue.arenaName}
-                </span>
-              </div>
+              {stage === 'clutch_7m' ? (
+                <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">
+                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  <span>7M DECIDER · {keyMatchVenue.venueLabel}</span>
+                </div>
+              ) : (
+                <>
+                  {/* Top-left Venue Pill */}
+                  <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-bold text-[#14161D] shadow-md">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: brandTheme.primaryHex }}
+                    />
+                    <span className="uppercase tracking-wider text-[#14161D]">{keyMatchVenue.venueLabel}</span>
+                    <span className="text-[#8A8F9D]">·</span>
+                    <span className="truncate max-w-[140px] sm:max-w-[210px] text-[#525866] font-semibold">
+                      {keyMatchVenue.arenaName}
+                    </span>
+                  </div>
 
-              {/* Bottom-left Compact Camera Switcher */}
-              <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-white/95 border border-black/[0.08] p-1 shadow-md">
-                {(
-                  [
-                    { id: 'isometric', label: 'Iso' },
-                    { id: 'broadcast', label: 'TV' },
-                    { id: 'court', label: 'Court' },
-                    { id: 'endzone', label: 'Goal' },
-                  ] as const
-                ).map((cam) => (
-                  <button
-                    key={cam.id}
-                    type="button"
-                    onClick={() => setArenaCamera(cam.id)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition cursor-pointer ${
-                      arenaCamera === cam.id
-                        ? 'bg-[#18191F] text-white'
-                        : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
-                    }`}
-                  >
-                    {cam.label}
-                  </button>
-                ))}
-                <span
-                  data-testid="keymatch-orbit-locked"
-                  title="Orbit camera locked during live match simulation"
-                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#ECEAE4] text-[#525866] text-[9px] font-bold inline-flex items-center gap-1"
-                >
-                  <i className="fas fa-lock text-[8px]" />
-                  <span className="hidden sm:inline">Orbit Locked</span>
-                </span>
-              </div>
+                  {/* Bottom-left Compact Camera Switcher */}
+                  <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-white/95 border border-black/[0.08] p-1 shadow-md">
+                    {(
+                      [
+                        { id: 'isometric', label: 'Iso' },
+                        { id: 'broadcast', label: 'TV' },
+                        { id: 'court', label: 'Court' },
+                        { id: 'endzone', label: 'Goal' },
+                      ] as const
+                    ).map((cam) => (
+                      <button
+                        key={cam.id}
+                        type="button"
+                        onClick={() => setArenaCamera(cam.id)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition cursor-pointer ${
+                          arenaCamera === cam.id
+                            ? 'bg-[#18191F] text-white'
+                            : 'text-[#374151] hover:bg-[#F3F1EC] hover:text-[#14161D]'
+                        }`}
+                      >
+                        {cam.label}
+                      </button>
+                    ))}
+                    <span
+                      data-testid="keymatch-orbit-locked"
+                      title="Orbit camera locked during live match simulation"
+                      className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#ECEAE4] text-[#525866] text-[9px] font-bold inline-flex items-center gap-1"
+                    >
+                      <i className="fas fa-lock text-[8px]" />
+                      <span className="hidden sm:inline">Orbit Locked</span>
+                    </span>
+                  </div>
 
-              {/* Bottom-right Attendance Pill */}
-              <div className="pointer-events-none absolute bottom-2.5 right-2.5 hidden sm:flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-mono text-[#525866] shadow-md">
-                <span className="text-[#15803D] font-bold tabular-nums">
-                  {keyMatchVenue.attendance.toLocaleString()}
-                </span>
-                <span className="text-[#8A8F9D]">/ {keyMatchVenue.capacity.toLocaleString()}</span>
-              </div>
+                  {/* Bottom-right Attendance Pill */}
+                  <div className="pointer-events-none absolute bottom-2.5 right-2.5 hidden sm:flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-mono text-[#525866] shadow-md">
+                    <span className="text-[#15803D] font-bold tabular-nums">
+                      {keyMatchVenue.attendance.toLocaleString()}
+                    </span>
+                    <span className="text-[#8A8F9D]">/ {keyMatchVenue.capacity.toLocaleString()}</span>
+                  </div>
+                </>
+              )}
             </div>
 
-            {/* Scoreboard HUD */}
-            <div className="grid grid-cols-3 items-center gap-2 sm:gap-6 mb-3.5 bg-gradient-to-b from-white/[0.04] to-transparent bg-[#12131a] p-3.5 sm:p-4 rounded-2xl border border-white/10 w-full shadow-2xl">
-              <div className="flex flex-col items-center min-w-0">
-                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-0.5">
-                  {matchData.playerClubName}
-                </span>
-                <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
-                  {score[0]}
-                </div>
-              </div>
-
-              <div className="flex flex-col items-center shrink-0">
-                <span className="text-[11px] font-semibold text-amber-400/60 uppercase">VS</span>
-                <span className="text-base font-bold tabular-nums text-amber-400 my-0.5">{matchTime}'</span>
-                <span className={`text-[10px] uppercase font-bold tracking-wider ${matchTime > 60 ? 'text-purple-400 animate-pulse' : 'text-zinc-400'}`}>
-                  {matchTime > 60 ? 'EXTRA TIME' : 'MIN'}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center min-w-0">
-                <span className="text-xs font-semibold text-zinc-300 truncate max-w-full mb-0.5">
-                  {matchData.opponentName}
-                </span>
-                <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none drop-shadow-lg">
-                  {score[1]}
-                </div>
-              </div>
-            </div>
-
-            {/* Clutch Buzzer-Beater Alert */}
-            {matchTime >= 55 && Math.abs(score[0] - score[1]) <= 1 && (
-              <div className="mb-3 px-3.5 py-1.5 rounded-xl bg-red-950/60 border border-red-500/50 text-red-200 text-xs font-black tracking-wide flex items-center justify-center gap-2 animate-pulse shadow-[0_0_15px_rgba(239,68,68,0.3)] w-full max-w-md">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                <span>🚨 FINAL MINUTES BUZZER-BEATER: ONE-GOAL MARGIN</span>
-              </div>
-            )}
-
-            {/* Goalkeeper In The Zone / The Wall Highlight */}
-            {matchTime >= 35 && (score[0] + score[1] <= 42 || matchArchetype === 'defensive_duel') && (
-              <div className="mb-3 px-3.5 py-1.5 rounded-xl bg-cyan-950/60 border border-cyan-500/40 text-cyan-200 text-xs font-bold tracking-wide flex items-center justify-center gap-2 w-full max-w-md">
-                <span>🧤</span>
-                <span>GOALKEEPER "THE WALL" — 44% CLUTCH SAVE EFFICIENCY</span>
-              </div>
-            )}
-
-            {/* Live Match Highlights Feed */}
-            {(() => {
-              const activeEvent = matchEvents.filter((e) => e.minute <= matchTime).slice(-1)[0];
-              if (!activeEvent) return null;
-              return (
+            {stage === 'match' && (
+              <>
+                {/* Broadcast TV-Grade Scorebug HUD */}
                 <div
-                  key={activeEvent.minute}
-                  className={`mb-4 px-3.5 py-2 rounded-xl border text-xs max-w-md w-full flex items-center gap-2.5 shadow-md animate-fade-in ${
-                    activeEvent.isTurningPoint
-                      ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
-                      : 'bg-black/50 border-white/10 text-zinc-300'
-                  }`}
+                  className="mb-3.5 bg-[#10121b] rounded-2xl w-full shadow-2xl overflow-hidden"
+                  style={{ border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.35)}` }}
                 >
-                  <span className="font-mono font-bold text-amber-400 shrink-0">{activeEvent.minute}'</span>
-                  <i className={`${activeEvent.icon} text-amber-400 shrink-0 text-xs`} />
-                  <span className="text-[11px] leading-snug flex-1 text-left break-words">{activeEvent.text}</span>
+                  {/* Competition & Network Broadcast Strip */}
+                  <div
+                    className="px-3.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono font-bold uppercase tracking-wider border-b border-white/[0.06]"
+                    style={{ background: brandTheme.headerWash }}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <CompetitionLogo
+                        kind={brandTheme.competitionLogoKind}
+                        country={clubCountry}
+                        tier={matchData.tier || clubState?.tier || 1}
+                        className="w-4 h-4 object-contain shrink-0"
+                      />
+                      <span className="truncate text-zinc-200">{brandTheme.competitionLabel}</span>
+                    </div>
+                    <BroadcastLogo packageOrKey={broadcastPackage} size="xs" isModActive={isModActive} />
+                  </div>
+
+                  {/* Score Row with Club Crests & Color Bars */}
+                  <div className="grid grid-cols-3 items-center gap-2 sm:gap-5 px-3.5 py-3 sm:px-5 sm:py-3.5">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-1.5 h-9 rounded-full shrink-0"
+                          style={{ backgroundColor: playerClub?.color || brandTheme.primaryHex }}
+                        />
+                        <ClubLogo
+                          name={playerClub?.name || matchData.playerClubName}
+                          color={playerClub?.color}
+                          logo={playerClub?.logo}
+                          className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
+                          fallbackClassName="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 flex items-center justify-center text-[10px] font-black text-white shrink-0"
+                        />
+                        <span className="text-xs font-bold text-white truncate text-left">
+                          {matchData.playerClubName}
+                        </span>
+                      </div>
+                      <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none shrink-0">
+                        {score[0]}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-center shrink-0">
+                      <div
+                        className="px-3 py-1 rounded-full text-sm sm:text-base font-black tabular-nums font-mono leading-none"
+                        style={{
+                          backgroundColor: brandTheme.badgeBg,
+                          border: `1px solid ${brandTheme.badgeBorder}`,
+                          color: brandTheme.badgeTextHex,
+                        }}
+                      >
+                        {matchTime}'
+                      </div>
+                      <span
+                        className={`text-[9px] uppercase font-bold tracking-widest mt-1 ${
+                          matchTime > 60 ? 'text-purple-300 animate-pulse' : 'text-zinc-400'
+                        }`}
+                      >
+                        {matchTime > 60 ? 'EXTRA TIME' : 'LIVE CLOCK'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="text-3xl sm:text-5xl font-black tabular-nums text-white tracking-tight leading-none shrink-0">
+                        {score[1]}
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0 justify-end">
+                        <span className="text-xs font-bold text-zinc-200 truncate text-right">
+                          {matchData.opponentName}
+                        </span>
+                        <ClubLogo
+                          name={oppClub?.name || matchData.opponentName}
+                          color={oppClub?.color}
+                          logo={oppClub?.logo}
+                          className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
+                          fallbackClassName="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 flex items-center justify-center text-[10px] font-black text-white shrink-0"
+                        />
+                        <span
+                          className="w-1.5 h-9 rounded-full shrink-0"
+                          style={{ backgroundColor: oppClub?.color || '#94a3b8' }}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              );
-            })()}
 
-            {/* Progress Bar with broadcast accent */}
-            <div className="w-full max-w-md bg-white/[0.05] h-2 rounded-full overflow-hidden border border-white/5 mb-4">
-              <div
-                className="h-full transition-all duration-150 ease-linear rounded-full"
-                style={{
-                  width: `${(matchTime / 60) * 100}%`,
-                  backgroundColor: broadcastPackage.primaryColor || '#f59e0b',
-                }}
-              />
-            </div>
+                {/* Clutch Buzzer-Beater Alert */}
+                {matchTime >= 55 && Math.abs(score[0] - score[1]) <= 1 && (
+                  <div className="mb-3 px-3.5 py-1.5 rounded-xl bg-red-950/60 border border-red-500/50 text-red-200 text-xs font-black tracking-wide flex items-center justify-center gap-2 animate-pulse shadow-[0_0_15px_rgba(239,68,68,0.3)] w-full max-w-md">
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+                    <span>🚨 FINAL MINUTES BUZZER-BEATER: ONE-GOAL MARGIN</span>
+                  </div>
+                )}
 
-            {/* Lower-third broadcast ticker bug */}
-            <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 flex items-center gap-1.5">
-              <i className="fas fa-satellite-dish text-amber-400 text-[10px]" />
-              <span>{broadcastPackage.lowerThirdBug}</span>
-            </div>
-          </div>
-        )}
+                {/* Goalkeeper In The Zone / The Wall Highlight */}
+                {matchTime >= 35 && (score[0] + score[1] <= 42 || matchArchetype === 'defensive_duel') && (
+                  <div className="mb-3 px-3.5 py-1.5 rounded-xl bg-cyan-950/60 border border-cyan-500/40 text-cyan-200 text-xs font-bold tracking-wide flex items-center justify-center gap-2 w-full max-w-md">
+                    <span>🧤</span>
+                    <span>GOALKEEPER "THE WALL" — 44% CLUTCH SAVE EFFICIENCY</span>
+                  </div>
+                )}
 
-        {/* ========================================================================= */}
-        {/* STAGE 3: CLUTCH 7M PENALTY DECIDER                                        */}
-        {/* ========================================================================= */}
-        {stage === 'clutch_7m' && gkStats && (
-          <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col items-center relative z-10 w-full overflow-y-auto custom-scrollbar flex-1 min-h-0">
-            <div className="relative w-full h-[170px] sm:h-[195px] rounded-2xl overflow-hidden border border-red-500/35 bg-[#0b101d] mb-4 shadow-2xl shrink-0">
-              <Arena3DViewport
-                arenaModel={keyMatchArenaModel}
-                venueName={keyMatchVenue.arenaName}
-                hostClubName={keyMatchVenue.venueContext.hostClubName}
-                hostClubCode={keyMatchVenue.venueContext.hostClubCode}
-                visitorClubName={keyMatchVenue.venueContext.visitorClubName}
-                visitorClubCode={keyMatchVenue.venueContext.visitorClubCode}
-                hostCountry={keyMatchVenue.venueContext.hostCountry}
-                visitorCountry={keyMatchVenue.venueContext.visitorCountry}
-                hostKit={keyMatchVenue.venueContext.hostKit}
-                visitorKit={keyMatchVenue.venueContext.visitorKit}
-                hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
-                hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
-                visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
-                visitorSecondaryHex={keyMatchVenue.venueContext.visitorSecondaryHex}
-                isHomeGame={keyMatchVenue.venueMode === 'home'}
-                venueMode={keyMatchVenue.venueMode}
-                cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
-                cameraMode="endzone"
-                orbitEnabled={false}
-                autoOrbit={false}
-                tactic={selectedTactic || userTactic}
-                isEmptyInfrastructure={false}
-                showCrowd={true}
-                isSimulatingLive={true}
-                sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : []}
-                kitMakerLabel={keyMatchVenue.venueMode === 'home' ? kitMakerDeal?.brandName : undefined}
-                scoreHome={arenaScoreHome}
-                scoreVisitor={arenaScoreVisitor}
-                clubLogoUrl={
-                  keyMatchVenue.venueMode === 'home'
-                    ? playerClub?.logo
-                    : keyMatchVenue.venueMode === 'away'
-                    ? oppClub?.logo || matchData.opponentLogo
-                    : undefined
-                }
-                stakesBoost={1.6}
-              />
-              <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <span>7M DECIDER · {keyMatchVenue.venueLabel}</span>
-              </div>
-            </div>
+                {/* Live Match Highlights Feed */}
+                {(() => {
+                  const activeEvent = matchEvents.filter((e) => e.minute <= matchTime).slice(-1)[0];
+                  if (!activeEvent) return null;
+                  return (
+                    <div
+                      key={activeEvent.minute}
+                      className="mb-4 px-3.5 py-2 rounded-xl border text-xs max-w-md w-full flex items-center gap-2.5 shadow-md animate-fade-in"
+                      style={
+                        activeEvent.isTurningPoint
+                          ? {
+                              backgroundColor: hexToRgba(brandTheme.primaryHex, 0.16),
+                              borderColor: hexToRgba(brandTheme.primaryHex, 0.45),
+                              color: '#f8fafc',
+                            }
+                          : {
+                              backgroundColor: 'rgba(0,0,0,0.48)',
+                              borderColor: 'rgba(255,255,255,0.1)',
+                              color: '#d4d4d8',
+                            }
+                      }
+                    >
+                      <span
+                        className="font-mono font-bold shrink-0 tabular-nums"
+                        style={{ color: brandTheme.badgeTextHex }}
+                      >
+                        {activeEvent.minute}'
+                      </span>
+                      <i
+                        className={`${activeEvent.icon} shrink-0 text-xs`}
+                        style={{ color: brandTheme.badgeTextHex }}
+                      />
+                      <span className="text-[11px] leading-snug flex-1 text-left break-words">{activeEvent.text}</span>
+                    </div>
+                  );
+                })()}
 
-            <div className="text-center mb-4">
-              <div className="flex items-center justify-center gap-1.5 mb-1">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-red-400">
-                  FINAL BUZZER 7-METER THROW
-                </span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
-                CLUTCH PENALTY SPOT
-              </h2>
-              <p className="text-zinc-300 text-xs max-w-md mx-auto mt-1 leading-relaxed">
-                Tied at {score[0]}-{score[1]} as the buzzer sounds. One throw remaining. Score to win, miss to lose.
-              </p>
-            </div>
-
-            {/* Goalkeeper Scouting Card */}
-            <div className="w-full max-w-md rounded-2xl bg-white/[0.03] border border-white/10 p-4 mb-5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-              <div className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-500 mb-1">
-                Opposing Goalkeeper Dossier
-              </div>
-              <div className="text-lg font-black text-white uppercase tracking-tight">{gkStats.name}</div>
-              <div className="flex items-center justify-center gap-5 mt-2 text-xs font-mono">
-                <span className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-zinc-300">
-                  Reflexes: <strong className="text-amber-400">{gkStats.reflexes}</strong>
-                </span>
-                <span className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-zinc-300">
-                  Frame: <strong className="text-sky-400">{gkStats.height.toFixed(2)}m</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Execution / Result Feedback */}
-            {clutchDesc ? (
-              <div className="w-full max-w-md p-6 rounded-2xl bg-black/60 border border-white/10 text-center animate-fade-in">
-                <div className="text-4xl mb-3">{result ? '🎯' : '❌'}</div>
-                <div className={`text-base font-black ${result ? 'text-emerald-400' : 'text-red-400'}`}>
-                  {clutchDesc}
+                {/* Progress Bar with high-contrast competition/broadcast gradient (GPU transform) */}
+                <div className="w-full max-w-md bg-white/[0.06] h-2 rounded-full overflow-hidden border border-white/10 mb-3.5">
+                  <div
+                    className="h-full w-full origin-left transition-transform duration-150 ease-linear rounded-full will-change-transform"
+                    style={{
+                      background: brandTheme.progressGradient,
+                      transform: `scaleX(${Math.min(1, Math.max(0.02, matchTime / 60))})`,
+                    }}
+                  />
                 </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5 w-full max-w-md">
-                <button
-                  onClick={() => executeClutch('power')}
-                  className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-red-950/30 border border-white/10 hover:border-red-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <i className="fas fa-bolt text-red-400 text-base" />
-                  <span className="font-extrabold text-white text-xs uppercase">Power Blast</span>
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    {(getClutchProbs().power * 100).toFixed(0)}% Success
-                  </span>
-                </button>
-                <button
-                  onClick={() => executeClutch('bounce')}
-                  className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-amber-950/30 border border-white/10 hover:border-amber-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <i className="fas fa-angles-down text-amber-400 text-base" />
-                  <span className="font-extrabold text-white text-xs uppercase">Bounce Shot</span>
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    {(getClutchProbs().bounce * 100).toFixed(0)}% Success
-                  </span>
-                </button>
-                <button
-                  onClick={() => executeClutch('lob')}
-                  className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-sky-950/30 border border-white/10 hover:border-sky-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <i className="fas fa-arrow-up-right-dots text-sky-400 text-base" />
-                  <span className="font-extrabold text-white text-xs uppercase">Panenka Lob</span>
-                  <span className="text-[10px] font-mono text-zinc-400">
-                    {(getClutchProbs().lob * 100).toFixed(0)}% Success
-                  </span>
-                </button>
-                <button
-                  onClick={() => executeClutch('specialist')}
-                  className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-purple-950/30 border border-white/10 hover:border-purple-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <i className="fas fa-star text-purple-400 text-base" />
-                  <span className="font-extrabold text-white text-xs uppercase">7M Specialist</span>
-                  <span className="text-[10px] font-mono text-emerald-400">
-                    {(getClutchProbs().specialist * 100).toFixed(0)}% Success
-                  </span>
-                </button>
-              </div>
+
+                {/* Lower-third broadcast ticker bug */}
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 flex items-center gap-1.5">
+                  <i
+                    className="fas fa-satellite-dish text-[10px]"
+                    style={{ color: brandTheme.badgeTextHex }}
+                  />
+                  <span>{broadcastPackage.lowerThirdBug}</span>
+                </div>
+              </>
+            )}
+
+            {stage === 'clutch_7m' && gkStats && (
+              <>
+                <div className="text-center mb-4">
+                  <div className="flex items-center justify-center gap-1.5 mb-1">
+                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-red-400">
+                      FINAL BUZZER 7-METER THROW
+                    </span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tight text-white">
+                    CLUTCH PENALTY SPOT
+                  </h2>
+                  <p className="text-zinc-300 text-xs max-w-md mx-auto mt-1 leading-relaxed">
+                    Tied at {score[0]}-{score[1]} as the buzzer sounds. One throw remaining. Score to win, miss to lose.
+                  </p>
+                </div>
+
+                {/* Goalkeeper Scouting Card */}
+                <div className="w-full max-w-md rounded-2xl bg-white/[0.03] border border-white/10 p-4 mb-5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+                  <div className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-500 mb-1">
+                    Opposing Goalkeeper Dossier
+                  </div>
+                  <div className="text-lg font-black text-white uppercase tracking-tight">{gkStats.name}</div>
+                  <div className="flex items-center justify-center gap-5 mt-2 text-xs font-mono">
+                    <span className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-zinc-300">
+                      Reflexes: <strong className="text-amber-400">{gkStats.reflexes}</strong>
+                    </span>
+                    <span className="bg-black/40 border border-white/10 rounded-lg px-2.5 py-1 text-zinc-300">
+                      Frame: <strong className="text-sky-400">{gkStats.height.toFixed(2)}m</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Execution / Result Feedback */}
+                {clutchDesc ? (
+                  <div className="w-full max-w-md p-6 rounded-2xl bg-black/60 border border-white/10 text-center animate-fade-in">
+                    <div className="text-4xl mb-3">{result ? '🎯' : '❌'}</div>
+                    <div className={`text-base font-black ${result ? 'text-emerald-400' : 'text-red-400'}`}>
+                      {clutchDesc}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 w-full max-w-md">
+                    <button
+                      onClick={() => executeClutch('power')}
+                      className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-red-950/30 border border-white/10 hover:border-red-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
+                    >
+                      <i className="fas fa-bolt text-red-400 text-base" />
+                      <span className="font-extrabold text-white text-xs uppercase">Power Blast</span>
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        {(getClutchProbs().power * 100).toFixed(0)}% Success
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => executeClutch('bounce')}
+                      className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-amber-950/30 border border-white/10 hover:border-amber-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
+                    >
+                      <i className="fas fa-angles-down text-amber-400 text-base" />
+                      <span className="font-extrabold text-white text-xs uppercase">Bounce Shot</span>
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        {(getClutchProbs().bounce * 100).toFixed(0)}% Success
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => executeClutch('lob')}
+                      className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-sky-950/30 border border-white/10 hover:border-sky-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
+                    >
+                      <i className="fas fa-arrow-up-right-dots text-sky-400 text-base" />
+                      <span className="font-extrabold text-white text-xs uppercase">Panenka Lob</span>
+                      <span className="text-[10px] font-mono text-zinc-400">
+                        {(getClutchProbs().lob * 100).toFixed(0)}% Success
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => executeClutch('specialist')}
+                      className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-purple-950/30 border border-white/10 hover:border-purple-500/40 transition flex flex-col items-center gap-1 text-center cursor-pointer active:scale-95 touch-manipulation"
+                    >
+                      <i className="fas fa-star text-purple-400 text-base" />
+                      <span className="font-extrabold text-white text-xs uppercase">7M Specialist</span>
+                      <span className="text-[10px] font-mono text-emerald-400">
+                        {(getClutchProbs().specialist * 100).toFixed(0)}% Success
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -2235,22 +2393,31 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         {/* STAGE 4: OFFICIAL BROADCAST POST-MATCH WRAP & RESULT                      */}
         {/* ========================================================================= */}
         {stage === 'result' && (
-          <div ref={stageContainerRef} className="p-4 sm:p-8 flex flex-col items-center text-center relative z-10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
-            {/* Icon */}
-            <div className="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center mb-4 border border-amber-500/35 bg-black/40 shadow-[0_0_30px_rgba(245,158,11,0.25)]">
+          <div ref={stageContainerRef} className="p-4 sm:p-6 flex flex-col items-center text-center relative z-10 overflow-y-auto custom-scrollbar flex-1 min-h-0">
+            {/* Competition / Trophy Emblem */}
+            <div
+              className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center mb-2.5 bg-black/40"
+              style={{
+                border: `1px solid ${result ? brandTheme.badgeBorder : 'rgba(239,68,68,0.45)'}`,
+                boxShadow: result ? brandTheme.cardGlow : '0 0 30px rgba(239,68,68,0.22)',
+              }}
+            >
               {matchData.type === 'relegation_playoff' && !result ? (
-                <i className="fas fa-triangle-exclamation text-red-500 text-3xl animate-pulse" />
-              ) : (
-                <i
-                  className={`fas ${
-                    result ? 'fa-trophy text-amber-400' : 'fa-times text-red-500'
-                  } text-3xl`}
+                <i className="fas fa-triangle-exclamation text-red-500 text-2xl animate-pulse" />
+              ) : result ? (
+                <CompetitionLogo
+                  kind={brandTheme.competitionLogoKind}
+                  country={clubCountry}
+                  tier={matchData.tier || clubState?.tier || 1}
+                  className="w-10 h-10 object-contain drop-shadow"
                 />
+              ) : (
+                <i className="fas fa-times text-red-500 text-2xl" />
               )}
             </div>
 
             {/* Eyebrow */}
-            <div className="flex items-center justify-center gap-2 mb-2">
+            <div className="flex items-center justify-center gap-2 mb-1.5 flex-wrap">
               <BroadcastLogo packageOrKey={broadcastPackage} size="sm" isModActive={isModActive} />
               <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-zinc-400">
                 {broadcastPackage.networkName} · POST-MATCH OFFICIAL WRAP
@@ -2259,7 +2426,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
             {/* Title */}
             <h2
-              className={`text-3xl sm:text-4xl font-black uppercase tracking-tight mb-2 ${
+              className={`text-2xl sm:text-3xl font-black uppercase tracking-tight mb-1.5 ${
                 result ? 'text-white' : 'text-red-400'
               }`}
             >
@@ -2267,8 +2434,8 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
             </h2>
 
             {/* Match Drama Badge */}
-            <div className="flex items-center justify-center gap-2 mb-2">
-              <span className={`px-3 py-1 rounded-full text-[10px] font-mono font-black tracking-wider uppercase border shadow-sm ${
+            <div className="flex items-center justify-center gap-2 mb-1.5">
+              <span className={`px-3 py-0.5 rounded-full text-[10px] font-mono font-black tracking-wider uppercase border shadow-sm ${
                 matchArchetype === 'overtime' ? 'bg-purple-500/20 text-purple-300 border-purple-500/40' :
                 matchArchetype === 'shootout' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' :
                 matchArchetype === 'cup_upset' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
@@ -2288,30 +2455,49 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
             </div>
 
             {/* Final Score Bug */}
-            <div className="flex items-baseline justify-center gap-6 my-3 bg-black/50 border border-white/10 px-8 py-3 rounded-2xl font-mono">
-              <span className={`text-4xl sm:text-5xl font-black tracking-tight leading-none tabular-nums ${result ? 'text-emerald-400' : 'text-zinc-400'}`}>
+            <div
+              className="flex items-center justify-center gap-5 my-2 bg-black/50 px-6 sm:px-8 py-2.5 rounded-2xl font-mono"
+              style={{ border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.3)}` }}
+            >
+              <ClubLogo
+                name={playerClub?.name || matchData.playerClubName}
+                color={playerClub?.color}
+                logo={playerClub?.logo}
+                className="w-8 h-8 object-contain shrink-0"
+                fallbackClassName="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-xs font-black text-white shrink-0"
+              />
+              <span className={`text-3xl sm:text-4xl font-black tracking-tight leading-none tabular-nums ${result ? 'text-emerald-400' : 'text-zinc-400'}`}>
                 {score[0]}
               </span>
               <span className="text-zinc-600 font-bold text-xl leading-none">-</span>
-              <span className={`text-4xl sm:text-5xl font-black tracking-tight leading-none tabular-nums ${!result ? 'text-rose-400' : 'text-zinc-400'}`}>
+              <span className={`text-3xl sm:text-4xl font-black tracking-tight leading-none tabular-nums ${!result ? 'text-rose-400' : 'text-zinc-400'}`}>
                 {score[1]}
               </span>
+              <ClubLogo
+                name={oppClub?.name || matchData.opponentName}
+                color={oppClub?.color}
+                logo={oppClub?.logo}
+                className="w-8 h-8 object-contain shrink-0"
+                fallbackClassName="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-xs font-black text-white shrink-0"
+              />
               {finishSuffix && (
-                <span className="text-xs text-amber-400 font-mono font-bold leading-none">{finishSuffix}</span>
+                <span className="text-xs font-mono font-bold leading-none" style={{ color: brandTheme.badgeTextHex }}>
+                  {finishSuffix}
+                </span>
               )}
             </div>
 
             {/* Narrative Summary */}
-            <p className="text-zinc-300 text-xs sm:text-sm font-normal max-w-md mx-auto leading-relaxed mb-4">
+            <p className="text-zinc-300 text-xs sm:text-sm font-normal max-w-md mx-auto leading-relaxed mb-3">
               {getResultWording()}
             </p>
 
             {/* Decisive Match Highlights Timeline */}
             {matchEvents.length > 0 && (
-              <div className="w-full max-w-md bg-black/35 border border-white/[0.08] rounded-2xl p-3.5 sm:p-4 mb-5 text-left shadow-lg">
-                <div className="text-[10px] font-mono uppercase font-bold text-zinc-400 tracking-wider mb-3 flex items-center justify-between border-b border-white/[0.06] pb-2">
+              <div className="w-full max-w-md bg-black/35 border border-white/[0.08] rounded-2xl p-3 sm:p-3.5 mb-4 text-left shadow-lg">
+                <div className="text-[10px] font-mono uppercase font-bold text-zinc-400 tracking-wider mb-2 flex items-center justify-between border-b border-white/[0.06] pb-1.5">
                   <div className="flex items-center gap-1.5">
-                    <i className="fas fa-list-check text-amber-400 text-xs" />
+                    <i className="fas fa-list-check text-xs" style={{ color: brandTheme.badgeTextHex }} />
                     <span>Match Highlights Timeline</span>
                   </div>
                   <span className="text-[10px] text-zinc-400 font-mono uppercase tracking-wider">
@@ -2321,12 +2507,20 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 <div className="flex flex-col gap-2">
                   {matchEvents.map((ev, idx) => (
                     <div key={idx} className="flex items-start gap-2.5 text-xs py-1 border-b border-white/[0.03] last:border-0">
-                      <span className="font-mono text-[10px] font-extrabold text-amber-400/90 w-7 shrink-0 pt-0.5">{ev.minute}'</span>
+                      <span
+                        className="font-mono text-[10px] font-extrabold w-7 shrink-0 pt-0.5 tabular-nums"
+                        style={{ color: brandTheme.badgeTextHex }}
+                      >
+                        {ev.minute}'
+                      </span>
                       <div className="w-5 h-5 rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
-                        <i className={`${ev.icon} text-[10px] ${ev.isTurningPoint ? 'text-amber-400' : 'text-zinc-400'}`} />
+                        <i
+                          className={`${ev.icon} text-[10px]`}
+                          style={{ color: ev.isTurningPoint ? brandTheme.badgeTextHex : '#a1a1aa' }}
+                        />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <span className={`text-[11px] sm:text-xs leading-relaxed block ${ev.isTurningPoint ? 'text-amber-100 font-semibold' : 'text-zinc-300'}`}>
+                        <span className={`text-[11px] sm:text-xs leading-relaxed block ${ev.isTurningPoint ? 'text-white font-semibold' : 'text-zinc-300'}`}>
                           {ev.text}
                         </span>
                       </div>
@@ -2339,7 +2533,12 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
             {/* CTA Continue */}
             <button
               onClick={() => handleSafeResolve(result || false, score as [number, number])}
-              className="w-full sm:w-auto min-w-[200px] bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:via-yellow-200 hover:to-amber-300 text-slate-950 font-black text-sm uppercase tracking-wider py-3.5 px-8 sm:px-10 rounded-xl transition duration-150 active:scale-[0.98] cursor-pointer shadow-[0_6px_22px_-4px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.6)] border border-amber-300/40 touch-manipulation"
+              className="w-full sm:w-auto min-w-[200px] font-black text-sm uppercase tracking-wider py-3.5 px-8 sm:px-10 rounded-xl transition duration-150 active:scale-[0.98] cursor-pointer shadow-lg touch-manipulation"
+              style={{
+                background: brandTheme.ctaGradient,
+                color: brandTheme.ctaTextHex,
+                border: `1px solid ${hexToRgba(brandTheme.accentHex, 0.45)}`,
+              }}
             >
               Continue Career
             </button>

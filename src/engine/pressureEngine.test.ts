@@ -158,7 +158,7 @@ test('evaluatePostSeasonPressure resets pressure streak when club wins title', (
   assert.ok(res.mediaPressure <= 40);
 });
 
-test('generatePressureMoment & resolvePressureResponse apply dual Coach/GM heat trade-offs cleanly', () => {
+test('generatePressureMoment & resolvePressureResponse address the user consistently as Head Coach with balanced trade-offs', () => {
   const moment = generatePressureMoment({
     clubName: 'SG Flensburg-Handewitt',
     country: 'GER',
@@ -172,14 +172,22 @@ test('generatePressureMoment & resolvePressureResponse apply dual Coach/GM heat 
     targetPos: 1,
     currentPos: 7,
     numTeams: 18,
-    coachName: 'Nicolej Krickau',
-    gmName: 'Alex Mercer',
+    coachName: 'Head Coach',
+    gmName: 'JOAO',
     tactic: 'Fast Break',
   });
 
   assert.equal(moment.choices.length, 3);
-  assert.ok(moment.journalistQuestions.some(q => q.question.includes('Nicolej Krickau')));
-  assert.ok(moment.journalistQuestions.some(q => q.question.includes('Alex Mercer')));
+  assert.equal(moment.coachName, 'JOAO');
+  assert.equal(moment.gmName, 'JOAO');
+  assert.ok(moment.journalistQuestions.every(q => q.question.includes('JOAO')));
+  assert.ok(moment.journalistQuestions.every(q => !/Sporting Director/i.test(q.question)));
+  assert.ok(
+    moment.choices.every(
+      c => !/Put .*Head Coach.*on Notice|Publicly Back .*Head Coach|Sporting Director/i.test(`${c.label} ${c.description} ${c.coachResponseQuote}`)
+    ),
+    'Press options must never ask the Head Coach player to back or put a separate Head Coach on notice'
+  );
 
   const backOutcome = resolvePressureResponse(
     moment,
@@ -195,9 +203,9 @@ test('generatePressureMoment & resolvePressureResponse apply dual Coach/GM heat 
     'en'
   );
   assert.ok(backOutcome);
-  assert.ok(backOutcome.coachHeat < 78, 'Backing coach reduces coach heat');
-  assert.ok(backOutcome.gmHeat > 64, 'Backing coach shifts scrutiny onto GM');
-  assert.ok(backOutcome.morale > 52, 'Backing coach boosts dressing room morale');
+  assert.ok(backOutcome.coachHeat < 78, 'Shielding locker room reduces bench heat');
+  assert.ok(backOutcome.gmHeat > 64, 'Shielding locker room shifts scrutiny onto long-term leadership');
+  assert.ok(backOutcome.morale > 52, 'Shielding locker room boosts dressing room morale');
 
   const ultimatumOutcome = resolvePressureResponse(
     moment,
@@ -213,9 +221,9 @@ test('generatePressureMoment & resolvePressureResponse apply dual Coach/GM heat 
     'en'
   );
   assert.ok(ultimatumOutcome);
-  assert.ok(ultimatumOutcome.coachHeat > 78, 'Ultimatum spikes coach heat');
-  assert.ok(ultimatumOutcome.gmHeat < 64, 'Ultimatum relieves GM heat');
-  assert.ok(ultimatumOutcome.morale < 52, 'Ultimatum introduces dressing room friction');
+  assert.ok(ultimatumOutcome.coachHeat > 78, 'Hardline challenge spikes bench heat');
+  assert.ok(ultimatumOutcome.gmHeat < 64, 'Hardline challenge relieves board scrutiny');
+  assert.ok(ultimatumOutcome.morale < 52, 'Hardline challenge introduces dressing room friction');
   assert.equal(ultimatumOutcome.secondHalfMod.ovrEffect, 1);
 });
 

@@ -260,6 +260,28 @@ export interface UniverseMovement {
   reason?: string;
 }
 
+export interface YouthPoachInterest {
+  clubName: string;
+  clubCountry?: string;
+  clubTier?: number;
+  offerFee: number;
+  expiresSeason: number;
+  reason: string;
+}
+
+export interface YouthDepartureRecord {
+  id: string;
+  season: number;
+  prospectName: string;
+  age: number;
+  position?: string;
+  boost: number;
+  destinationClub: string;
+  reason: 'poached' | 'walked_impatient' | 'aged_out' | 'sold' | 'bid_accepted' | 'promoted';
+  compensation: number;
+  summary: string;
+}
+
 export interface YouthProspect {
   id: string;
   name: string;
@@ -270,8 +292,14 @@ export interface YouthProspect {
   tierType?: 'local' | 'top_prospect' | 'generational';
   isProtected?: boolean;
   protectionDefenseChance?: number;
+  protectionExpiresYear?: number;
   isTrialist?: boolean;
   enrolledYear?: number;
+  seasonsInAcademy?: number;
+  seasonsReady?: number;
+  commitment?: number;
+  poachInterest?: YouthPoachInterest | null;
+  lastTalkYear?: number;
   position?: 'GK' | 'WING' | 'BACK' | 'PIVOT' | 'LW' | 'RW' | 'LB' | 'RB' | 'CB' | 'P';
   playstyle?: string;
   nationality?: string;
@@ -374,6 +402,7 @@ export interface GameState {
   careerScore?: number;
   reputation: number;
   youthPipeline: YouthProspect[];
+  youthDepartureLog?: YouthDepartureRecord[];
   trophies: string[];
   lastJobOfferYear: number;
   pendingJobOffers?: Club[];
@@ -498,6 +527,12 @@ export interface GameState {
   midSeasonDilemmaResolvedYear?: number;
   supercupPlayedYear?: number;
   pendingSupercupTrophies?: { sc?: number; esc?: number };
+  lockedSupercupMatch?: {
+    year: number;
+    clubId: string | number;
+    country: string;
+    match: any;
+  } | null;
 
   // Real-World Media & Performance Pressure System
   mediaPressure?: number;

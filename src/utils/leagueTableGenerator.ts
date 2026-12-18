@@ -2,6 +2,11 @@ import { Club, GameState, SeasonHistory } from '../types';
 import { getLeagueInfo, isReserveClub, getMaxTier, normalizeCountry } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
 import { mergeClubWithWorldState } from './modManager';
+import {
+  MatchdayCumulativeSnapshot,
+  buildShapedMatchdaySnapshots,
+  generateScenarioPointCurve,
+} from './standingsScenarios';
 
 const seededRandom = (seed: number) => {
   const x = Math.sin(seed) * 10000;
@@ -11,6 +16,110 @@ const seededRandom = (seed: number) => {
 const seededRand = (seed: number, min: number, max: number) => {
   return Math.floor(seededRandom(seed) * (max - min + 1)) + min;
 };
+
+interface CachedAiClubTrajectory {
+  club: Club;
+  fullRow: TableRow;
+  snapshots: MatchdayCumulativeSnapshot[];
+}
+
+const AI_TRAJECTORY_CACHE = new Map<string, CachedAiClubTrajectory[]>();
+const AI_TRAJECTORY_CACHE_LIMIT = 36;
+
+function pickAiScenarioSlots<T>(allSlots: T[], targetAiCount: number): T[] {
+  if (allSlots.length <= targetAiCount) return allSlots.slice(0, targetAiCount);
+  // Drop a mid-table slot rather than slot 0 (champion) or slot N-1 (bottom) so both
+  // title breakaways/races AND relegation battles stay intact regardless of user position.
+  const dropIdx = Math.floor(allSlots.length / 2);
+  return allSlots.filter((_, idx) => idx !== dropIdx).slice(0, targetAiCount);
+}
+
+function getClubSeedHash(c: { id?: number | string; name?: string }): number {
+  const str = `${c.id ?? ''}_${c.name ?? ''}`;
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function getOrBuildAiSeasonTrajectories(params: {
+  leagueClubs: Club[];
+  targetTotalClubs: number;
+  targetAiCount: number;
+  totalMatches: number;
+  simYear: number;
+  currentTier: number;
+  currentCountry: string;
+}): CachedAiClubTrajectory[] {
+  const {
+    leagueClubs,
+    targetTotalClubs,
+    targetAiCount,
+    totalMatches,
+    simYear,
+    currentTier,
+    currentCountry,
+  } = params;
+
+  const selectedClubs = leagueClubs.slice(0, targetAiCount);
+  const sig = selectedClubs
+    .map((c) => `${c.id ?? c.name}:${c.baseOvr}:${(c as any).isCinderellaActive ? 1 : 0}:${(c as any).isNemesisActive ? 1 : 0}`)
+    .join(',');
+  const cacheKey = `${simYear}|${currentTier}|${currentCountry}|${targetTotalClubs}|${totalMatches}|${sig}`;
+
+  const cached = AI_TRAJECTORY_CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  const { slots: allSlots } = generateScenarioPointCurve({
+    simYear,
+    currentTier,
+    currentCountry,
+    targetTotalClubs,
+    totalMatches,
+  });
+  const aiSlots = pickAiScenarioSlots(allSlots, selectedClubs.length);
+
+  const entries: CachedAiClubTrajectory[] = selectedClubs.map((club, idx) => {
+    const slot = aiSlots[idx] || allSlots[Math.min(idx, allSlots.length - 1)];
+    const fullRow: TableRow = {
+      id: club.id,
+      pos: idx + 1,
+      name: club.name,
+      color: club.color,
+      logo: club.logo,
+      fallbackLogo: club.fallbackLogo,
+      w: slot.w,
+      d: slot.d,
+      l: slot.l,
+      pts: slot.pts,
+      gd: slot.gd > 0 ? `+${slot.gd}` : `${slot.gd}`,
+      gf: slot.gf,
+      ga: slot.ga,
+      isUser: false,
+    };
+
+    const clubHash = getClubSeedHash(club);
+    const snapshots = buildShapedMatchdaySnapshots({
+      fullW: slot.w,
+      fullD: slot.d,
+      fullL: slot.l,
+      fullGf: slot.gf,
+      fullGa: slot.ga,
+      totalMatches,
+      clubSeed: simYear * 997 + currentTier * 131 + (clubHash % 9973),
+    });
+
+    return { club, fullRow, snapshots };
+  });
+
+  if (AI_TRAJECTORY_CACHE.size >= AI_TRAJECTORY_CACHE_LIMIT) {
+    const oldestKey = AI_TRAJECTORY_CACHE.keys().next().value;
+    if (oldestKey !== undefined) AI_TRAJECTORY_CACHE.delete(oldestKey);
+  }
+  AI_TRAJECTORY_CACHE.set(cacheKey, entries);
+  return entries;
+}
 
 export interface TableRow {
   pos: number;
@@ -420,68 +529,33 @@ export const generateLeagueTable = (
     }
   }
 
-  // Base point curves for European handball leagues with deterministic year-to-year campaign spread
+  // Scenario-based point curves for European handball leagues (breakaways, tight title races, Euro scraps, relegation dogfights)
+  const { slots: scenarioSlots } = generateScenarioPointCurve({
+    simYear,
+    currentTier,
+    currentCountry,
+    targetTotalClubs,
+    totalMatches,
+  });
+
   const getRealisticBasePoints = (p: number) => {
-    const norm = (p - 1) / Math.max(1, targetTotalClubs - 1); // 0.0 at 1st, 1.0 at last
-    const maxPts = totalMatches * 2;
-    const seasonPaceShift = (seededRandom(simYear * 73 + currentTier * 19) - 0.5) * 0.06; // Champion pace varies ~82% to 88%
-    const championPts = Math.round(maxPts * (0.85 + seasonPaceShift));
-    const bottomPts = Math.round(maxPts * (0.12 + (seededRandom(simYear * 41 + currentTier * 11) - 0.5) * 0.04));
-    const rawCurve = Math.round(championPts - norm * (championPts - bottomPts));
-    const rowJitter = seededRand(simYear * 109 + currentTier * 23 + p * 37, -1, 1);
-    return Math.max(2, Math.min(maxPts - 2, rawCurve + rowJitter));
+    const slot = scenarioSlots[Math.max(0, Math.min(scenarioSlots.length - 1, p - 1))];
+    return slot ? slot.pts : Math.max(2, Math.round(totalMatches));
   };
 
   // Build natural deterministic full-season AI rows (shared 1:1 with buildLiveLeagueStandings at matchday === totalMatches)
-  const naturalAiRows: TableRow[] = [];
-  if (isUserInThisTier && !cameFromCachedDivTable) {
-    let prevAiPts = totalMatches * 2;
-    let prevAiGd = 999;
-    leagueClubs.slice(0, targetAiCount).forEach((club, aiIdx) => {
-      const slotP = aiIdx + 2;
-      let ptsTarget = Math.min(prevAiPts, Math.max(0, getRealisticBasePoints(slotP)));
-      const gdBase = Math.round(((targetTotalClubs + 1) / 2 - slotP) * (totalMatches * 0.6));
-      const gd = ptsTarget === prevAiPts ? Math.min(prevAiGd - 1, gdBase) : gdBase;
-
-      let w = Math.min(totalMatches, Math.floor(ptsTarget / 2));
-      let d = ptsTarget - w * 2;
-      if (d < 4 && w > 2 && w + d + 1 <= totalMatches) {
-        w -= 1;
-        d += 2;
-      }
-      if (w + d > totalMatches) {
-        d = totalMatches - w;
-      }
-      if (d < 0) d = 0;
-      const l = Math.max(0, totalMatches - w - d);
-      const actualPts = w * 2 + d;
-
-      const goalsPerMatch = 28 + (targetTotalClubs - slotP) * 0.15 + (seededRandom(simYear * 31 + slotP) * 2 - 1);
-      const baseGoals = Math.round(totalMatches * goalsPerMatch);
-      const gf = Math.round(baseGoals + gd / 2);
-      const ga = gf - gd;
-
-      naturalAiRows.push({
-        id: club.id,
-        pos: slotP,
-        name: club.name,
-        color: club.color,
-        logo: club.logo,
-        fallbackLogo: club.fallbackLogo,
-        w,
-        d,
-        l,
-        pts: actualPts,
-        gd: gd > 0 ? '+' + gd : `${gd}`,
-        gf,
-        ga,
-        isUser: false,
-      });
-
-      prevAiPts = actualPts;
-      prevAiGd = gd;
-    });
-  }
+  const naturalAiRows: TableRow[] =
+    isUserInThisTier && !cameFromCachedDivTable
+      ? getOrBuildAiSeasonTrajectories({
+          leagueClubs,
+          targetTotalClubs,
+          targetAiCount,
+          totalMatches,
+          simYear,
+          currentTier,
+          currentCountry,
+        }).map((entry) => ({ ...entry.fullRow }))
+      : [];
 
   // Rival club setup (for synthetic overrides or post-Decision-Day position swaps)
   if (isUserInThisTier && hasSpecificRivalDecider) {
@@ -1173,132 +1247,35 @@ export function buildLiveLeagueStandings(
   const totalMatches = (targetTotalClubs - 1) * 2;
   const clampedPlayed = Math.max(1, Math.min(totalMatches, played));
 
-  const getRealisticBasePoints = (p: number) => {
-    const norm = (p - 1) / Math.max(1, targetTotalClubs - 1);
-    const maxPts = totalMatches * 2;
-    const seasonPaceShift = (seededRandom(simYear * 73 + currentTier * 19) - 0.5) * 0.06;
-    const championPts = Math.round(maxPts * (0.85 + seasonPaceShift));
-    const bottomPts = Math.round(maxPts * (0.12 + (seededRandom(simYear * 41 + currentTier * 11) - 0.5) * 0.04));
-    const rawCurve = Math.round(championPts - norm * (championPts - bottomPts));
-    const rowJitter = seededRand(simYear * 109 + currentTier * 23 + p * 37, -1, 1);
-    return Math.max(2, Math.min(maxPts - 2, rawCurve + rowJitter));
-  };
+  const aiTrajectories = getOrBuildAiSeasonTrajectories({
+    leagueClubs,
+    targetTotalClubs,
+    targetAiCount,
+    totalMatches,
+    simYear,
+    currentTier,
+    currentCountry,
+  });
 
-  let prevAiPts = totalMatches * 2;
-  let prevAiGd = 999;
-
-  const aiRows: TableRow[] = leagueClubs.slice(0, targetAiCount).map((club, aiIdx) => {
-    const slotP = aiIdx + 2;
-    const ptsTarget = Math.min(prevAiPts, Math.max(0, getRealisticBasePoints(slotP)));
-    const gdBase = Math.round(((targetTotalClubs + 1) / 2 - slotP) * (totalMatches * 0.6));
-    const fullGd = ptsTarget === prevAiPts ? Math.min(prevAiGd - 1, gdBase) : gdBase;
-
-    let fullW = Math.min(totalMatches, Math.floor(ptsTarget / 2));
-    let fullD = ptsTarget - fullW * 2;
-    if (fullD < 4 && fullW > 2 && fullW + fullD + 1 <= totalMatches) {
-      fullW -= 1;
-      fullD += 2;
-    }
-    if (fullW + fullD > totalMatches) {
-      fullD = totalMatches - fullW;
-    }
-    if (fullD < 0) fullD = 0;
-    const fullL = Math.max(0, totalMatches - fullW - fullD);
-    const fullPts = fullW * 2 + fullD;
-
-    const goalsPerMatch = 28 + (targetTotalClubs - slotP) * 0.15 + (seededRandom(simYear * 31 + slotP) * 2 - 1);
-    const baseGoals = Math.round(totalMatches * goalsPerMatch);
-    const fullGf = Math.round(baseGoals + fullGd / 2);
-    const fullGa = fullGf - fullGd;
-
-    prevAiPts = fullPts;
-    prevAiGd = fullGd;
-
+  const aiRows: TableRow[] = aiTrajectories.map((entry) => {
     if (clampedPlayed >= totalMatches) {
-      return {
-        id: club.id,
-        pos: slotP,
-        name: club.name,
-        color: club.color,
-        logo: club.logo,
-        fallbackLogo: club.fallbackLogo,
-        w: fullW,
-        d: fullD,
-        l: fullL,
-        pts: fullPts,
-        gd: fullGd > 0 ? `+${fullGd}` : String(fullGd),
-        gf: fullGf,
-        ga: fullGa,
-        isUser: false,
-      };
+      return { ...entry.fullRow };
     }
-
-    const clubHash = getClubSeedHash(club);
-    const outcomes: ('W' | 'D' | 'L')[] = [
-      ...Array(fullW).fill('W'),
-      ...Array(fullD).fill('D'),
-      ...Array(fullL).fill('L'),
-    ];
-    for (let i = outcomes.length - 1; i > 0; i--) {
-      const r = seededRandom(simYear * 997 + currentTier * 131 + (clubHash % 9973) + i * 37);
-      const j = Math.floor(r * (i + 1));
-      [outcomes[i], outcomes[j]] = [outcomes[j], outcomes[i]];
-    }
-
-    let w = 0;
-    let d = 0;
-    let l = 0;
-    let gf = 0;
-    let ga = 0;
-    let remGf = fullGf;
-    let remGa = fullGa;
-
-    for (let m = 1; m <= clampedPlayed; m++) {
-      const out = outcomes[m - 1] || 'L';
-      if (out === 'W') w++;
-      else if (out === 'D') d++;
-      else l++;
-
-      const left = totalMatches - m + 1;
-      const avgGf = remGf / Math.max(1, left);
-      const avgGa = remGa / Math.max(1, left);
-      const jitter = Math.round((seededRandom(clubHash + simYear * 53 + m * 19) - 0.5) * 4);
-      let mGf = Math.max(18, Math.round(avgGf + jitter));
-      let mGa = Math.max(18, Math.round(avgGa - jitter));
-      const margin = 1 + Math.floor(seededRandom(clubHash + simYear * 71 + m * 29) * 4);
-
-      if (out === 'W') {
-        if (mGf <= mGa) mGf = mGa + margin;
-      } else if (out === 'D') {
-        const mid = Math.round((mGf + mGa) / 2);
-        mGf = mid;
-        mGa = mid;
-      } else {
-        if (mGa <= mGf) mGa = mGf + margin;
-      }
-
-      remGf -= mGf;
-      remGa -= mGa;
-      gf += mGf;
-      ga += mGa;
-    }
-
-    const pts = w * 2 + d;
-    const diff = gf - ga;
+    const snap = entry.snapshots[clampedPlayed - 1] || entry.snapshots[entry.snapshots.length - 1];
     return {
-      id: club.id,
-      pos: slotP,
-      name: club.name,
-      color: club.color,
-      logo: club.logo,
-      fallbackLogo: club.fallbackLogo,
-      w,
-      d,
-      l,
-      pts,
-      gd: diff > 0 ? `+${diff}` : String(diff),
-      gf,
-      ga,
+      id: entry.club.id,
+      pos: entry.fullRow.pos,
+      name: entry.club.name,
+      color: entry.club.color,
+      logo: entry.club.logo,
+      fallbackLogo: entry.club.fallbackLogo,
+      w: snap.w,
+      d: snap.d,
+      l: snap.l,
+      pts: snap.pts,
+      gd: snap.gd > 0 ? `+${snap.gd}` : `${snap.gd}`,
+      gf: snap.gf,
+      ga: snap.ga,
       isUser: false,
     };
   });

@@ -84,21 +84,21 @@ html.courtside-theme .custom-scrollbar::-webkit-scrollbar-thumb:hover {
  * ============================================================================ */
 
 /* 1. Frosted Warm-Stone Modal Backdrop Scrim */
-html.courtside-theme .fixed.inset-0[class*="backdrop-blur"] {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark])[class*="backdrop-blur"] {
   background-color: rgba(20, 22, 29, 0.36);
 }
 
 /* 2. Primary Modal Dialog Shells */
-html.courtside-theme .fixed.inset-0 .apple-card,
-html.courtside-theme .fixed.inset-0 .apple-card-elevated,
-html.courtside-theme .fixed.inset-0 .apple-card-subtle {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) .apple-card,
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) .apple-card-elevated,
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) .apple-card-subtle {
   background: #FFFFFF;
   border-color: rgba(15, 23, 42, 0.08);
   box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.18);
   color: #14161D;
 }
 
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   [class*="bg-[#07080d]"],
   [class*="bg-[#0d0d0e]"],
   [class*="bg-[#14151e]"],
@@ -130,7 +130,7 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* 3. Nested Inner Wells, Sub-Cards, Inputs & Sticky Bars Inside Modals */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   [class*="bg-[#181924]"],
   [class*="bg-[#181926]"],
   [class*="bg-[#161722]"],
@@ -179,29 +179,29 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* Soft tinted status wells (replace dark-mode *-950/30..60 with warm light tints) */
-html.courtside-theme .fixed.inset-0 [class*="bg-emerald-950"] {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) [class*="bg-emerald-950"] {
   background-color: #ECFDF5;
   border-color: rgba(16, 185, 129, 0.25);
 }
-html.courtside-theme .fixed.inset-0 :is([class*="bg-rose-950"], [class*="bg-red-950"]) {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is([class*="bg-rose-950"], [class*="bg-red-950"]) {
   background-color: #FFF1F2;
   border-color: rgba(244, 63, 94, 0.25);
 }
-html.courtside-theme .fixed.inset-0 [class*="bg-amber-950"] {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) [class*="bg-amber-950"] {
   background-color: #FFFBEB;
   border-color: rgba(245, 158, 11, 0.28);
 }
-html.courtside-theme .fixed.inset-0 :is([class*="bg-sky-950"], [class*="bg-cyan-950"]) {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is([class*="bg-sky-950"], [class*="bg-cyan-950"]) {
   background-color: #F0F9FF;
   border-color: rgba(14, 165, 233, 0.24);
 }
-html.courtside-theme .fixed.inset-0 [class*="bg-purple-950"] {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) [class*="bg-purple-950"] {
   background-color: #FAF5FF;
   border-color: rgba(168, 85, 247, 0.24);
 }
 
 /* 4. Hairline Borders & Dividers Inside Modals */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   [class*="border-white/"],
   .border-zinc-800,
   .border-zinc-700,
@@ -210,12 +210,12 @@ html.courtside-theme .fixed.inset-0 :is(
   border-color: rgba(15, 23, 42, 0.075);
 }
 
-html.courtside-theme .fixed.inset-0 [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(15, 23, 42, 0.065);
 }
 
 /* 5. Typography Contrast Pairing Inside Light Modals */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-white,
   [class*="text-white/"],
   .text-zinc-100,
@@ -232,7 +232,7 @@ html.courtside-theme .fixed.inset-0 :is(
   color: #14161D;
 }
 
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-zinc-300,
   [class*="text-zinc-300/"],
   .text-zinc-400,
@@ -251,7 +251,7 @@ html.courtside-theme .fixed.inset-0 :is(
   color: #374151;
 }
 
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-zinc-500,
   [class*="text-zinc-500/"],
   .text-zinc-600,
@@ -268,14 +268,14 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* Deepen pastel dark-mode status text to WCAG-AA on crisp white / #F5F4F0 surfaces */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-emerald-100, .text-emerald-200, .text-emerald-300, .text-emerald-400,
   [class*="text-emerald-100/"], [class*="text-emerald-200/"], [class*="text-emerald-300/"], [class*="text-emerald-400/"],
   .text-teal-200, .text-teal-300, .text-teal-400, [class*="text-teal-300/"], [class*="text-teal-400/"]
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   color: #15803D;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400,
   .text-yellow-100, .text-yellow-200, .text-yellow-300, .text-yellow-400,
   [class*="text-amber-100/"], [class*="text-amber-200/"], [class*="text-amber-300/"], [class*="text-amber-400/"],
@@ -283,7 +283,7 @@ html.courtside-theme .fixed.inset-0 :is(
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   color: #B45309;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-rose-100, .text-rose-200, .text-rose-300, .text-rose-400,
   .text-red-100, .text-red-200, .text-red-300, .text-red-400,
   [class*="text-rose-100/"], [class*="text-rose-200/"], [class*="text-rose-300/"], [class*="text-rose-400/"],
@@ -291,7 +291,7 @@ html.courtside-theme .fixed.inset-0 :is(
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   color: #BE123C;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-sky-100, .text-sky-200, .text-sky-300, .text-sky-400,
   .text-blue-100, .text-blue-200, .text-blue-300, .text-blue-400,
   .text-cyan-100, .text-cyan-200, .text-cyan-300, .text-cyan-400,
@@ -301,7 +301,7 @@ html.courtside-theme .fixed.inset-0 :is(
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   color: #0369A1;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-purple-100, .text-purple-200, .text-purple-300, .text-purple-400,
   .text-indigo-100, .text-indigo-200, .text-indigo-300, .text-indigo-400,
   .text-violet-100, .text-violet-200, .text-violet-300, .text-violet-400,
@@ -313,7 +313,7 @@ html.courtside-theme .fixed.inset-0 :is(
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   color: #6D28D9;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .text-orange-100, .text-orange-200, .text-orange-300, .text-orange-400,
   [class*="text-orange-200/"], [class*="text-orange-300/"], [class*="text-orange-400/"]
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
@@ -321,13 +321,13 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* Ensure pale gold/white bg-clip-text headlines remain readable on white modal cards */
-html.courtside-theme .fixed.inset-0 .bg-clip-text.text-transparent:is([class*="from-amber-1"], [class*="from-amber-2"], [class*="from-white"]) {
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) .bg-clip-text.text-transparent:is([class*="from-amber-1"], [class*="from-amber-2"], [class*="from-white"]) {
   background-image: none;
   color: #B45309;
 }
 
 /* 6. Primary White CTA Buttons Inside Modals -> Signature Apple Charcoal (#18191F) */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   button.bg-white,
   button.bg-zinc-100,
   button.bg-zinc-200,
@@ -337,7 +337,7 @@ html.courtside-theme .fixed.inset-0 :is(
   color: #FFFFFF;
   border-color: #18191F;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   button.bg-white:hover,
   button.bg-zinc-100:hover,
   button.bg-zinc-200:hover,
@@ -345,7 +345,7 @@ html.courtside-theme .fixed.inset-0 :is(
 ):not([data-broadcast-logo]):not([data-broadcast-logo] *) {
   background-color: #2A2D37;
 }
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   button.bg-white,
   button.bg-zinc-100,
   button.bg-zinc-200,
@@ -355,7 +355,7 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* 7. Preserve Crisp White Text on Solid Colored & Gradient CTA Buttons / Badges */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .bg-black,
   .bg-\[\#18191F\],
   .bg-\[\#DF642A\],
@@ -401,7 +401,7 @@ html.courtside-theme .fixed.inset-0 :is(
   [class*="from-orange-5"],
   [class*="from-orange-6"]
 ):not([data-club-logo]):not([data-club-logo] *):not([data-broadcast-logo]):not([data-broadcast-logo] *):not([class*="from-emerald-500/"]):not([class*="from-rose-500/"]):not([class*="from-sky-500/"]):not([class*="from-blue-500/"]):not([class*="from-indigo-500/"]):not([class*="from-purple-500/"]):not([class*="from-orange-500/"]),
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .bg-black,
   .bg-\[\#18191F\],
   .bg-\[\#DF642A\],
@@ -451,7 +451,7 @@ html.courtside-theme .fixed.inset-0 :is(
 }
 
 /* Preserve dark ink on bright yellow/amber/emerald-400 gold CTA buttons */
-html.courtside-theme .fixed.inset-0 :is(
+html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   .bg-amber-400,
   .bg-amber-500,
   .bg-emerald-400,

@@ -195,6 +195,7 @@ export interface CourtsideAnalytics {
   leagueTier: number;
   leagueCountry: string;
   gamesPlayed: number;
+  totalGames: number;
   winRatePct: string;
   recordLabel: string;
   standingLabel: string;
@@ -1147,14 +1148,19 @@ export function resolveMidSeasonStanding(
     draws = fhOutcomes.filter((o) => o === 'D').length;
     losses = fhOutcomes.filter((o) => o === 'L').length;
     played = fhOutcomes.length;
-    const rawGf = pendingMeta?.initialRawGf ?? (state?.pendingSeasonState as any)?.gf;
-    const rawGa = pendingMeta?.initialRawGa ?? (state?.pendingSeasonState as any)?.ga;
-    gf = rawGf
-      ? Math.round(rawGf * (played / Math.max(1, totalGames)))
-      : Math.round(played * (28.5 + ((club.baseOvr || 75) - 75) * 0.22));
-    ga = rawGa
-      ? Math.round(rawGa * (played / Math.max(1, totalGames)))
-      : Math.round(played * 28.0);
+    if (typeof pendingMeta?.firstHalfGf === 'number' && typeof pendingMeta?.firstHalfGa === 'number') {
+      gf = pendingMeta.firstHalfGf;
+      ga = pendingMeta.firstHalfGa;
+    } else {
+      const rawGf = pendingMeta?.initialRawGf ?? (state?.pendingSeasonState as any)?.gf;
+      const rawGa = pendingMeta?.initialRawGa ?? (state?.pendingSeasonState as any)?.ga;
+      gf = rawGf
+        ? Math.round(rawGf * (played / Math.max(1, totalGames)))
+        : Math.round(played * (28.5 + ((club.baseOvr || 75) - 75) * 0.22));
+      ga = rawGa
+        ? Math.round(rawGa * (played / Math.max(1, totalGames)))
+        : Math.round(played * 28.0);
+    }
   } else if (midStats && typeof midStats.played === 'number' && midStats.played > 0) {
     played = midStats.played;
     const pts = midStats.pts ?? Math.round(played * 1.1);
@@ -1335,14 +1341,19 @@ export function buildCourtsideAnalytics(
       draws = fhOutcomes.filter((o) => o === 'D').length;
       losses = fhOutcomes.filter((o) => o === 'L').length;
       gamesPlayed = fhOutcomes.length;
-      const rawGf = pendingMeta?.initialRawGf ?? (state?.pendingSeasonState as any)?.gf;
-      const rawGa = pendingMeta?.initialRawGa ?? (state?.pendingSeasonState as any)?.ga;
-      seasonGf = rawGf
-        ? Math.round(rawGf * (gamesPlayed / Math.max(1, totalGames)))
-        : Math.round(gamesPlayed * (28.5 + (ovr - 75) * 0.22));
-      seasonGa = rawGa
-        ? Math.round(rawGa * (gamesPlayed / Math.max(1, totalGames)))
-        : Math.round(gamesPlayed * (28.0 - (ovr - avgPeerOvr) * 0.18));
+      if (typeof pendingMeta?.firstHalfGf === 'number' && typeof pendingMeta?.firstHalfGa === 'number') {
+        seasonGf = pendingMeta.firstHalfGf;
+        seasonGa = pendingMeta.firstHalfGa;
+      } else {
+        const rawGf = pendingMeta?.initialRawGf ?? (state?.pendingSeasonState as any)?.gf;
+        const rawGa = pendingMeta?.initialRawGa ?? (state?.pendingSeasonState as any)?.ga;
+        seasonGf = rawGf
+          ? Math.round(rawGf * (gamesPlayed / Math.max(1, totalGames)))
+          : Math.round(gamesPlayed * (28.5 + (ovr - 75) * 0.22));
+        seasonGa = rawGa
+          ? Math.round(rawGa * (gamesPlayed / Math.max(1, totalGames)))
+          : Math.round(gamesPlayed * (28.0 - (ovr - avgPeerOvr) * 0.18));
+      }
       const tail = fhOutcomes.slice(-5);
       lastFive = [...tail, ...Array(Math.max(0, 5 - tail.length)).fill('—')] as FormSlot[];
     } else if (midStats && typeof midStats.played === 'number' && midStats.played > 0) {
@@ -1969,6 +1980,7 @@ export function buildCourtsideAnalytics(
     leagueTier: effectiveTier,
     leagueCountry: country,
     gamesPlayed,
+    totalGames,
     winRatePct,
     recordLabel,
     standingLabel,
