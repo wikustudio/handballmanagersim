@@ -552,6 +552,33 @@ export interface GameState {
     stanceLabel: string;
   } | null;
   matchdayCall?: 'balanced' | 'powerplay_7v6' | 'press_321' | 'rally_crowd';
+  // Club-Builder Handball Realism: January International Break, NT Guest Coach, Pre-Agreed Transfers & Alumni Homecomings
+  winterBreakChoiceYear?: number;
+  winterBreakChoiceId?: string;
+  winterBreakChoiceLabel?: string;
+  winterBreakSecondHalfOvrMod?: number;
+  nationalTeamCampaigns?: Array<{
+    year: number;
+    tournament: string;
+    country: string;
+    finish: 'Gold' | 'Silver' | 'Bronze' | 'QF' | 'Group';
+    medal?: boolean;
+  }>;
+  pendingPreAgreedSignings?: Array<{
+    id: string;
+    clubId: string | number;
+    clubName: string;
+    arrivalYear: number;
+    costPaid: number;
+    ovrGain: number;
+    label: string;
+    profileTag?: string;
+  }>;
+  claimedHomecomingAlumniIds?: string[];
+  ehfCoefficients?: Record<
+    string,
+    { country: string; label: string; points: number; lastSeasonDelta: number }
+  >;
   notificationHistory?: {
     id: string;
     type?: string;

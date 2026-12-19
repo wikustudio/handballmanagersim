@@ -11,6 +11,11 @@ import { CountUp } from './CountUp';
 import { ClubLogo } from './ClubLogo';
 import { useModalDismiss } from '../utils/modalUtils';
 import { getLeagueSize } from '../engine/engine';
+import { useGameStore } from '../store/useGameStore';
+import {
+  computePreAgreedSigningOffer,
+  getEligibleHomecomingAlumni,
+} from '../engine/handballWorldEngine';
 
 type TransferCategory = 'all' | 'signings' | 'loans_sales' | 'academy';
 
@@ -55,8 +60,28 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   const isDe = lang === 'de';
 
   const [activeCategory, setActiveCategory] = useState<TransferCategory>('all');
+  const [specialFeedback, setSpecialFeedback] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isSigningRef = useRef(false);
+
+  const preAgreedOffer = computePreAgreedSigningOffer({
+    baseKeyCost: actionCosts.bidKey,
+    clubOvr: state.club.baseOvr || 70,
+    clubId: state.club.id,
+    currentYear: state.year || 2026,
+  });
+  const clubBookedPreAgreed = (state.pendingPreAgreedSignings || []).filter(
+    (p) => String(p.clubId) === String(state.club.id)
+  );
+  const alreadyPreAgreedNextYear = clubBookedPreAgreed.some(
+    (p) => p.arrivalYear === preAgreedOffer.arrivalYear
+  );
+  const eligibleHomecoming = getEligibleHomecomingAlumni({
+    departureLog: state.youthDepartureLog,
+    currentYear: state.year || 2026,
+    claimedIds: state.claimedHomecomingAlumniIds,
+    baseKeyCost: actionCosts.bidKey,
+  });
 
   const handleBidReg = () => {
     if (isSigningRef.current) return;
@@ -668,6 +693,113 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                     </button>
                   );
                 })()}
+              {/* Pre-Agreed Next-Season Signing (Handball's 12-Month Early Market) & Alumni Homecoming */}
+              <div className="space-y-2.5 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold tracking-widest text-zinc-500 uppercase">
+                    FORWARD PLANNING &amp; ALUMNI MARKET
+                  </span>
+                  {specialFeedback && (
+                    <span className="text-[11px] font-medium text-emerald-300">{specialFeedback}</span>
+                  )}
+                </div>
+
+                {/* Pre-Agreed Next-Season Transfer Card */}
+                <div
+                  data-testid="pre-agreed-transfer-card"
+                  className="bg-[#10121a] p-4 rounded-2xl border border-sky-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-300">
+                        PRE-AGREE FOR {preAgreedOffer.arrivalYear} · {preAgreedOffer.discountPct}% EARLY DISCOUNT
+                      </span>
+                      <span className="text-[10px] font-mono text-emerald-300 font-semibold">
+                        +{preAgreedOffer.ovrGain} OVR Next Summer · €0 Wages Now
+                      </span>
+                    </div>
+                    <div className="text-sm font-bold text-white">
+                      {preAgreedOffer.label}{' '}
+                      <span className="text-xs font-normal text-zinc-400">({preAgreedOffer.profileTag})</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 leading-snug">
+                      {!alreadyPreAgreedNextYear && state.budget + creditLimit < preAgreedOffer.discountedCost ? (
+                        <span className="text-rose-400 font-medium">
+                          Blocked: Insufficient funds (Budget + Credit Line).
+                        </span>
+                      ) : (
+                        preAgreedOffer.description
+                      )}
+                    </p>
+                  </div>
+
+                  {alreadyPreAgreedNextYear ? (
+                    <div
+                      data-testid="pre-agreed-booked-status"
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-semibold text-center"
+                    >
+                      Locked for {preAgreedOffer.arrivalYear}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="sign-pre-agreed-btn"
+                      disabled={state.budget + creditLimit < preAgreedOffer.discountedCost}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const res = useGameStore.getState().signPreAgreedPlayer(preAgreedOffer);
+                        setSpecialFeedback(res.message);
+                      }}
+                      className="shrink-0 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-bold text-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed tabular-nums"
+                    >
+                      Pre-Agree · {fm(preAgreedOffer.discountedCost)}
+                    </button>
+                  )}
+                </div>
+
+                {/* Eligible Academy Alumni Homecoming Card(s) */}
+                {eligibleHomecoming.map((offer) => (
+                  <div
+                    key={offer.record.id}
+                    data-testid={`homecoming-card-${offer.record.id}`}
+                    className="bg-[#10121a] p-4 rounded-2xl border border-violet-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-violet-300">
+                          ACADEMY HOMECOMING · {offer.discountPct}% LOYALTY DISCOUNT
+                        </span>
+                        <span className="text-[10px] font-mono text-emerald-300 font-semibold">
+                          +{offer.ovrGain} OVR · +{offer.moraleBoost} Morale
+                        </span>
+                      </div>
+                      <div className="text-sm font-bold text-white">
+                        {offer.record.prospectName} ({offer.record.position}){' '}
+                        <span className="text-xs font-normal text-zinc-400">
+                          from {offer.record.destinationClub}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-400 leading-snug">{offer.pitch}</p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`sign-homecoming-btn-${offer.record.id}`}
+                      disabled={
+                        currentSquadSize >= maxSquadSize ||
+                        state.budget + creditLimit < offer.cost
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const res = useGameStore.getState().signAlumniHomecoming(offer);
+                        setSpecialFeedback(res.message);
+                      }}
+                      className="shrink-0 px-4 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-bold text-xs transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed tabular-nums"
+                    >
+                      Bring Home · {fm(offer.cost)}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

@@ -47,12 +47,25 @@ export interface CourtPlayFrame {
   showSpotlightIntensity?: number; // 0..1 sweeping arena show spotlights during goals & huddles
 }
 
+export type LiveArenaEventCue =
+  | 'seven_meter'
+  | 'timeout'
+  | 'fast_break'
+  | 'kempa'
+  | 'goal_home'
+  | 'goal_away'
+  | 'trophy_win';
+
 export interface RichPlayOptions {
   isSimulatingLive?: boolean;
   isHomeAttackPriority?: boolean;
   attendanceRatio?: number; // 0..1 scales baseline atmosphere
   stakesBoost?: number; // 0..0.35 derby / CL / Final4 boost
   forcedPlayIndex?: number; // deterministic testing hook (0..7)
+  matchdayCall?: 'balanced' | 'powerplay_7v6' | 'press_321' | 'rally_crowd';
+  isDerby?: boolean;
+  opponentPlaystyleId?: string;
+  liveEventCue?: LiveArenaEventCue | null;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -1328,9 +1341,38 @@ export function computeRichHandballFrame(
       : rawIndex % totalPlayCount;
   const localT = (safeElapsed % playDuration) / playDuration;
 
-  const stakesBoost = clamp(options.stakesBoost ?? 0.12, 0, 0.35);
+  const derbyBoost = options.isDerby ? 0.16 : 0;
+  const rallyBoost = options.matchdayCall === 'rally_crowd' ? 0.15 : 0;
+  const stakesBoost = clamp((options.stakesBoost ?? 0.12) + derbyBoost + rallyBoost, 0, 0.55);
   const attendanceScale = clamp(0.55 + (options.attendanceRatio ?? 0.75) * 0.55, 0.45, 1.15);
-  const playType = HANDBALL_PLAY_ROTATION[playIndex];
+
+  let playType: HandballPlayType = HANDBALL_PLAY_ROTATION[playIndex];
+  if (options.forcedPlayIndex === undefined) {
+    if (options.liveEventCue === 'seven_meter') {
+      playType = 'seven_meter_penalty';
+    } else if (options.liveEventCue === 'timeout') {
+      playType = 'team_timeout';
+    } else if (options.liveEventCue === 'fast_break') {
+      playType = 'fast_break';
+    } else if (options.liveEventCue === 'kempa') {
+      playType = 'kempa_trick';
+    } else if (options.liveEventCue === 'trophy_win') {
+      playType = 'arena_hype_huddle';
+    } else if (options.liveEventCue === 'goal_home') {
+      playType = rawIndex % 2 === 0 ? 'kempa_trick' : 'backcourt_rocket';
+    } else if (options.liveEventCue === 'goal_away') {
+      playType = 'fast_break';
+    } else if (options.matchdayCall === 'powerplay_7v6' && rawIndex % 2 === 0) {
+      playType = 'seven_on_six_overload';
+    } else if (options.matchdayCall === 'rally_crowd' && rawIndex % 3 === 0) {
+      playType = 'arena_hype_huddle';
+    } else if (options.opponentPlaystyleId && rawIndex % 3 === 1) {
+      if (options.opponentPlaystyleId === 'backcourt_bombers') playType = 'backcourt_rocket';
+      else if (options.opponentPlaystyleId === 'fast_break_wingers') playType = 'wing_dive';
+      else if (options.opponentPlaystyleId === 'pivot_dominance') playType = 'pivot_screen_spin';
+      else if (options.opponentPlaystyleId === 'seven_on_six_grinders') playType = 'seven_on_six_overload';
+    }
+  }
 
   let frame: CourtPlayFrame;
   switch (playType) {
@@ -1356,7 +1398,11 @@ export function computeRichHandballFrame(
       frame = evalSevenMeterPenalty(localT, stakesBoost);
       break;
     case 'seven_on_six_overload':
-      frame = evalSevenOnSixOverload(localT, cycleNum % 2 === 1, stakesBoost);
+      frame = evalSevenOnSixOverload(
+        localT,
+        options.matchdayCall === 'powerplay_7v6' ? false : cycleNum % 2 === 1,
+        stakesBoost
+      );
       break;
     case 'team_timeout':
     default:
@@ -1364,13 +1410,39 @@ export function computeRichHandballFrame(
       break;
   }
 
-  const derivedShowSpotlight =
-    frame.showSpotlightIntensity ??
-    clamp(frame.goalImpactIntensity * 0.95 + frame.celebrationIntensity * 0.65, 0, 1);
+  // Aggressive 3-2-1 Press shifts active outfield defenders higher toward 9m
+  let adjustedAway = frame.away;
+  if (options.matchdayCall === 'press_321' && !frame.isTimeout && playType !== 'seven_meter_penalty') {
+    adjustedAway = frame.away.map((p, idx) => {
+      if (idx === 0) return p; // Keep GK in crease
+      const pressPush = idx === 3 || idx === 4 ? -0.14 : -0.07;
+      return {
+        ...p,
+        u: clamp(p.u + pressPush, -0.95, 0.95),
+        armRaise: clamp(Math.max(p.armRaise, 0.45), 0, 1),
+      };
+    });
+  }
+
+  const isTrophyWin = options.liveEventCue === 'trophy_win';
+  const extraCrowd = (options.isDerby ? 0.22 : 0) + (options.matchdayCall === 'rally_crowd' ? 0.25 : 0) + (isTrophyWin ? 0.45 : 0);
+  const derivedShowSpotlight = clamp(
+    Math.max(
+      frame.showSpotlightIntensity ??
+        clamp(frame.goalImpactIntensity * 0.95 + frame.celebrationIntensity * 0.65, 0, 1),
+      isTrophyWin ? 1.0 : 0,
+      options.isDerby ? 0.28 : 0,
+      options.matchdayCall === 'rally_crowd' ? 0.34 : 0
+    ),
+    0,
+    1
+  );
 
   return {
     ...frame,
-    crowdExcitement: clamp(frame.crowdExcitement * attendanceScale, 0.1, 1.5),
+    away: adjustedAway,
+    celebrationIntensity: isTrophyWin ? Math.max(frame.celebrationIntensity, 0.95) : frame.celebrationIntensity,
+    crowdExcitement: clamp(frame.crowdExcitement * attendanceScale + extraCrowd, 0.1, 1.5),
     showSpotlightIntensity: derivedShowSpotlight,
   };
 }

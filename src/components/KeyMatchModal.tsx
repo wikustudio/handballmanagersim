@@ -25,10 +25,32 @@ import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
 import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 import { hexToRgba, resolveMatchBroadcastTheme } from '../utils/broadcastBranding';
+import {
+  computeFinal4SundayFatigue,
+  findAlumniReunion,
+  generateEuroFirstLegContext,
+  getClubPlaystyle,
+  resolveDerbyInfo,
+  resolveTwoLeggedAggregate,
+  Final4FatigueReport,
+  TwoLeggedTieContext,
+} from '../engine/handballWorldEngine';
+import { buildRafterBannerEntries } from '../engine/clubLegacyEngine';
+import { LiveArenaEventCue } from '../utils/courtPlayScenes';
+import {
+  playGoalHorn,
+  playRefereeWhistle,
+  playTimeoutBuzzer,
+  playTrophyFanfare,
+} from '../utils/handballAudio';
 
 interface KeyMatchModalProps {
   matchData: any;
-  onResolve: (won: boolean, matchScore?: [number, number]) => void;
+  onResolve: (
+    won: boolean,
+    matchScore?: [number, number],
+    matchMeta?: { archetype?: string; margin?: number }
+  ) => void;
   hasTacticalGenius?: boolean;
 }
 
@@ -100,6 +122,106 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   const seasonSponsorDealsYear = useGameStore((s) => s.seasonSponsorDealsYear);
   const namingRightsDeal = useGameStore((s) => s.namingRightsDeal);
   const kitMakerDeal = useGameStore((s) => s.kitMakerDeal);
+  const youthDepartureLog = useGameStore((s) => s.youthDepartureLog);
+  const trophies = useGameStore((s) => s.trophies);
+  const pendingSupercupTrophies = useGameStore((s) => s.pendingSupercupTrophies);
+  const seasonHistory = useGameStore((s) => s.history);
+
+  const [liveEventCue, setLiveEventCue] = useState<LiveArenaEventCue | null>(null);
+  const lastAudioCueSigRef = useRef<string>('');
+
+  const keyMatchRafterBanners = useMemo(
+    () =>
+      buildRafterBannerEntries({
+        trophies,
+        pendingSupercupTrophies,
+        history: seasonHistory,
+        clubId: clubState?.id,
+        clubName: clubState?.name,
+        hostPrimaryHex: clubState?.color,
+        maxBanners: 8,
+      }),
+    [trophies, pendingSupercupTrophies, seasonHistory, clubState?.id, clubState?.name, clubState?.color]
+  );
+
+  // Sync KeyMatch live events & stage transitions to 3D choreography + procedural arena audio
+  useEffect(() => {
+    if (stage === 'intro') {
+      setLiveEventCue(null);
+      lastAudioCueSigRef.current = '';
+      return;
+    }
+
+    if (stage === 'clutch_7m') {
+      setLiveEventCue('seven_meter');
+      const sig = 'clutch_7m';
+      if (lastAudioCueSigRef.current !== sig) {
+        lastAudioCueSigRef.current = sig;
+        playRefereeWhistle();
+      }
+      return;
+    }
+
+    if (stage === 'result') {
+      const won = result === true;
+      setLiveEventCue(won ? 'trophy_win' : null);
+      const sig = `result-${won ? 'win' : 'loss'}`;
+      if (lastAudioCueSigRef.current !== sig) {
+        lastAudioCueSigRef.current = sig;
+        if (won) {
+          playTrophyFanfare();
+        } else {
+          playTimeoutBuzzer(true);
+        }
+      }
+      return;
+    }
+
+    if (stage === 'match') {
+      const latestEvent = matchEvents.filter((e) => e.minute <= matchTime).slice(-1)[0];
+      if (!latestEvent) {
+        if (matchTime <= 2 && lastAudioCueSigRef.current !== 'throwoff') {
+          lastAudioCueSigRef.current = 'throwoff';
+          playRefereeWhistle();
+        }
+        return;
+      }
+
+      const txt = (latestEvent.text || '').toLowerCase();
+      let nextCue: LiveArenaEventCue =
+        latestEvent.team === 'player'
+          ? 'goal_home'
+          : latestEvent.team === 'opp'
+          ? 'goal_away'
+          : 'fast_break';
+
+      if (txt.includes('timeout') || txt.includes('time-out') || txt.includes('tactical huddle')) {
+        nextCue = 'timeout';
+      } else if (txt.includes('7m') || txt.includes('7-m') || txt.includes('penalty')) {
+        nextCue = 'seven_meter';
+      } else if (txt.includes('kempa') || txt.includes('alley-oop') || txt.includes('in-flight')) {
+        nextCue = 'kempa';
+      } else if (txt.includes('fast break') || txt.includes('counter') || txt.includes('breakaway')) {
+        nextCue = 'fast_break';
+      }
+
+      setLiveEventCue(nextCue);
+
+      const sig = `evt-${latestEvent.minute}-${nextCue}`;
+      if (lastAudioCueSigRef.current !== sig) {
+        lastAudioCueSigRef.current = sig;
+        if (nextCue === 'timeout') {
+          playTimeoutBuzzer(false);
+        } else if (nextCue === 'seven_meter') {
+          playRefereeWhistle();
+        } else if (nextCue === 'kempa') {
+          playGoalHorn(1.0);
+        } else if (nextCue === 'goal_home' || (nextCue === 'fast_break' && latestEvent.team === 'player')) {
+          playGoalHorn(0.75);
+        }
+      }
+    }
+  }, [stage, matchTime, matchEvents, result]);
 
   const clubCountry = clubState?.country || 'GER';
   const isIhfMatch =
@@ -113,22 +235,83 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     matchData.type === 'domestic_supercup' ||
     matchData.type === 'euro_supercup';
 
+  // #6 Opponent Playstyle Scouting
+  const opponentPlaystyle = useMemo(
+    () => getClubPlaystyle(matchData.opponentName || '', clubCountry),
+    [matchData.opponentName, clubCountry]
+  );
+
+  // #5 Curated Regional Derby Heat & Youth Alumni Reunion
+  const derbyInfo = useMemo(
+    () =>
+      resolveDerbyInfo({
+        clubName: matchData.playerClubName || clubState?.name || '',
+        opponentName: matchData.opponentName || '',
+        rivalClubName,
+      }),
+    [matchData.playerClubName, clubState?.name, matchData.opponentName, rivalClubName]
+  );
+
+  const alumniReunion = useMemo(
+    () => findAlumniReunion(youthDepartureLog, matchData.opponentName || ''),
+    [youthDepartureLog, matchData.opponentName]
+  );
+
+  // #4 Two-Legged European Quarter-Final Context
+  const twoLeggedTie: TwoLeggedTieContext | null = useMemo(() => {
+    if (matchData.twoLeggedTie) return matchData.twoLeggedTie as TwoLeggedTieContext;
+    if (matchData.type === 'euro_cup_qf' || matchData.type === 'cl_qf') {
+      const pOvr = typeof matchData.playerOvr === 'number' ? matchData.playerOvr : (clubState?.baseOvr || 80);
+      const oOvr = typeof matchData.opponentOvr === 'number' ? matchData.opponentOvr : 80;
+      const isSecondLegHome = matchData.isAway === undefined ? true : !matchData.isAway;
+      return generateEuroFirstLegContext({
+        playerOvr: pOvr,
+        opponentOvr: oOvr,
+        isSecondLegHome,
+        year: matchData.year || gameYear || 2026,
+        clubId: clubState?.id || 'club',
+        opponentName: matchData.opponentName || 'European Opponent',
+        competitionLabel: matchData.cupName || 'European Quarter-Final',
+      });
+    }
+    return null;
+  }, [matchData, clubState?.baseOvr, clubState?.id, gameYear]);
+
+  // #4 Final4 Weekend Day 2 (Saturday SF -> Sunday Final) Fatigue & Medical Mitigation
+  const final4Fatigue: Final4FatigueReport | null = useMemo(() => {
+    if (matchData.final4Fatigue) return matchData.final4Fatigue as Final4FatigueReport;
+    if (matchData.type === 'cl_final' || matchData.type === 'euro_cup_final') {
+      return computeFinal4SundayFatigue({
+        sfArchetype: matchData.saturdaySfArchetype,
+        sfMargin: matchData.saturdaySfMargin,
+        medicalLevel: clubState?.medicalLevel || 1,
+        competition: matchData.type === 'cl_final' ? 'CL' : 'EL',
+      });
+    }
+    return null;
+  }, [matchData, clubState?.medicalLevel]);
+
   const safeBaseWinProb = useMemo(() => {
     const isHomeVenue = matchData.isAway === undefined ? true : !matchData.isAway;
     const isDerbyOpponent = Boolean(
-      rivalClubName &&
-      matchData.opponentName &&
-      matchData.opponentName.toLowerCase().includes(rivalClubName.toLowerCase())
+      derbyInfo?.isDerby ||
+      (rivalClubName &&
+        matchData.opponentName &&
+        matchData.opponentName.toLowerCase().includes(rivalClubName.toLowerCase()))
     );
     const callMod = applyMatchdayCallModifiers({
       callId: matchdayCall,
       isHome: isHomeVenue,
       isDerby: isDerbyOpponent,
     });
+    const extraOvrDelta =
+      (final4Fatigue?.netOvrPenalty || 0) +
+      (twoLeggedTie ? Math.max(-4.5, Math.min(4.5, twoLeggedTie.firstLegMargin * 0.9)) : 0);
+
     if (typeof matchData.baseWinProb === 'number' && !Number.isNaN(matchData.baseWinProb)) {
       return resolveKeyMatchBaseWinProbPct({
         rawBaseWinProb: matchData.baseWinProb,
-        callOvrDelta: callMod.ovrDelta,
+        callOvrDelta: callMod.ovrDelta + extraOvrDelta,
         callMoraleDelta: callMod.moraleDelta,
       });
     }
@@ -148,9 +331,11 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       morale: effectiveMorale,
       fanStrategy: clubState?.fanStrategy,
       atmosphereOvrDelta: atmosphereDelta,
+      final4FatigueOvrDelta: final4Fatigue?.netOvrPenalty,
+      firstLegMargin: twoLeggedTie?.firstLegMargin,
       isHome: matchData.isAway === undefined ? undefined : !matchData.isAway,
     }).baseWinProb;
-  }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.opponentName, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, matchdayCall, rivalClubName, headCoachArchetype, managerSkills]);
+  }, [matchData.baseWinProb, matchData.type, matchData.playerOvr, matchData.opponentOvr, matchData.opponentName, matchData.isAway, clubState?.baseOvr, clubState?.morale, clubState?.fanStrategy, userTactic, matchdayCall, rivalClubName, derbyInfo, final4Fatigue, twoLeggedTie, headCoachArchetype, managerSkills]);
 
   const directiveConfigs = useMemo(() => {
     const pOvr = typeof matchData.playerOvr === 'number' ? matchData.playerOvr : (clubState?.baseOvr || 75);
@@ -160,8 +345,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       headCoachArchetype,
       hasTacticalMastermind: hasTacticalGenius || managerSkills.includes('tactical_mastermind'),
       ovrDiff: pOvr - oOvr,
+      opponentPlaystyle,
     });
-  }, [userTactic, headCoachArchetype, hasTacticalGenius, managerSkills, matchData.playerOvr, matchData.opponentOvr, clubState?.baseOvr]);
+  }, [userTactic, headCoachArchetype, hasTacticalGenius, managerSkills, matchData.playerOvr, matchData.opponentOvr, clubState?.baseOvr, opponentPlaystyle]);
 
   const isEuroMatch =
     !isIhfMatch && (
@@ -244,11 +430,14 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     if (isCinderella) {
       return { text: '✨ CINDERELLA GIANT-KILLERS', className: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.3)]' };
     }
+    if (derbyInfo?.isDerby) {
+      return { text: `🔥 ${derbyInfo.derbyName.toUpperCase()}`, className: 'bg-orange-500/20 text-orange-300 border-orange-500/40 shadow-[0_0_12px_rgba(249,115,22,0.3)]' };
+    }
     if (isDerby) {
       return { text: '🔥 FIERCE DERBY', className: 'bg-orange-500/20 text-orange-300 border-orange-500/40 shadow-[0_0_12px_rgba(249,115,22,0.3)]' };
     }
     return null;
-  }, [matchData.opponentName, matchData.isRivalClash, worldClubs, oppClub, rivalClubName]);
+  }, [matchData.opponentName, matchData.isRivalClash, worldClubs, oppClub, rivalClubName, derbyInfo]);
 
   // Check if this match is Decision Day
   const isDecisionDay = useMemo(() => {
@@ -763,7 +952,17 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         setScore([...s]);
         setMatchTime(60);
 
-        if (s[0] === s[1]) {
+        const aggCheck = twoLeggedTie
+          ? resolveTwoLeggedAggregate({
+              firstLegPlayerGoals: twoLeggedTie.firstLegPlayerGoals,
+              firstLegOpponentGoals: twoLeggedTie.firstLegOpponentGoals,
+              secondLegPlayerGoals: s[0],
+              secondLegOpponentGoals: s[1],
+            })
+          : null;
+        const isLevelAt60 = aggCheck ? aggCheck.winner === 'tied' : s[0] === s[1];
+
+        if (isLevelAt60) {
           // Let both overtime and shootout archetypes tick to 65' and 70'
           if (ctx.chosenArchetype === 'overtime' || ctx.chosenArchetype === 'shootout') {
             scheduleNext();
@@ -783,9 +982,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
           return;
         }
 
-        const won = s[0] > s[1];
+        const won = aggCheck ? aggCheck.winner === 'player' : s[0] > s[1];
         setResult(won);
-        setFinishSuffix('');
+        setFinishSuffix(aggCheck ? ` (AGG ${aggCheck.playerAggregate}–${aggCheck.opponentAggregate})` : '');
         resultTimeoutRef.current = setTimeout(() => setStage('result'), simSpeedRef.current === 2 ? 350 : 850);
         return;
       }
@@ -899,7 +1098,17 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     setScore([...s]);
     setMatchTime(60);
 
-    if (s[0] === s[1]) {
+    const instantAgg = twoLeggedTie
+      ? resolveTwoLeggedAggregate({
+          firstLegPlayerGoals: twoLeggedTie.firstLegPlayerGoals,
+          firstLegOpponentGoals: twoLeggedTie.firstLegOpponentGoals,
+          secondLegPlayerGoals: s[0],
+          secondLegOpponentGoals: s[1],
+        })
+      : null;
+    const isInstantLevel = instantAgg ? instantAgg.winner === 'tied' : s[0] === s[1];
+
+    if (isInstantLevel) {
       if (ctx.chosenArchetype === 'overtime') {
         const extraGoalP = ctx.playerWins ? 2 : 1;
         const extraGoalOpp = ctx.playerWins ? 1 : 2;
@@ -927,9 +1136,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
       return;
     }
 
-    const won = s[0] > s[1];
+    const won = instantAgg ? instantAgg.winner === 'player' : s[0] > s[1];
     setResult(won);
-    setFinishSuffix('');
+    setFinishSuffix(instantAgg ? ` (AGG ${instantAgg.playerAggregate}–${instantAgg.opponentAggregate})` : '');
     setStage('result');
   };
 
@@ -1094,6 +1303,25 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     targetPlayerFinal = Math.min(46, Math.max(15, targetPlayerFinal));
     targetOppFinal = Math.min(46, Math.max(15, targetOppFinal));
 
+    // Align 2nd-leg goals with Two-Legged Aggregate outcome when playing a European QF 2nd Leg
+    if (twoLeggedTie) {
+      const m1 = twoLeggedTie.firstLegMargin; // positive = player leads entering 2nd leg
+      if (targetSpread === 0) {
+        // Level on aggregate at 60'
+        const p2 = Math.max(18, Math.min(40, baseGoals - Math.floor(m1 / 2)));
+        const o2 = Math.max(18, Math.min(40, p2 + m1));
+        targetPlayerFinal = p2;
+        targetOppFinal = o2;
+      } else {
+        const desiredAggMargin = playerWins ? Math.max(1, targetSpread) : -Math.max(1, targetSpread);
+        const neededLeg2Margin = desiredAggMargin - m1;
+        const p2 = Math.max(18, Math.min(42, Math.round(baseGoals + neededLeg2Margin / 2)));
+        const o2 = Math.max(18, Math.min(42, p2 - neededLeg2Margin));
+        targetPlayerFinal = p2;
+        targetOppFinal = o2;
+      }
+    }
+
     // 5. Generate Match Highlight Events with Rich Handball Realism Variety
     const winnerName = playerWins ? (playerClub?.name || matchData.playerClubName) : matchData.opponentName;
     const loserName = playerWins ? matchData.opponentName : (playerClub?.name || matchData.playerClubName);
@@ -1101,9 +1329,39 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
 
     const events: Array<{ minute: number; text: string; icon: string; team: 'player' | 'opp' | 'neutral'; isTurningPoint?: boolean }> = [];
 
-    // Slot 1: Minutes 10'–18' (Early Opening & Tone Setter)
+    // Slot 1: Minutes 10'–18' (Storyline Opener: Derby / Alumni / Two-Legged / Final4 / Standard)
     const slot1Roll = Math.random();
-    if (slot1Roll < 0.35) {
+    if (alumniReunion) {
+      events.push({
+        minute: 14,
+        text: alumniReunion.commentaryLine,
+        icon: 'fas fa-user-graduate',
+        team: 'neutral',
+        isTurningPoint: true,
+      });
+    } else if (derbyInfo?.isDerby) {
+      events.push({
+        minute: 12,
+        text: `🔥 ${derbyInfo.derbyName} Intensity! Thunderous tackles on the 9m line as both fan sections turn the arena into a cauldron.`,
+        icon: 'fas fa-fire',
+        team: 'neutral',
+        isTurningPoint: true,
+      });
+    } else if (twoLeggedTie) {
+      events.push({
+        minute: 13,
+        text: `⚔️ Two-Legged European Tie: ${twoLeggedTie.firstLegMargin >= 0 ? `${playerClub?.name || matchData.playerClubName} manage their 1st-leg lead` : `${playerClub?.name || matchData.playerClubName} press early to erase the 1st-leg deficit`}!`,
+        icon: 'fas fa-scale-balanced',
+        team: playerWins ? 'player' : 'opp',
+      });
+    } else if (final4Fatigue && final4Fatigue.netOvrPenalty < -0.5) {
+      events.push({
+        minute: 15,
+        text: `⏱️ Final4 Weekend Legs: Playing 2 matches in 24 hours tests both rotations early inside ${final4Fatigue.venueName}.`,
+        icon: 'fas fa-heart-pulse',
+        team: 'neutral',
+      });
+    } else if (slot1Roll < 0.35) {
       events.push({
         minute: 10 + Math.floor(Math.random() * 6),
         text: `🧤 Miraculous point-blank 6m kick save by the goalkeeper denies ${loserName} a clear breakthrough!`,
@@ -1279,7 +1537,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   const handleSafeResolve = (won: boolean, finalScore: [number, number]) => {
     if (hasResolvedRef.current) return;
     hasResolvedRef.current = true;
-    onResolve(won, finalScore);
+    onResolve(won, finalScore, {
+      archetype: matchContextRef.current?.chosenArchetype,
+      margin: Math.abs((finalScore?.[0] ?? 0) - (finalScore?.[1] ?? 0)),
+    });
   };
 
   const executeClutch = (type: 'power' | 'bounce' | 'lob' | 'specialist') => {
@@ -1699,7 +1960,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     {matchData.opponentName}
                   </div>
                   <div className="text-[10px] text-zinc-400 uppercase font-mono tracking-wider">
-                    {hasTacticalGenius ? (matchData.opponentTactic || 'AGGRESSIVE PRESS') : '???'}
+                    {hasTacticalGenius
+                      ? matchData.opponentTactic || opponentPlaystyle.shortName
+                      : opponentPlaystyle.shortName}
                   </div>
                 </div>
               </div>
@@ -1845,20 +2108,95 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               </div>
             )}
 
-            {/* Scouting Intelligence Banner */}
-            <div className="p-2.5 rounded-xl bg-black/40 border border-white/[0.08] flex items-center gap-2.5 text-xs">
-              <i className="fas fa-users-viewfinder text-zinc-400 text-xs shrink-0" />
-              <div className="flex-1 flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                <span className="text-zinc-300 font-semibold">Scouting Intelligence:</span>
-                <span className="text-zinc-400 italic">
-                  {hasTacticalGenius
-                    ? 'Tactical Mastermind active: Opponent system mapped. Exploit transition lanes.'
-                    : "Unlock 'Tactical Mastermind' to reveal opposing system"}
+            {/* #4 Two-Legged European Quarter-Final Aggregate Banner */}
+            {twoLeggedTie && (
+              <div
+                data-testid="keymatch-two-legged-banner"
+                className="p-3 rounded-xl bg-sky-950/45 border border-sky-400/35 flex flex-col gap-1 text-left"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-sky-300">
+                    TWO-LEGGED QUARTER-FINAL · DECISIVE 2ND LEG ({twoLeggedTie.secondLegVenue.toUpperCase()})
+                  </span>
+                  <span className="text-xs font-mono font-black text-white tabular-nums">
+                    {twoLeggedTie.summaryLine}
+                  </span>
+                </div>
+                <p className="text-[11px] text-sky-100/90 leading-snug">{twoLeggedTie.targetHint}</p>
+              </div>
+            )}
+
+            {/* #4 Final4 Weekend Day 2 (2 Matches in 24 Hours) Fatigue Banner */}
+            {final4Fatigue && (
+              <div
+                data-testid="keymatch-final4-fatigue-banner"
+                className="p-3 rounded-xl bg-amber-950/35 border border-amber-400/35 flex flex-col gap-1 text-left"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
+                    {final4Fatigue.weekendTitle} · {final4Fatigue.venueName}
+                  </span>
+                  <span className="text-xs font-mono font-bold text-amber-200 tabular-nums">
+                    {final4Fatigue.headline}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-200 leading-snug">{final4Fatigue.detail}</p>
+              </div>
+            )}
+
+            {/* #5 Derby Heat & Youth Alumni Reunion ("The One Who Got Away") Callouts */}
+            {derbyInfo?.isDerby && (
+              <div
+                data-testid="keymatch-derby-banner"
+                className="p-2.5 rounded-xl bg-orange-950/35 border border-orange-400/35 flex items-center justify-between gap-2.5 text-xs text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-orange-300">
+                    DERBY HEAT · {derbyInfo.derbyName}
+                  </div>
+                  <div className="text-[11px] text-zinc-200 leading-snug">{derbyInfo.subtitle}</div>
+                </div>
+              </div>
+            )}
+
+            {alumniReunion && (
+              <div
+                data-testid="keymatch-alumni-reunion-banner"
+                className="p-2.5 rounded-xl bg-violet-950/35 border border-violet-400/35 flex items-center justify-between gap-2.5 text-xs text-left"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-violet-300">
+                    ALUMNI REUNION · {alumniReunion.headline}
+                  </div>
+                  <div className="text-[11px] text-zinc-200 leading-snug">{alumniReunion.subline}</div>
+                </div>
+              </div>
+            )}
+
+            {/* #6 Opponent Playstyle Scouting & Rock-Paper-Scissors Tactical Matchup Report */}
+            <div
+              data-testid="keymatch-scouting-report"
+              className="p-3 rounded-xl bg-black/45 border border-white/[0.1] flex flex-col gap-1 text-left"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-[11px]">
+                  <i className="fas fa-chess-knight text-sky-400 text-xs shrink-0" />
+                  <span className="text-zinc-400 font-semibold uppercase tracking-wider text-[10px] font-mono">
+                    Opponent Playstyle:
+                  </span>
+                  <span className="text-white font-bold">{opponentPlaystyle.name}</span>
+                </div>
+                <span className="text-[10px] font-mono font-semibold text-emerald-300">
+                  Best Counter: {opponentPlaystyle.bestCounterLabel}
                 </span>
               </div>
+              <p className="text-[11px] text-zinc-300 leading-snug">
+                {opponentPlaystyle.scoutingHint}
+                {hasTacticalGenius ? ' · Tactical Mastermind boosts your counter edge (+1%).' : ''}
+              </p>
             </div>
 
-            {/* 4 Tactical Directives — Balanced & Philosophy-Synergy Aware */}
+            {/* 4 Tactical Directives — Philosophy-Synergy & Playstyle Counter Aware */}
             <div id="tactical-directives-section" className="flex flex-col gap-2 w-full">
               {/* Option 1: Play to Squad Strengths (Executing Active Club Philosophy) */}
               {(() => {
@@ -1866,28 +2204,37 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 const getIdentitySubtitle = () => {
                   switch (userTactic) {
                     case 'Aggressive 6-0':
-                      return `Defensive 6:0 wall & physicality · Grinds tempo & forces tight 1–2 goal spreads (+${cfg.bonus}%)`;
+                      return `Defensive 6:0 wall & physicality · Grinds tempo & forces tight 1–2 goal spreads (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                     case 'Fast Break':
-                      return `High-paced transition & counter · Accelerates scoring tempo & rapid breaks (+${cfg.bonus}%)`;
+                      return `High-paced transition & counter · Accelerates scoring tempo & rapid breaks (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                     case 'Playmaker Focus':
-                      return `Structured set-plays & control · Minimizes turnovers and dictates match rhythm (+${cfg.bonus}%)`;
+                      return `Structured set-plays & control · Minimizes turnovers and dictates match rhythm (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                     case 'Offensive 3-2-1':
-                      return `Offensive defense & turnovers · Active pressure on opposing passing lanes (+${cfg.bonus}%)`;
+                      return `Offensive defense & turnovers · Active pressure on opposing passing lanes (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                     case '7v6 Empty Net':
-                      return `7v6 extra attacker overload · Creates numerical advantage in front of goal (+${cfg.bonus}%)`;
+                      return `7v6 extra attacker overload · Creates numerical advantage in front of goal (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                     default:
-                      return `Disciplined execution of standard club identity · Baseline control (+${cfg.bonus}%)`;
+                      return `Disciplined execution of standard club identity · Baseline control (${cfg.bonus >= 0 ? '+' : ''}${cfg.bonus}%)`;
                   }
                 };
 
                 return (
                   <button
                     onClick={() => handlePlay('SquadStrengths', cfg.bonus)}
-                    className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-sky-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
+                    className={`group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation ${
+                      cfg.matchupVerdict === 'counter'
+                        ? 'border-emerald-400/45 hover:border-emerald-400/70'
+                        : 'border-white/[0.08] hover:border-sky-400/40'
+                    }`}
                   >
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-sky-300 transition-colors">
                         Execute {userTactic || 'Squad'} Identity{cfg.synergyLabel ? ` · ${cfg.synergyLabel}` : ''}
+                        {cfg.matchupLabel && (
+                          <span className={`ml-2 text-[10px] font-mono uppercase ${cfg.matchupVerdict === 'counter' ? 'text-emerald-300' : 'text-rose-300'}`}>
+                            [{cfg.matchupLabel}]
+                          </span>
+                        )}
                       </span>
                       <span className="text-zinc-400 text-[11px] sm:text-xs">
                         {getIdentitySubtitle()}
@@ -1900,14 +2247,23 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 );
               })()}
 
-              {/* Option 2: High Press Gamble */}
+              {/* Option 2: High Press Gamble / 7v6 Disruption */}
               <button
                 onClick={() => handlePlay('Aggressive51', 0)}
-                className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-amber-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
+                className={`group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation ${
+                  directiveConfigs.Aggressive51.matchupVerdict === 'counter'
+                    ? 'border-emerald-400/45 hover:border-emerald-400/70'
+                    : 'border-white/[0.08] hover:border-amber-400/40'
+                }`}
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-amber-300 transition-colors">
-                    High Press Gamble (High Risk){directiveConfigs.Aggressive51.synergyLabel ? ` · ${directiveConfigs.Aggressive51.synergyLabel}` : ''}
+                    7-on-6 Powerplay / High Press Gamble{directiveConfigs.Aggressive51.synergyLabel ? ` · ${directiveConfigs.Aggressive51.synergyLabel}` : ''}
+                    {directiveConfigs.Aggressive51.matchupLabel && (
+                      <span className={`ml-2 text-[10px] font-mono uppercase ${directiveConfigs.Aggressive51.matchupVerdict === 'counter' ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        [{directiveConfigs.Aggressive51.matchupLabel}]
+                      </span>
+                    )}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
                     50% chance: +{directiveConfigs.Aggressive51.gambleHigh}% shock surge / 50% risk: {directiveConfigs.Aggressive51.gambleLow}% late burnout
@@ -1918,17 +2274,26 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 </span>
               </button>
 
-              {/* Option 3: All Out Attack */}
+              {/* Option 3: All Out Attack / Blitz Fast-Break */}
               <button
                 onClick={() => handlePlay('AllOutAttack', directiveConfigs.AllOutAttack.bonus)}
-                className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-emerald-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
+                className={`group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation ${
+                  directiveConfigs.AllOutAttack.matchupVerdict === 'counter'
+                    ? 'border-emerald-400/45 hover:border-emerald-400/70'
+                    : 'border-white/[0.08] hover:border-emerald-400/40'
+                }`}
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-emerald-300 transition-colors">
-                    All Out Attack{directiveConfigs.AllOutAttack.synergyLabel ? ` · ${directiveConfigs.AllOutAttack.synergyLabel}` : ''}
+                    Blitz Fast-Break (All-Out Attack){directiveConfigs.AllOutAttack.synergyLabel ? ` · ${directiveConfigs.AllOutAttack.synergyLabel}` : ''}
+                    {directiveConfigs.AllOutAttack.matchupLabel && (
+                      <span className={`ml-2 text-[10px] font-mono uppercase ${directiveConfigs.AllOutAttack.matchupVerdict === 'counter' ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        [{directiveConfigs.AllOutAttack.matchupLabel}]
+                      </span>
+                    )}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
-                    Offensive overload (+{directiveConfigs.AllOutAttack.bonus}% Win Prob) · Higher tempo & goals pace (+3)
+                    Offensive overload ({directiveConfigs.AllOutAttack.bonus >= 0 ? '+' : ''}{directiveConfigs.AllOutAttack.bonus}% Win Prob) · Higher tempo & transition pace (+3)
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
@@ -1939,14 +2304,23 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               {/* Option 4: 6:0 Defensive Wall */}
               <button
                 onClick={() => handlePlay('Defense60', directiveConfigs.Defense60.bonus)}
-                className="group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border border-white/[0.08] hover:border-indigo-400/40 transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation"
+                className={`group w-full p-3.5 sm:p-4 rounded-2xl bg-white/[0.025] hover:bg-white/[0.06] border transition duration-150 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] shadow-sm touch-manipulation ${
+                  directiveConfigs.Defense60.matchupVerdict === 'counter'
+                    ? 'border-emerald-400/45 hover:border-emerald-400/70'
+                    : 'border-white/[0.08] hover:border-indigo-400/40'
+                }`}
               >
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-white font-bold text-xs sm:text-sm tracking-tight group-hover:text-indigo-300 transition-colors">
-                    6:0 Defensive Wall{directiveConfigs.Defense60.synergyLabel ? ` · ${directiveConfigs.Defense60.synergyLabel}` : ''}
+                    6:0 Fortress Defensive Wall{directiveConfigs.Defense60.synergyLabel ? ` · ${directiveConfigs.Defense60.synergyLabel}` : ''}
+                    {directiveConfigs.Defense60.matchupLabel && (
+                      <span className={`ml-2 text-[10px] font-mono uppercase ${directiveConfigs.Defense60.matchupVerdict === 'counter' ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        [{directiveConfigs.Defense60.matchupLabel}]
+                      </span>
+                    )}
                   </span>
                   <span className="text-zinc-400 text-[11px] sm:text-xs">
-                    Compact barrier (+{directiveConfigs.Defense60.bonus}% Win Prob) · Low scoring, lane shutdown (-3)
+                    Compact barrier ({directiveConfigs.Defense60.bonus >= 0 ? '+' : ''}{directiveConfigs.Defense60.bonus}% Win Prob) · Low scoring, lane shutdown (-3)
                   </span>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-300 font-mono font-bold text-xs whitespace-nowrap shrink-0">
@@ -2065,6 +2439,12 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     ? oppClub?.logo || matchData.opponentLogo
                     : undefined
                 }
+                rafterBanners={keyMatchVenue.venueMode === 'home' ? keyMatchRafterBanners : undefined}
+                matchdayCall={matchdayCall}
+                isDerby={Boolean(derbyInfo?.isDerby)}
+                opponentPlaystyleId={opponentPlaystyle.id}
+                liveEventCue={liveEventCue}
+                confettiActive={stage === 'clutch_7m' && result === true && Boolean(clutchDesc)}
                 stakesBoost={stage === 'clutch_7m' ? 1.6 : 1.35}
               />
 
@@ -2222,6 +2602,18 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Live Two-Legged Aggregate Strip inside Scorebug */}
+                  {twoLeggedTie && (
+                    <div className="px-4 py-1.5 bg-sky-950/50 border-t border-white/[0.08] flex items-center justify-between text-[11px] font-mono">
+                      <span className="text-sky-300 uppercase tracking-wider font-semibold">
+                        1st Leg: {twoLeggedTie.firstLegPlayerGoals}–{twoLeggedTie.firstLegOpponentGoals}
+                      </span>
+                      <span className="text-white font-black tabular-nums">
+                        LIVE AGG: {twoLeggedTie.firstLegPlayerGoals + score[0]} – {twoLeggedTie.firstLegOpponentGoals + score[1]}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Clutch Buzzer-Beater Alert */}
@@ -2415,6 +2807,57 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 <i className="fas fa-times text-red-500 text-2xl" />
               )}
             </div>
+
+            {result === true && (
+              <div
+                data-testid="keymatch-victory-confetti-stage"
+                className="relative w-full h-[135px] sm:h-[155px] rounded-2xl overflow-hidden bg-[#0b101d] mb-3 shadow-xl shrink-0"
+                style={{ border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.4)}` }}
+              >
+                <Arena3DViewport
+                  arenaModel={keyMatchArenaModel}
+                  venueName={keyMatchVenue.arenaName}
+                  hostClubName={keyMatchVenue.venueContext.hostClubName}
+                  hostClubCode={keyMatchVenue.venueContext.hostClubCode}
+                  visitorClubName={keyMatchVenue.venueContext.visitorClubName}
+                  visitorClubCode={keyMatchVenue.venueContext.visitorClubCode}
+                  hostCountry={keyMatchVenue.venueContext.hostCountry}
+                  visitorCountry={keyMatchVenue.venueContext.visitorCountry}
+                  hostKit={keyMatchVenue.venueContext.hostKit}
+                  visitorKit={keyMatchVenue.venueContext.visitorKit}
+                  hostPrimaryHex={keyMatchVenue.venueContext.hostPrimaryHex}
+                  hostSecondaryHex={keyMatchVenue.venueContext.hostSecondaryHex}
+                  visitorPrimaryHex={keyMatchVenue.venueContext.visitorPrimaryHex}
+                  visitorSecondaryHex={keyMatchVenue.venueContext.visitorSecondaryHex}
+                  isHomeGame={keyMatchVenue.venueMode === 'home'}
+                  venueMode={keyMatchVenue.venueMode}
+                  cameraAzimuthOffsetRad={keyMatchVenue.venueContext.cameraAzimuthOffsetRad}
+                  cameraMode="isometric"
+                  orbitEnabled={false}
+                  autoOrbit={true}
+                  tactic={selectedTactic || userTactic}
+                  isEmptyInfrastructure={false}
+                  showCrowd={true}
+                  isSimulatingLive={true}
+                  sponsors={keyMatchVenue.venueMode === 'home' ? keyMatchSponsors : emptySponsors}
+                  kitMakerLabel={keyMatchVenue.venueMode === 'home' ? kitMakerDeal?.brandName : undefined}
+                  scoreHome={arenaScoreHome}
+                  scoreVisitor={arenaScoreVisitor}
+                  broadcastAccentHex={brandTheme.arenaJumbotronAccentHex}
+                  clubLogoUrl={keyMatchVenue.venueMode === 'home' ? playerClub?.logo : undefined}
+                  rafterBanners={keyMatchVenue.venueMode === 'home' ? keyMatchRafterBanners : undefined}
+                  matchdayCall={matchdayCall}
+                  isDerby={Boolean(derbyInfo?.isDerby)}
+                  opponentPlaystyleId={opponentPlaystyle.id}
+                  liveEventCue="trophy_win"
+                  confettiActive={true}
+                  stakesBoost={1.65}
+                />
+                <div className="pointer-events-none absolute top-2 left-2.5 px-2.5 py-0.5 rounded-full bg-amber-400/95 text-[#14161D] text-[10px] font-black uppercase tracking-wider shadow">
+                  Victory Celebration
+                </div>
+              </div>
+            )}
 
             {/* Eyebrow */}
             <div className="flex items-center justify-center gap-2 mb-1.5 flex-wrap">

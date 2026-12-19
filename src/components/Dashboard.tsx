@@ -965,7 +965,7 @@ export function Dashboard({
       euroQualifiedForSf: null,
       youthPullsThisSeason: 0,
       youthPullsSeasonYear: currentStore.year,
-      euroStatus: (currentStore.club.tier === 1 || currentStore.euroStatus === 'EL') ? currentStore.euroStatus : null
+      euroStatus: (currentStore.club.tier === 1 || currentStore.euroStatus === 'EL' || currentStore.euroStatus === 'ECL') ? currentStore.euroStatus : null
     });
     if (isCareerCompleteNow) {
       const finalState = useGameStore.getState();
@@ -1535,14 +1535,17 @@ export function Dashboard({
              if (!realOppName || state.activeCupTournament?.year !== state.year || allElimReg.includes(realOppName)) {
                  let cupOpponents = clubsDb.filter(c => c.tier > 1 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElimReg.includes(c.name) && !isReserveClub(c.name));
                  if (cupOpponents.length === 0) {
-                     cupOpponents = clubsDb.filter(c => c.tier > 1 && c.name !== state.club.name && !allElimReg.includes(c.name) && !isReserveClub(c.name));
+                     cupOpponents = clubsDb.filter(c => c.tier > 1 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name));
                  }
                  if (cupOpponents.length === 0) {
-                     cupOpponents = clubsDb.filter(c => c.tier > 1 && c.name !== state.club.name && !isReserveClub(c.name));
+                     cupOpponents = clubsDb.filter(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElimReg.includes(c.name) && !isReserveClub(c.name));
+                 }
+                 if (cupOpponents.length === 0) {
+                     cupOpponents = clubsDb.filter(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name));
                  }
                  const chosenOpponent = cupOpponents.sort(() => 0.5 - Math.random())[0];
                  oppOvr = chosenOpponent ? chosenOpponent.baseOvr : 58;
-                 realOppName = chosenOpponent?.name || clubsDb.find(c => c.tier > 1 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElimReg.includes(c.name))?.name || (clubCountry === 'FRA' ? 'Billère Handball' : clubCountry === 'POL' ? 'Śląsk Wrocław' : clubCountry === 'AUT' ? 'Handball Tirol' : clubCountry === 'SUI' ? 'Wacker Thun' : 'EHV Aue');
+                 realOppName = chosenOpponent?.name || clubsDb.find(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElimReg.includes(c.name))?.name || (clubCountry === 'FRA' ? 'Billère Handball' : clubCountry === 'POL' ? 'Śląsk Wrocław' : clubCountry === 'AUT' ? 'Handball Tirol' : clubCountry === 'SUI' ? 'Wacker Thun' : 'EHV Aue');
              }
 
              const safeRegCupName = (realDataActive && bPackage.regionalCupName && !/(supercup|super cup|superpokal|superkup|supercoppa|supertaca|supertaça|supercopa)/i.test(bPackage.regionalCupName))
@@ -1598,14 +1601,14 @@ export function Dashboard({
              if (!realOppName || state.activeCupTournament?.year !== state.year || allElim.includes(realOppName)) {
                  let cupOpponents = clubsDb.filter(c => c.tier <= 2 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElim.includes(c.name) && !isReserveClub(c.name));
                  if (cupOpponents.length === 0) {
-                     cupOpponents = clubsDb.filter(c => c.tier <= 2 && c.name !== state.club.name && !allElim.includes(c.name) && !isReserveClub(c.name));
+                     cupOpponents = clubsDb.filter(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElim.includes(c.name) && !isReserveClub(c.name));
                  }
                  if (cupOpponents.length === 0) {
-                     cupOpponents = clubsDb.filter(c => c.name !== state.club.name && !allElim.includes(c.name) && !isReserveClub(c.name));
+                     cupOpponents = clubsDb.filter(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name));
                  }
                  const chosenOpponent = cupOpponents.sort(() => 0.5 - Math.random())[0];
                  oppOvr = chosenOpponent ? chosenOpponent.baseOvr : (tier === 1 ? 82 : 72);
-                 realOppName = chosenOpponent?.name || clubsDb.find(c => c.tier <= 2 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElim.includes(c.name))?.name || (clubCountry === 'POR' ? 'FC Porto' : clubCountry === 'FRA' ? 'Montpellier Handball' : clubCountry === 'ESP' ? 'Bidasoa Irun' : 'THW Kiel');
+                 realOppName = chosenOpponent?.name || clubsDb.find(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !allElim.includes(c.name))?.name || (clubCountry === 'POR' ? 'FC Porto' : clubCountry === 'FRA' ? 'Montpellier Handball' : clubCountry === 'ESP' ? 'Bidasoa Irun' : 'THW Kiel');
              }
 
              cupRunQueue.push({
@@ -1642,7 +1645,7 @@ export function Dashboard({
                  const exitRound = tier === 1 ? "Quarter-Finals" : (tier === 2 ? "Round of 16" : "Round of 32");
                  let div1Clubs = clubsDb.filter(c => c.tier <= 2 && normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name));
                  if (div1Clubs.length === 0) {
-                     div1Clubs = clubsDb.filter(c => c.tier <= 2 && c.name !== state.club.name && !isReserveClub(c.name));
+                     div1Clubs = clubsDb.filter(c => normalizeCountry(c.country || 'GER') === clubCountry && c.name !== state.club.name && !isReserveClub(c.name));
                  }
                  const knockOpp = div1Clubs.sort(() => 0.5 - Math.random())[0]?.name || "Cup Opponent";
                  
@@ -1747,7 +1750,8 @@ export function Dashboard({
              );
              const curHistDecider = [...useGameStore.getState().history];
              if (curHistDecider.length > 0) {
-               const lastIdxD = curHistDecider.length - 1;
+               const matchIdxD = curHistDecider.findIndex(h => h && h.year === simSeasonYear);
+               const lastIdxD = matchIdxD >= 0 ? matchIdxD : curHistDecider.length - 1;
                const updatedEntryD = { ...curHistDecider[lastIdxD] };
                syncFinalTableToHistory(updatedEntryD, tier, deciderPreTable);
                curHistDecider[lastIdxD] = updatedEntryD;
@@ -1956,7 +1960,8 @@ export function Dashboard({
                );
                const curHistReleg = [...useGameStore.getState().history];
                if (curHistReleg.length > 0) {
-                 const lastIdxR = curHistReleg.length - 1;
+                 const matchIdxR = curHistReleg.findIndex(h => h && h.year === simSeasonYear);
+                 const lastIdxR = matchIdxR >= 0 ? matchIdxR : curHistReleg.length - 1;
                  const updatedEntryR = { ...curHistReleg[lastIdxR] };
                  syncFinalTableToHistory(updatedEntryR, tier, relegPreTable);
                  curHistReleg[lastIdxR] = updatedEntryR;
@@ -2027,8 +2032,8 @@ export function Dashboard({
            if (state.club.baseOvr >= 95) clSfChance = 0.85;
            clSfChance = Math.min(0.92, clSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < clSfChance)) {
-               const validClOpps = clubsDb.filter(c => c.baseOvr >= 83 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
-               const pickedClOpp = validClOpps.length > 0 ? validClOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
+               const validClOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 83 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
+               const pickedClOpp = validClOpps.length > 0 ? validClOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
                const clOpponent = presetEuroSfOpp || pickedClOpp?.name || (clubCountry === 'GER' ? 'Barça' : 'Telekom Veszprém');
                const clOppOvr = presetEuroSfOvr || pickedClOpp?.baseOvr || 87;
                cupRunQueue.push({
@@ -2063,8 +2068,8 @@ export function Dashboard({
            if (state.club.baseOvr >= 90) elSfChance = 0.85;
            elSfChance = Math.min(0.92, elSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < elSfChance)) {
-               const validElOpps = clubsDb.filter(c => c.baseOvr >= 75 && c.baseOvr <= 85 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
-               const pickedElOpp = validElOpps.length > 0 ? validElOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
+               const validElOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 75 && c.baseOvr <= 85 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
+               const pickedElOpp = validElOpps.length > 0 ? validElOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
                const elOpponent = presetEuroSfOpp || pickedElOpp?.name || (clubCountry === 'GER' ? 'Montpellier Handball' : 'Füchse Berlin');
                const elOppOvr = presetEuroSfOvr || pickedElOpp?.baseOvr || 80;
                cupRunQueue.push({
@@ -2093,14 +2098,14 @@ export function Dashboard({
                    }).baseWinProb,
                });
            }
-        } else if (tier === 1 && (preSimEuroStatus === "ECL" || preSimEuroStatus === "ecl")) {
+        } else if (preSimEuroStatus === "ECL" || preSimEuroStatus === "ecl") {
            let eclSfChance = Math.max(0.01, (state.club.baseOvr - 65) / 100) * 1.5;
            if (state.club.baseOvr >= 75) eclSfChance = 0.6;
            if (state.club.baseOvr >= 85) eclSfChance = 0.85;
            eclSfChance = Math.min(0.92, eclSfChance + euroCoachBonus);
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < eclSfChance)) {
-               const validEclOpps = clubsDb.filter(c => c.baseOvr >= 65 && c.baseOvr <= 75 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
-               const pickedEclOpp = validEclOpps.length > 0 ? validEclOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
+               const validEclOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 65 && c.baseOvr <= 75 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
+               const pickedEclOpp = validEclOpps.length > 0 ? validEclOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
                const eclOpponent = presetEuroSfOpp || pickedEclOpp?.name || (clubCountry === 'GER' ? 'Bregenz Handball' : 'HC Kriens-Luzern');
                const eclOppOvr = presetEuroSfOvr || pickedEclOpp?.baseOvr || 70;
                cupRunQueue.push({
@@ -2790,7 +2795,8 @@ export function Dashboard({
     });
     const historyAfterPlayoff = [...useGameStore.getState().history];
     if (historyAfterPlayoff.length > 0) {
-      const lastIdx = historyAfterPlayoff.length - 1;
+      const matchPlayoffIdx = historyAfterPlayoff.findIndex(h => h && h.year === seasonYear);
+      const lastIdx = matchPlayoffIdx >= 0 ? matchPlayoffIdx : historyAfterPlayoff.length - 1;
       const lastEntry = { ...historyAfterPlayoff[lastIdx], resolvedMatchContext: updatedContext } as any;
       if (lastEntry.divisionTables) {
         const updatedDivTables = { ...lastEntry.divisionTables };
@@ -2875,7 +2881,9 @@ export function Dashboard({
 
     const history = [...useGameStore.getState().history];
     if (history.length > 0) {
-      history[history.length - 1] = { ...history[history.length - 1], universeMovements: updatedMovements };
+      const matchChampIdx = history.findIndex(h => h && h.year === seasonYear);
+      const targetIdx = matchChampIdx >= 0 ? matchChampIdx : history.length - 1;
+      history[targetIdx] = { ...history[targetIdx], universeMovements: updatedMovements };
       useGameStore.getState().updateState({ history });
     }
     if (pendingSeasonResult) {
@@ -2896,7 +2904,11 @@ export function Dashboard({
     }
   };
    
-  const handleResolveMatch = (won: boolean, matchScore?: [number, number]) => {
+  const handleResolveMatch = (
+    won: boolean,
+    matchScore?: [number, number],
+    matchMeta?: { archetype?: string; margin?: number }
+  ) => {
      if (pendingMatches.length === 0) return;
      
      const match = pendingMatches[0];
@@ -3087,10 +3099,17 @@ export function Dashboard({
                   }).baseWinProb,
               });
          } else if (match.type === 'cl_final') {
-             const ihfCandidates = clubsDb
-                 .filter(c => c.name !== state.club.name && c.name !== match.opponentName && !isReserveClub(c.name))
+             const userIhfCountry = normalizeCountry(state.club.country || 'GER');
+             let ihfCandidates = clubsDb
+                 .filter(c => c.tier === 1 && normalizeCountry(c.country || 'GER') !== userIhfCountry && c.name !== state.club.name && c.name !== match.opponentName && !isReserveClub(c.name))
                  .sort((a, b) => b.baseOvr - a.baseOvr)
                  .slice(0, 5);
+             if (ihfCandidates.length === 0) {
+                 ihfCandidates = clubsDb
+                     .filter(c => c.tier === 1 && c.name !== state.club.name && c.name !== match.opponentName && !isReserveClub(c.name))
+                     .sort((a, b) => b.baseOvr - a.baseOvr)
+                     .slice(0, 5);
+             }
              const pickedIhfClub = ihfCandidates.length > 0
                  ? ihfCandidates[Math.floor(Math.random() * ihfCandidates.length)]
                  : undefined;
@@ -3455,6 +3474,13 @@ export function Dashboard({
                   opponentOvr: finalOppOvr,
                   playerOvr: match.playerOvr,
                   playerClubName: match.playerClubName,
+                  saturdaySfArchetype: matchMeta?.archetype || 'standard',
+                  saturdaySfMargin:
+                    typeof matchMeta?.margin === 'number'
+                      ? matchMeta.margin
+                      : matchScore
+                      ? Math.abs(matchScore[0] - matchScore[1])
+                      : 2,
                   baseWinProb: calculateKeyMatchWinProb({
                     matchType: isEuro ? 'euro_cup_final' : 'cl_final',
                     playerOvr: match.playerOvr,
@@ -4381,7 +4407,8 @@ export function Dashboard({
                  const store = useGameStore.getState();
                  const history = [...store.history];
                  if (history.length > 0) {
-                     const lastIdx = history.length - 1;
+                     const matchRelegIdx = history.findIndex(h => h && h.year === matchSeasonYear);
+                     const lastIdx = matchRelegIdx >= 0 ? matchRelegIdx : history.length - 1;
                      var originalTier = history[lastIdx].tier;
                      var newTier = Math.min(getMaxTier(state.club.country || "GER"), originalTier + 1);
 
@@ -4395,6 +4422,10 @@ export function Dashboard({
                      }
                      const storeNow = useGameStore.getState();
                      const latestHistAfterReleg = [...storeNow.history];
+                     const wonDomCupThisYear =
+                         (latestHistAfterReleg[lastIdx]?.trophiesThisYear?.dfb || 0) >= 1 ||
+                         Boolean(storeNow.resolvedMatchContext?.cupFinals?.nat_cup?.userWon) ||
+                         (storeNow.cupRunResults || []).some(r => r.year === matchSeasonYear && r.id === 'nat_cup' && r.won);
                      latestHistAfterReleg[lastIdx] = {
                          ...latestHistAfterReleg[lastIdx],
                          relegated: true,
@@ -4416,7 +4447,7 @@ export function Dashboard({
                      history[lastIdx] = latestHistAfterReleg[lastIdx];
                      storeNow.updateState({
                          history: latestHistAfterReleg,
-                         ...(newTier > 1 ? { euroStatus: null } : {})
+                         ...(newTier > 1 ? { euroStatus: wonDomCupThisYear ? 'EL' : null } : {})
                      });
 
                      const wasAlreadyRelegatedInSim = Boolean(pendingSeasonResult.relegated);
@@ -4450,7 +4481,7 @@ export function Dashboard({
                      pendingSeasonResult.promoted = false;
                      pendingSeasonResult.survived = false;
                      if (newTier > 1) {
-                         pendingSeasonResult.euroStatus = null;
+                         pendingSeasonResult.euroStatus = wonDomCupThisYear ? 'EL' : null;
                      }
                      if (pendingSeasonResult.club) {
                          pendingSeasonResult.club.tier = newTier;
@@ -4530,8 +4561,10 @@ export function Dashboard({
              });
              const histAfterDomSf = [...useGameStore.getState().history];
              if (histAfterDomSf.length > 0) {
-                 histAfterDomSf[histAfterDomSf.length - 1] = {
-                     ...histAfterDomSf[histAfterDomSf.length - 1],
+                 const matchDomSfIdx = histAfterDomSf.findIndex(h => h && h.year === matchSeasonYear);
+                 const targetIdx = matchDomSfIdx >= 0 ? matchDomSfIdx : histAfterDomSf.length - 1;
+                 histAfterDomSf[targetIdx] = {
+                     ...histAfterDomSf[targetIdx],
                      resolvedMatchContext: updatedSfContext
                  } as any;
                  useGameStore.getState().updateState({ history: histAfterDomSf });
@@ -4651,8 +4684,10 @@ export function Dashboard({
              });
              const histAfterEuroSf = [...useGameStore.getState().history];
              if (histAfterEuroSf.length > 0) {
-                 histAfterEuroSf[histAfterEuroSf.length - 1] = {
-                     ...histAfterEuroSf[histAfterEuroSf.length - 1],
+                 const matchEuroSfIdx = histAfterEuroSf.findIndex(h => h && h.year === matchSeasonYear);
+                 const targetIdx = matchEuroSfIdx >= 0 ? matchEuroSfIdx : histAfterEuroSf.length - 1;
+                 histAfterEuroSf[targetIdx] = {
+                     ...histAfterEuroSf[targetIdx],
                      resolvedMatchContext: updatedEuroSfContext
                  } as any;
                  useGameStore.getState().updateState({ history: histAfterEuroSf });

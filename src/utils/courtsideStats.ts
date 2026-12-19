@@ -11,6 +11,7 @@ import {
   getCountryFlag,
   getDomesticCupInfo,
   getDomesticSupercupInfo,
+  isReserveClub,
   COUNTRIES,
 } from '../data/gameConstants';
 import { getLeagueSize } from '../engine/engine';
@@ -1476,7 +1477,10 @@ export function buildCourtsideAnalytics(
     .filter((c) => String(c.id) !== String(club?.id) && c.name !== clubName)
     .sort((a, b) => Math.abs((b.baseOvr || 75) - ovr) - Math.abs((a.baseOvr || 75) - ovr));
 
-  const fallbackRivals = ALL_CLUBS.filter((c) => c.name !== clubName).slice(0, 6);
+  const domesticFallbacks = ALL_CLUBS.filter(
+    (c) => normalizeCountry(c.country || 'GER') === country && c.name !== clubName && !isReserveClub(c.name)
+  );
+  const fallbackRivals = (domesticFallbacks.length > 0 ? domesticFallbacks : ALL_CLUBS.filter((c) => c.name !== clubName)).slice(0, 6);
   const candidateRivals = rivals.length >= 3 ? rivals : [...rivals, ...fallbackRivals];
 
   const days = [

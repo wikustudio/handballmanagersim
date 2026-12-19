@@ -14,6 +14,13 @@ import { ClubLogo } from './ClubLogo';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { getPressureTier } from '../engine/pressureEngine';
 import { resolveMidSeasonStanding } from '../utils/courtsideStats';
+import {
+  computeInternationalWindowContext,
+  resolveNationalTeamCampaign,
+  InternationalWindowChoice,
+  NationalTeamApproach,
+  NationalTeamCampaignResult,
+} from '../engine/handballWorldEngine';
 
 interface WinterBreakModalProps {
   state: GameState;
@@ -54,10 +61,9 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
   onOpenPressRoom,
 }) => {
   useModalScrollLock(true);
-  const [tournamentName, setTournamentName] = useState('');
-  const [ovrChange, setOvrChange] = useState(0);
-  const [playersInvolved, setPlayersInvolved] = useState(0);
-  const [tournamentStory, setTournamentStory] = useState('');
+  const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
+  const [ntCampaignResult, setNtCampaignResult] = useState<NationalTeamCampaignResult | null>(null);
+  const [showNtPanel, setShowNtPanel] = useState(false);
 
   const [midSeasonPos, setMidSeasonPos] = useState(1);
   const [numLeagueTeams, setNumLeagueTeams] = useState(18);
@@ -146,119 +152,59 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
     }
   }, [state.year, tier, country, state.club.id, state.club.baseOvr, state.club.morale, state.boardTargetPos, state.pendingSeasonState, lang]);
 
-  useEffect(() => {
-    if (initializedYearRef.current === state.year) {
-      return;
-    }
-    initializedYearRef.current = state.year;
+  const existingNtThisYear = useMemo(() => {
+    return (state.nationalTeamCampaigns || []).find((c) => c.year === state.year) || null;
+  }, [state.nationalTeamCampaigns, state.year]);
 
-    const latestStore = useGameStore.getState() as any;
-    if (latestStore.winterBreakTournamentYear === state.year) {
-      setTournamentName(latestStore.winterBreakTournamentName || '');
-      setPlayersInvolved(latestStore.winterBreakPlayersInvolved || 0);
-      setOvrChange(latestStore.winterBreakOvrChange || 0);
-      setTournamentStory(latestStore.winterBreakTournamentStory || '');
-      return;
-    }
-
-    const isWorldCupYear = state.year % 4 === 2;
-    const isEuroYear = state.year % 4 === 0;
-
-    let tName = t(lang, 'January International Window', 'Januar-Länderspielpause');
-    if (isWorldCupYear) tName = t(lang, 'IHF World Championship', 'IHF-Weltmeisterschaft');
-    else if (isEuroYear) tName = t(lang, 'EHF European Championship', 'EHF-Europameisterschaft');
-
-    setTournamentName(tName);
-
-    const currentBaseOvr = latestStore.club?.baseOvr ?? state.club.baseOvr;
-    let numPlayers = 0;
-    let change = 0;
-    let story = '';
-
-    if (currentBaseOvr >= 74) {
-      numPlayers = Math.max(1, Math.floor((currentBaseOvr - 68) / 4) + Math.floor(Math.random() * 3));
-      setPlayersInvolved(numPlayers);
-
-      const performance = Math.random();
-      if (performance < 0.2) {
-        change = -1;
-        story = t(
-          lang,
-          `${numPlayers} squad players featured heavily at the ${tName}, returning with minor fatigue and knocks.`,
-          `${numPlayers} Spieler standen bei der ${tName} im Dauereinsatz und kehrten überspielt zurück.`
-        );
-      } else if (performance < 0.6) {
-        change = 0;
-        story = t(
-          lang,
-          `${numPlayers} internationals represented their countries at the ${tName} and returned at full match fitness.`,
-          `${numPlayers} Nationalspieler vertraten ihre Länder bei der ${tName} und kehrten topfit zurück.`
-        );
-      } else if (performance < 0.9) {
-        change = 1;
-        story = t(
-          lang,
-          `Strong international showing! Your ${numPlayers} call-ups gained valuable tournament momentum at the ${tName}.`,
-          `Starkes Turnier! Deine ${numPlayers} Nationalspieler kehrten mit viel Selbstvertrauen von der ${tName} zurück.`
-        );
-      } else {
-        change = 2;
-        story = t(
-          lang,
-          `Breakout tournament! Your ${numPlayers} internationals starred at the ${tName} and returned in peak form.`,
-          `Überragendes Turnier! Deine ${numPlayers} Nationalspieler glänzten bei der ${tName} in absoluter Topform.`
-        );
-      }
-      setOvrChange(change);
-      setTournamentStory(story);
-    } else {
-      setPlayersInvolved(0);
-      setOvrChange(0);
-      story = t(
-        lang,
-        `No players called up for the ${tName}. The entire squad stayed together for a focused winter training block.`,
-        `Keine Abstellungen für die ${tName}. Der gesamte Kader absolvierte eine intensive Wintervorbereitung im Verein.`
-      );
-      setTournamentStory(story);
-    }
-
-    const freshStore = useGameStore.getState() as any;
-    const oldOvr = freshStore.club?.baseOvr ?? currentBaseOvr;
-    const ovrCeiling = Math.max(oldOvr, freshStore.maxOvrCap || 100);
-    const newOvr = Math.min(ovrCeiling, Math.max(30, oldOvr + change));
-    const actualDelta = newOvr - oldOvr;
-    const updatedWorldClubs = { ...(freshStore.worldClubs || {}) };
-    if (freshStore.club?.id && updatedWorldClubs[freshStore.club.id]) {
-      updatedWorldClubs[freshStore.club.id] = { ...updatedWorldClubs[freshStore.club.id], baseOvr: newOvr };
-    }
-
-    freshStore.updateState({
-      winterBreakTournamentYear: state.year,
-      winterBreakTournamentName: tName,
-      winterBreakPlayersInvolved: numPlayers,
-      winterBreakOvrChange: actualDelta,
-      winterBreakTournamentStory: story,
-      ...(actualDelta !== 0 ? {
-        club: { ...freshStore.club, baseOvr: newOvr },
-        worldClubs: updatedWorldClubs,
-        startOfSeasonOvr: typeof freshStore.startOfSeasonOvr === 'number' ? freshStore.startOfSeasonOvr : oldOvr,
-        lastOvr: typeof freshStore.lastOvr === 'number' ? freshStore.lastOvr : oldOvr,
-        ...(actualDelta > 0
-          ? { eventOvrGainThisSeason: (freshStore.eventOvrGainThisSeason || 0) + actualDelta }
-          : { signingFlopLossThisSeason: (freshStore.signingFlopLossThisSeason || 0) + Math.abs(actualDelta) }),
-        ovrHistory: [
-          {
-            id: Math.random().toString(36).substring(7),
-            season: state.year,
-            change: actualDelta,
-            reason: `Winter Break: ${tName}`,
-            reasonDe: `Winterpause: ${tName}`
-          },
-          ...(freshStore.ovrHistory || [])
-        ].slice(0, 30)
-      } : {})
+  const intlContext = useMemo(() => {
+    return computeInternationalWindowContext({
+      year: state.year,
+      club: state.club,
+      reputation: state.reputation ?? 50,
+      trophiesCount: (state.trophies || []).length,
+      alreadyCoachedThisYear: Boolean(existingNtThisYear || ntCampaignResult),
     });
-  }, [state.year, tier, country, state.club.id, state.boardTargetPos, lang]);
+  }, [state.year, state.club, state.reputation, state.trophies, existingNtThisYear, ntCampaignResult]);
+
+  useEffect(() => {
+    if (initializedYearRef.current === state.year) return;
+    initializedYearRef.current = state.year;
+    const freshStore = useGameStore.getState() as any;
+    if (freshStore.winterBreakTournamentYear !== state.year) {
+      freshStore.updateState({
+        winterBreakTournamentYear: state.year,
+        winterBreakTournamentName: intlContext.tournament.name,
+        winterBreakPlayersInvolved: intlContext.callUpCount,
+        winterBreakTournamentStory: intlContext.summary,
+      });
+    }
+  }, [state.year, intlContext.tournament.name, intlContext.callUpCount, intlContext.summary]);
+
+  const isChoiceLocked = state.winterBreakChoiceYear === state.year;
+  const selectedChoiceId = isChoiceLocked ? state.winterBreakChoiceId : undefined;
+
+  const handleSelectIntlChoice = (choice: InternationalWindowChoice) => {
+    if (isChoiceLocked) return;
+    const res = useGameStore.getState().applyWinterInternationalChoice(choice);
+    setChoiceFeedback(res.message);
+  };
+
+  const handleRunNtCampaign = (approach: NationalTeamApproach) => {
+    if (existingNtThisYear || ntCampaignResult) return;
+    const res = resolveNationalTeamCampaign({
+      year: state.year,
+      country: intlContext.nationalTeamInvite.countryCode,
+      approach,
+      reputation: state.reputation ?? 50,
+      clubOvr: state.club.baseOvr ?? 75,
+      hasTacticalMastermind: (state.managerSkills || []).includes('tactical_mastermind'),
+    });
+    const saved = useGameStore.getState().recordNationalTeamCampaign(res);
+    if (saved.success) {
+      setNtCampaignResult(res);
+      setShowNtPanel(false);
+    }
+  };
 
   const targetPos = state.boardTargetPos || Math.floor(numLeagueTeams / 2);
   const ovrVsAvg = (state.club.baseOvr || 60) - leagueAvg;
@@ -618,51 +564,208 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
             </div>
           )}
 
-          {/* 3. Broadcast Studio Report: International Window & Winter Break Impact */}
-          <div className="bg-white/[0.035] backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] rounded-2xl p-3.5 flex flex-col gap-2 relative overflow-hidden">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.1] text-sky-300 flex items-center justify-center text-xs shrink-0">
-                  <i className={`fas ${playersInvolved > 0 ? 'fa-earth-europe' : 'fa-dumbbell'}`} />
+          {/* 3. January International Handball Window & Strategic Club Decisions */}
+          <div
+            data-testid="winter-intl-window"
+            className="bg-white/[0.035] backdrop-blur-2xl border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] rounded-2xl p-4 flex flex-col gap-3 relative overflow-hidden"
+          >
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 text-sky-300 flex items-center justify-center text-xs shrink-0 mt-0.5">
+                  <i className={`fas ${intlContext.mode === 'hangover' ? 'fa-earth-europe' : 'fa-dumbbell'}`} />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 block">
-                    {playersInvolved > 0 ? t(lang, 'INTERNATIONAL BREAK', 'LÄNDERSPIELPAUSE') : t(lang, 'WINTER TRAINING', 'WINTER-TRAINING')}
-                  </span>
-                  <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                    <span className="text-xs sm:text-sm font-bold text-white">
-                      {tournamentName || t(lang, 'Winter Training Block', 'Winter-Trainingsblock')}
-                    </span>
-                    <span className="text-[11px] font-mono text-zinc-300 bg-white/[0.05] border border-white/[0.08] px-2 py-0.5 rounded-md tabular-nums">
-                      {playersInvolved > 0
-                        ? `${playersInvolved} ${t(lang, 'National Team Players', 'Nationalspieler')}`
-                        : t(lang, '0 Call-Ups · Full Squad at Club', '0 Abstellungen · Kompletter Kader')}
-                    </span>
+                  <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-sky-300">
+                    {intlContext.tournament.name}
+                    {intlContext.tournament.isOlympicYear ? ' · OLYMPIC YEAR' : ''}
                   </div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {intlContext.headline}
+                  </div>
+                  <p className="text-xs text-zinc-300 leading-relaxed mt-0.5">
+                    {intlContext.summary}
+                  </p>
                 </div>
               </div>
 
-              <div className="shrink-0">
-                {ovrChange !== 0 ? (
-                  <span className={`px-2.5 py-1 rounded-xl text-xs font-mono font-bold border tabular-nums shadow-sm ${
-                    ovrChange > 0
-                      ? 'bg-emerald-400/20 text-emerald-300 border-emerald-400/35'
-                      : 'bg-rose-400/20 text-rose-300 border-rose-400/35'
-                  }`}>
-                    {ovrChange > 0 ? `+${ovrChange}` : ovrChange} OVR
-                  </span>
-                ) : (
-                  <span className="px-2.5 py-1 rounded-xl text-xs font-mono font-medium text-zinc-200 bg-white/[0.05] border border-white/[0.1] tabular-nums">
-                    ±0 OVR · 100% Fit
-                  </span>
-                )}
+              <div className="text-right shrink-0">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  Call-Ups
+                </div>
+                <div className="text-sm font-bold text-white font-mono tabular-nums">
+                  {intlContext.callUpCount > 0 ? `${intlContext.callUpCount} Internationals` : '0 · Full Squad'}
+                </div>
               </div>
             </div>
 
-            {tournamentStory && (
-              <p className="text-xs text-zinc-300 leading-relaxed pl-12">
-                {tournamentStory}
-              </p>
+            {/* Club-Level January Strategy Choices */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {intlContext.choices.map((choice) => {
+                const isSelected = selectedChoiceId === choice.id;
+                const costText =
+                  choice.budgetDelta < 0
+                    ? `-${formatMoney(Math.abs(choice.budgetDelta), country)}`
+                    : choice.budgetDelta > 0
+                    ? `+${formatMoney(choice.budgetDelta, country)}`
+                    : 'No Cost';
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    data-testid={`winter-choice-${choice.id}`}
+                    disabled={isChoiceLocked}
+                    onClick={() => handleSelectIntlChoice(choice)}
+                    className={`p-3 rounded-xl border text-left transition flex flex-col justify-between gap-2 ${
+                      isSelected
+                        ? 'bg-emerald-500/15 border-emerald-400/45 text-white'
+                        : isChoiceLocked
+                        ? 'bg-white/[0.02] border-white/[0.06] opacity-55 cursor-not-allowed'
+                        : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.1] hover:border-sky-400/40 cursor-pointer active:scale-[0.99]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-white leading-tight">
+                          {choice.label}
+                        </span>
+                        {isSelected && (
+                          <i className="fas fa-circle-check text-emerald-400 text-xs shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 mt-0.5">
+                        {choice.tagline}
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-snug mt-1.5">
+                        {choice.description}
+                      </p>
+                    </div>
+                    <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-1 text-[10px] font-mono">
+                      <span className="text-sky-300 font-semibold truncate">{choice.impactLabel}</span>
+                      <span
+                        className={`shrink-0 font-bold tabular-nums ${
+                          choice.budgetDelta > 0
+                            ? 'text-emerald-300'
+                            : choice.budgetDelta < 0
+                            ? 'text-amber-300'
+                            : 'text-zinc-400'
+                        }`}
+                      >
+                        {costText}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(choiceFeedback || (isChoiceLocked && state.winterBreakChoiceLabel)) && (
+              <div className="text-[11px] font-medium text-emerald-300 flex items-center gap-1.5">
+                <i className="fas fa-check text-[10px]" />
+                <span>
+                  {choiceFeedback || `January strategy locked in: ${state.winterBreakChoiceLabel}`}
+                  {typeof state.winterBreakSecondHalfOvrMod === 'number' && state.winterBreakSecondHalfOvrMod !== 0
+                    ? ` (${state.winterBreakSecondHalfOvrMod > 0 ? '+' : ''}${state.winterBreakSecondHalfOvrMod.toFixed(1)} 2nd-Half OVR Edge)`
+                    : ''}
+                </span>
+              </div>
+            )}
+
+            {/* National Team Guest Coach Invitation (Late-Career / High-Rep Milestone) */}
+            {(intlContext.nationalTeamInvite.eligible || existingNtThisYear || ntCampaignResult) && (
+              <div className="mt-1 pt-3 border-t border-white/[0.08]">
+                {existingNtThisYear || ntCampaignResult ? (
+                  <div
+                    data-testid="nt-campaign-result"
+                    className="rounded-xl bg-amber-500/[0.08] border border-amber-400/30 p-3 flex items-center justify-between gap-3 flex-wrap"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-semibold">
+                        NATIONAL TEAM GUEST CAMPAIGN · {(ntCampaignResult?.tournament || existingNtThisYear?.tournament)}
+                      </div>
+                      <div className="text-xs font-bold text-white mt-0.5">
+                        {ntCampaignResult
+                          ? ntCampaignResult.headline
+                          : `${existingNtThisYear?.country} — ${existingNtThisYear?.finish} Finish`}
+                      </div>
+                      {ntCampaignResult && (
+                        <p className="text-[11px] text-zinc-300 mt-0.5">{ntCampaignResult.summary}</p>
+                      )}
+                    </div>
+                    <span className="text-xs font-mono font-bold text-amber-300 shrink-0">
+                      {(ntCampaignResult?.finish || existingNtThisYear?.finish)?.toUpperCase()}
+                    </span>
+                  </div>
+                ) : !showNtPanel ? (
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-semibold">
+                        FEDERATION INVITATION · OPTIONAL JANUARY CAMPAIGN
+                      </div>
+                      <div className="text-xs font-semibold text-white mt-0.5">
+                        {intlContext.nationalTeamInvite.roleTitle}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {intlContext.nationalTeamInvite.reason}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="open-nt-invite-btn"
+                      onClick={() => setShowNtPanel(true)}
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-semibold transition cursor-pointer"
+                    >
+                      Accept Guest Call-Up
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-amber-200">
+                        Select {intlContext.nationalTeamInvite.countryLabel} Tournament Blueprint ({intlContext.tournament.shortName})
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowNtPanel(false)}
+                        className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          {
+                            id: 'fast_break_tempo' as const,
+                            title: 'Nordic Fast-Break',
+                            desc: 'High-tempo transition attack — highest gold ceiling, higher variance.',
+                          },
+                          {
+                            id: 'fortress_defense' as const,
+                            title: '6–0 Fortress Wall',
+                            desc: 'Physical defensive grind — reliable knockout floor and podium odds.',
+                          },
+                          {
+                            id: 'tactical_7v6' as const,
+                            title: '7-on-6 Tactical Chess',
+                            desc: 'Overload defenses with extra court player — balanced upside.',
+                          },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`nt-approach-${opt.id}`}
+                          onClick={() => handleRunNtCampaign(opt.id)}
+                          className="p-2.5 rounded-xl bg-amber-500/[0.08] hover:bg-amber-500/[0.16] border border-amber-400/30 text-left transition cursor-pointer"
+                        >
+                          <div className="text-xs font-bold text-white">{opt.title}</div>
+                          <div className="text-[11px] text-zinc-300 mt-0.5 leading-snug">{opt.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

@@ -58,6 +58,13 @@ import { useGameStore } from '../store/useGameStore';
 import { ClubLogo } from './ClubLogo';
 import { CompetitionLogo } from './CompetitionLogo';
 import { CourtSimulationCard } from './CourtSimulationCard';
+import {
+  ArenaNamingAuctionOffer,
+  computeClubLegacyRecords,
+  generateArenaNamingOffers,
+  getRankedEhfNations,
+} from '../engine/clubLegacyEngine';
+import { playCrowdClap } from '../utils/handballAudio';
 import { ClubOfficeExteriorCard } from './ClubOfficeExteriorCard';
 import { TrainingGymWarmupCard } from './TrainingGymWarmupCard';
 import { BoardroomTableCard } from './BoardroomTableCard';
@@ -243,69 +250,27 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
     ]
   );
 
-  // Venue Customization workbench state (with live 3D upgrade preview before applying)
+  // Venue Customization workbench state (all free visual edits apply immediately to club & Overview)
   const [venueCustomTab, setVenueCustomTab] = useState<
     'bowl' | 'size' | 'court' | 'color' | 'roof' | 'lights' | 'board' | 'features'
   >('court');
   const [venueColorTarget, setVenueColorTarget] = useState<'apron' | 'crease' | 'seats'>('apron');
   const [showInfraCrowd, setShowInfraCrowd] = useState(false);
   const [previewArenaCapacity, setPreviewArenaCapacity] = useState<number | null>(null);
-  const [venueDraft, setVenueDraft] = useState<{
-    interiorId: ArenaInteriorId;
-    designId: ArenaDesignId;
-    features: ArenaInteriorFeatures;
-    custom: ArenaVenueCustomConfig;
-    arenaName?: string;
-  } | null>(null);
+  const [venueSavedFlash, setVenueSavedFlash] = useState(false);
 
   React.useEffect(() => {
     setPreviewArenaCapacity(null);
-  }, [state.club?.id]);
+  }, [state.club?.id, state.club?.stadium]);
 
-  const previewArenaInterior = venueDraft?.interiorId ?? activeArenaInterior;
-  const previewArenaDesign = venueDraft?.designId ?? activeArenaDesign;
-  const previewArenaFeatures = venueDraft?.features ?? activeInteriorFeatures;
-  const previewArenaCustom = venueDraft?.custom ?? activeArenaCustom;
+  const previewArenaInterior = activeArenaInterior;
+  const previewArenaDesign = activeArenaDesign;
+  const previewArenaFeatures = activeInteriorFeatures;
+  const previewArenaCustom = activeArenaCustom;
   const activeBowlCompat = useMemo(
     () => getBowlCustomizationCompatibility(previewArenaInterior),
     [previewArenaInterior]
   );
-
-  const ensureDraftBase = () =>
-    venueDraft ?? {
-      interiorId: activeArenaInterior,
-      designId: activeArenaDesign,
-      features: { ...activeInteriorFeatures },
-      custom: { ...activeArenaCustom },
-      arenaName: undefined,
-    };
-
-  const hasUnsavedVenueChanges = useMemo(() => {
-    if (!venueDraft) return false;
-    const savedCustomName = ((state.club as any)?.customArenaName || '').trim();
-    const draftNameChanged =
-      venueDraft.arenaName !== undefined && venueDraft.arenaName.trim() !== savedCustomName;
-    return (
-      draftNameChanged ||
-      venueDraft.interiorId !== activeArenaInterior ||
-      venueDraft.designId !== activeArenaDesign ||
-      venueDraft.features.filledCorners !== activeInteriorFeatures.filledCorners ||
-      venueDraft.features.vipSuites !== activeInteriorFeatures.vipSuites ||
-      venueDraft.features.pressSeats !== activeInteriorFeatures.pressSeats ||
-      venueDraft.features.centerJumbotron !== activeInteriorFeatures.centerJumbotron ||
-      venueDraft.features.standingTerrace !== activeInteriorFeatures.standingTerrace ||
-      (venueDraft.custom.apronColorOverride || '') !== (activeArenaCustom.apronColorOverride || '') ||
-      (venueDraft.custom.creaseColorOverride || '') !== (activeArenaCustom.creaseColorOverride || '') ||
-      (venueDraft.custom.seatColorOverride || '') !== (activeArenaCustom.seatColorOverride || '') ||
-      (venueDraft.custom.roofOverride || 'auto') !== (activeArenaCustom.roofOverride || 'auto') ||
-      (venueDraft.custom.lightingPreset || 'auto') !== (activeArenaCustom.lightingPreset || 'auto') ||
-      (venueDraft.custom.boardStyle || 'auto') !== (activeArenaCustom.boardStyle || 'auto') ||
-      (venueDraft.custom.showBroadcastCrew !== false) !== (activeArenaCustom.showBroadcastCrew !== false) ||
-      (venueDraft.custom.showRafterBanners !== false) !== (activeArenaCustom.showRafterBanners !== false) ||
-      (venueDraft.custom.showCrowdFlags !== false) !== (activeArenaCustom.showCrowdFlags !== false) ||
-      (venueDraft.custom.showTierRibbons !== false) !== (activeArenaCustom.showTierRibbons !== false)
-    );
-  }, [venueDraft, state.club, activeArenaInterior, activeArenaDesign, activeInteriorFeatures, activeArenaCustom]);
 
   const clubKits = useMemo(() => resolveClubKits(state.club), [state.club]);
   const activeKitMaker = useMemo(
@@ -314,128 +279,156 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   );
   const activeShirtSponsor = useMemo(() => resolveActiveShirtSponsor(state), [state]);
 
-  const handleStageArenaDesign = (designId: ArenaDesignId) => {
-    const base = ensureDraftBase();
-    setVenueDraft({ ...base, designId });
-  };
-
-  const handleStageArenaInterior = (interiorId: ArenaInteriorId) => {
-    const base = ensureDraftBase();
-    const reconciled = reconcileVenueCustomization(
-      { interiorId: base.interiorId, features: base.features, custom: base.custom },
-      { type: 'select_bowl', interiorId }
-    );
-    setVenueDraft({
-      ...base,
-      interiorId: reconciled.interiorId,
-      features: reconciled.features,
-      custom: reconciled.custom,
-    });
-  };
-
-  const handleStageArenaFeature = (featureKey: keyof ArenaInteriorFeatures) => {
-    const base = ensureDraftBase();
-    const reconciled = reconcileVenueCustomization(
-      { interiorId: base.interiorId, features: base.features, custom: base.custom },
-      { type: 'toggle_feature', key: featureKey }
-    );
-    setVenueDraft({
-      ...base,
-      interiorId: reconciled.interiorId,
-      features: reconciled.features,
-      custom: reconciled.custom,
-    });
-  };
-
-  const handleStageArenaCustom = (patch: Partial<ArenaVenueCustomConfig>) => {
-    const base = ensureDraftBase();
-    const reconciled = reconcileVenueCustomization(
-      { interiorId: base.interiorId, features: base.features, custom: base.custom },
-      { type: 'patch_custom', patch }
-    );
-    setVenueDraft({
-      ...base,
-      interiorId: reconciled.interiorId,
-      features: reconciled.features,
-      custom: reconciled.custom,
-    });
-  };
-
-  const handleStageArenaName = (arenaName: string) => {
-    const base = ensureDraftBase();
-    setVenueDraft({
-      ...base,
-      arenaName,
-    });
-  };
-
-  const handleApplyVenueChanges = () => {
-    if (!venueDraft) return;
+  const commitVenueCustomization = (next: {
+    interiorId: ArenaInteriorId;
+    designId: ArenaDesignId;
+    features: ArenaInteriorFeatures;
+    custom: ArenaVenueCustomConfig;
+    arenaName?: string;
+    clearArenaName?: boolean;
+  }) => {
     const latestState = useGameStore.getState();
     const latestClub = latestState.club;
     if (!latestClub) return;
-    const nextCustomArenaName =
-      venueDraft.arenaName !== undefined
-        ? venueDraft.arenaName.trim() || undefined
-        : (latestClub as any).customArenaName;
+    const nextCustomArenaName = next.clearArenaName
+      ? undefined
+      : next.arenaName !== undefined
+      ? next.arenaName.trim() || undefined
+      : (latestClub as any).customArenaName;
     const updatedClub = {
       ...latestClub,
-      arenaInterior: venueDraft.interiorId,
-      arenaDesign: venueDraft.designId,
-      arenaInteriorFeatures: venueDraft.features,
-      arenaCustom: venueDraft.custom,
+      arenaInterior: next.interiorId,
+      arenaDesign: next.designId,
+      arenaInteriorFeatures: next.features,
+      arenaCustom: next.custom,
       customArenaName: nextCustomArenaName,
     };
     const nextWorldClubs = { ...(latestState.worldClubs || {}) };
     if (latestClub.id !== undefined) {
+      const worldPatch = {
+        arenaInterior: next.interiorId,
+        arenaDesign: next.designId,
+        arenaInteriorFeatures: next.features,
+        arenaCustom: next.custom,
+        customArenaName: nextCustomArenaName,
+      };
+      nextWorldClubs[latestClub.id] = {
+        ...(nextWorldClubs[latestClub.id] || latestClub),
+        ...worldPatch,
+      };
       nextWorldClubs[String(latestClub.id)] = {
         ...(nextWorldClubs[String(latestClub.id)] || latestClub),
-        arenaInterior: venueDraft.interiorId,
-        arenaDesign: venueDraft.designId,
-        arenaInteriorFeatures: venueDraft.features,
-        arenaCustom: venueDraft.custom,
-        customArenaName: nextCustomArenaName,
+        ...worldPatch,
       };
     }
     latestState.updateState({
       club: updatedClub,
       worldClubs: nextWorldClubs,
     });
-    setVenueDraft(null);
+    setVenueSavedFlash(true);
+  };
+
+  React.useEffect(() => {
+    if (!venueSavedFlash) return;
+    const t = window.setTimeout(() => setVenueSavedFlash(false), 1800);
+    return () => window.clearTimeout(t);
+  }, [venueSavedFlash]);
+
+  const handleStageArenaDesign = (designId: ArenaDesignId) => {
+    commitVenueCustomization({
+      interiorId: activeArenaInterior,
+      designId,
+      features: { ...activeInteriorFeatures },
+      custom: { ...activeArenaCustom },
+    });
+  };
+
+  const handleStageArenaInterior = (interiorId: ArenaInteriorId) => {
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: activeArenaInterior, features: { ...activeInteriorFeatures }, custom: { ...activeArenaCustom } },
+      { type: 'select_bowl', interiorId }
+    );
+    commitVenueCustomization({
+      interiorId: reconciled.interiorId,
+      designId: activeArenaDesign,
+      features: reconciled.features,
+      custom: reconciled.custom,
+    });
+  };
+
+  const handleStageArenaFeature = (featureKey: keyof ArenaInteriorFeatures) => {
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: activeArenaInterior, features: { ...activeInteriorFeatures }, custom: { ...activeArenaCustom } },
+      { type: 'toggle_feature', key: featureKey }
+    );
+    commitVenueCustomization({
+      interiorId: reconciled.interiorId,
+      designId: activeArenaDesign,
+      features: reconciled.features,
+      custom: reconciled.custom,
+    });
+  };
+
+  const handleStageArenaCustom = (patch: Partial<ArenaVenueCustomConfig>) => {
+    const reconciled = reconcileVenueCustomization(
+      { interiorId: activeArenaInterior, features: { ...activeInteriorFeatures }, custom: { ...activeArenaCustom } },
+      { type: 'patch_custom', patch }
+    );
+    commitVenueCustomization({
+      interiorId: reconciled.interiorId,
+      designId: activeArenaDesign,
+      features: reconciled.features,
+      custom: reconciled.custom,
+    });
+  };
+
+  const handleStageArenaName = (arenaName: string) => {
+    commitVenueCustomization({
+      interiorId: activeArenaInterior,
+      designId: activeArenaDesign,
+      features: { ...activeInteriorFeatures },
+      custom: { ...activeArenaCustom },
+      arenaName,
+      clearArenaName: arenaName.trim().length === 0,
+    });
   };
 
   const handleResetVenueDefaults = () => {
-    const defaultInterior: ArenaInteriorId = resolveDefaultArenaInterior({
-      ...(state.club || {}),
-      arenaInterior: undefined,
-    });
-    const defaultDesign: ArenaDesignId = resolveDefaultArenaDesign({
-      ...(state.club || {}),
-      arenaDesign: undefined,
-    });
-    const defaults = ARENA_INTERIOR_PRESETS[defaultInterior].defaultFeatures;
+    const latestState = useGameStore.getState();
+    const latestClub = latestState.club;
+    if (!latestClub) return;
     setPreviewArenaCapacity(null);
-    setVenueDraft({
-      interiorId: defaultInterior,
-      designId: defaultDesign,
-      features: {
-        ...defaults,
-        vipSuites: defaults.vipSuites || currentFanStrategy === 'corporate',
-      },
-      custom: {
-        apronColorOverride: undefined,
-        creaseColorOverride: undefined,
-        seatColorOverride: undefined,
-        roofOverride: 'auto',
-        lightingPreset: 'auto',
-        boardStyle: 'auto',
-        showBroadcastCrew: true,
-        showRafterBanners: true,
-        showCrowdFlags: true,
-        showTierRibbons: true,
-      },
-      arenaName: '',
+    const updatedClub = {
+      ...latestClub,
+      arenaInterior: undefined,
+      arenaDesign: undefined,
+      arenaInteriorFeatures: undefined,
+      arenaCustom: undefined,
+      customArenaName: undefined,
+    };
+    const nextWorldClubs = { ...(latestState.worldClubs || {}) };
+    if (latestClub.id !== undefined) {
+      const resetPatch = {
+        arenaInterior: undefined,
+        arenaDesign: undefined,
+        arenaInteriorFeatures: undefined,
+        arenaCustom: undefined,
+        customArenaName: undefined,
+      };
+      nextWorldClubs[latestClub.id] = {
+        ...(nextWorldClubs[latestClub.id] || latestClub),
+        ...resetPatch,
+      };
+      nextWorldClubs[String(latestClub.id)] = {
+        ...(nextWorldClubs[String(latestClub.id)] || latestClub),
+        ...resetPatch,
+      };
+    }
+    latestState.updateState({
+      club: updatedClub,
+      worldClubs: nextWorldClubs,
     });
+    setVenueSavedFlash(true);
   };
 
   const analytics = useMemo(
@@ -629,6 +622,53 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       }),
     [state.club, state.budget, state.seasonsInDebt, state.bankruptcyPending]
   );
+
+  const arenaNamingOffers = useMemo(
+    () =>
+      generateArenaNamingOffers({
+        clubId: state.club?.id || 'club',
+        clubName: state.club?.name || analytics.clubFullName,
+        country,
+        tier: state.club?.tier || 1,
+        capacity: liveClubCapacity,
+        reputation: state.reputation || 50,
+        year: state.year || 2026,
+      }),
+    [state.club?.id, state.club?.name, analytics.clubFullName, country, state.club?.tier, liveClubCapacity, state.reputation, state.year]
+  );
+
+  const ehfRankedNations = useMemo(
+    () => getRankedEhfNations(state.ehfCoefficients, country),
+    [state.ehfCoefficients, country]
+  );
+
+  const userEhfNation = useMemo(
+    () =>
+      ehfRankedNations.find((n) => n.country === country.toUpperCase()) ||
+      ehfRankedNations[0],
+    [ehfRankedNations, country]
+  );
+
+  const clubLegacyRecords = useMemo(
+    () =>
+      computeClubLegacyRecords({
+        state,
+        resolvedArenaName: analytics.arenaName,
+      }),
+    [state, analytics.arenaName]
+  );
+
+  const handleSignNamingOffer = (offer: ArenaNamingAuctionOffer) => {
+    useGameStore.getState().signArenaNamingRightsOffer(offer);
+    if (offer.ultrasMoraleDelta >= 0) {
+      playCrowdClap(0.45);
+    }
+  };
+
+  const handlePreserveArenaName = () => {
+    useGameStore.getState().preserveHistoricArenaName();
+    playCrowdClap(0.4);
+  };
 
   return (
     <div className="w-full flex flex-col gap-3.5 sm:gap-4">
@@ -1104,7 +1144,16 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 hasSupercup={Boolean(supercupMatch && isFirstHalf && analytics.selectedYear === state.year)}
                 supercupTitle={analytics.selectedYear === state.year ? supercupMatch?.title : undefined}
                 supercupMatch={analytics.selectedYear === state.year ? supercupMatch : undefined}
-                isRelegationFight={isRelegationFight}
+                isRelegationFight={
+                  isRelegationFight ||
+                  (!isFirstHalf &&
+                    analytics.selectedYear === state.year &&
+                    (analytics.fullStandings?.length || 0) >= 4 &&
+                    analytics.rankPos >=
+                      (analytics.fullStandings?.length || 0) -
+                        ((analytics.fullStandings?.length || 0) >= 18 ? 3 : 2) +
+                        1)
+                }
                 mediaPressureScore={mediaScore}
                 disabled={simulateDisabled}
                 lang={lang}
@@ -1887,26 +1936,39 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onShowSponsors(3)}
+                  data-testid="finance-arena-naming-link"
+                  onClick={() => {
+                    onSelectTab('infrastructure');
+                    window.setTimeout(() => {
+                      document
+                        .querySelector('[data-testid="arena-naming-auction"]')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 80);
+                  }}
                   className="bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-2xl p-3 text-left transition cursor-pointer"
                 >
-                  <span className="text-[10px] font-medium text-[#525866] block">
-                    Stadium Naming
-                  </span>
-                  <span className="text-sm font-extrabold text-[#15803D] tabular-nums block mt-0.5">
-                    +{formatMoney(
-                      state.namingRightsDeal?.annualPayout ||
-                        sponsorTerms.namingOffers?.[0]?.annualPayout ||
-                        sponsorTerms.namingBaseAnnual ||
-                        250000,
-                      country
-                    )}
-                    /yr
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">
+                      Arena Naming
+                    </span>
+                    <span className="text-[10px] font-semibold text-[#525866] shrink-0">
+                      Venue →
+                    </span>
+                  </div>
+                  <span className="text-sm font-extrabold text-[#15803D] tabular-nums block mt-0.5 truncate">
+                    {state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0
+                      ? `+${formatMoney(state.namingRightsDeal.annualPayout, country)}/yr`
+                      : `Up to +${formatMoney(
+                          arenaNamingOffers[arenaNamingOffers.length - 1]?.annualPayout ||
+                            sponsorTerms.namingBaseAnnual ||
+                            250000,
+                          country
+                        )}/yr`}
                   </span>
                   <span className="text-[11px] text-[#6E7381] block truncate mt-0.5">
                     {state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0
                       ? `${state.namingRightsDeal.arenaName} · ${state.namingRightsDeal.yearsRemaining}y`
-                      : 'Name the stadium'}
+                      : 'Manage bids in Venue'}
                   </span>
                 </button>
               </div>
@@ -2491,324 +2553,296 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 4: VENUE (FAN STRATEGY + CLUB FACILITIES | 3D ARENA + STUDIO)     */}
+      {/* TAB 4: VENUE (OVERVIEW + FACILITIES | 3D ARENA + CUSTOMIZER | FANS + NAMING) */}
       {/* ===================================================================== */}
-      {activeTab === 'infrastructure' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* LEFT COLUMN (Desktop 4 cols / Mobile 2nd): Fan Strategy + Club Facilities */}
-          <div className="lg:col-span-4 order-2 lg:order-1 flex flex-col gap-4 lg:h-full">
-            {/* BOX 1: FAN STRATEGY (MATCHES REFERENCE SCREENSHOT 2) */}
-            <section
-              aria-label="Fan Strategy"
-              className="courtside-card p-5 flex flex-col gap-3.5"
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
-                  Fan Strategy
-                </h3>
-                <span className="text-[11px] font-semibold text-[#525866] shrink-0">
-                  {activeFanStrategy === 'ultras'
-                    ? 'European Standing Wall'
-                    : activeFanStrategy === 'community'
-                    ? 'Community & Family'
-                    : activeFanStrategy === 'corporate'
-                    ? 'VIP Club Suites'
-                    : 'Balanced Bowl'}
-                </span>
-              </div>
-              <p className="text-[12px] text-[#525866] leading-snug -mt-1.5">
-                Passionate European supporter stand, atmosphere &amp; matchday pricing policy.
-              </p>
+      {activeTab === 'infrastructure' && (() => {
+        const venueAtm = evaluateClubAtmosphereOvr(state);
+        const totalOvrStr = `${venueAtm.totalOvrDelta > 0 ? '+' : ''}${venueAtm.totalOvrDelta.toFixed(1)} OVR`;
+        const hqLevel = Math.min(5, Math.max(1, Math.round((academyLevel + medicalLevel) / 2)));
+        const activeNaming =
+          state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0
+            ? state.namingRightsDeal
+            : null;
+        const standPolicyShort =
+          activeFanStrategy === 'ultras'
+            ? 'Standing Wall · Flags'
+            : activeFanStrategy === 'corporate'
+            ? 'VIP Club Boxes'
+            : activeFanStrategy === 'community'
+            ? 'Family Sections'
+            : 'Balanced Bowl';
+        const bowlName = ARENA_INTERIOR_PRESETS[previewArenaInterior]?.name || 'Euro Cauldron';
 
-              {(() => {
-                const venueAtm = evaluateClubAtmosphereOvr(state);
-                const totalStr = `${venueAtm.totalOvrDelta > 0 ? '+' : ''}${venueAtm.totalOvrDelta.toFixed(1)} OVR`;
-                return (
-                  <div
-                    className={`rounded-[14px] px-3 py-2 border flex items-center justify-between gap-2 text-[11px] ${
-                      venueAtm.totalOvrDelta > 0
-                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
-                        : venueAtm.totalOvrDelta < 0
-                        ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9F1239]'
-                        : 'bg-[#F6F5F1] border-black/[0.06] text-[#525866]'
-                    }`}
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="font-bold">{venueAtm.synergyLabel}</span>
-                      <span className="opacity-75"> · {venueAtm.sentimentLabel}</span>
-                    </div>
-                    <span className="font-extrabold tabular-nums shrink-0">
-                      {totalStr}
+        return (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {/* =============================================================== */}
+          {/* LEFT COLUMN (3 cols): Venue Overview + Club Facilities          */}
+          {/* =============================================================== */}
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
+            {/* BOX L1: VENUE OVERVIEW */}
+            <section
+              aria-label="Venue Overview"
+              data-testid="venue-overview-card"
+              className="max-lg:order-2 courtside-card p-5 flex flex-col justify-between gap-3.5"
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                    Home Venue
+                  </h3>
+                  <span className="text-[11px] font-medium text-[#525866] truncate">
+                    {bowlName}
+                  </span>
+                </div>
+
+                <div className="flex flex-col">
+                  <span className="text-[11px] font-medium text-[#525866] truncate">
+                    {analytics.arenaName}
+                    {activeNaming ? ` · ${activeNaming.yearsRemaining}y deal` : ''}
+                  </span>
+                  <div className="flex items-baseline gap-1.5 tabular-nums leading-tight mt-0.5">
+                    <span className="text-[28px] xl:text-[30px] font-extrabold text-[#14161D] tracking-tight">
+                      {formatNum(liveClubCapacity)}
+                    </span>
+                    <span className="text-[12px] font-semibold text-[#525866]">seats</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 tabular-nums">
+                  <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">Fill</span>
+                    <span className="text-[13px] font-extrabold text-[#14161D] truncate">
+                      {liveUtilPct}%
                     </span>
                   </div>
-                );
-              })()}
-
-              <div
-                role="radiogroup"
-                aria-label="Select Fan Strategy"
-                className="grid grid-cols-2 gap-2.5"
-              >
-                {(
-                  [
-                    {
-                      key: 'balanced',
-                      label: 'Balanced Bowl',
-                      benefit: 'Steady Gate & Fill',
-                      desc: 'Center court & behind goals fill first with balanced crowd spread.',
-                    },
-                    {
-                      key: 'ultras',
-                      label: 'Home Fortress',
-                      benefit: '+2 OVR · +15% Crowd · -6% Ticket',
-                      desc: 'Packs loud standing walls & waving flags behind both goals.',
-                    },
-                    {
-                      key: 'community',
-                      label: 'Community & Family',
-                      benefit: '+25% Fans · +8% Crowd',
-                      desc: 'Accessible sideline & upper-deck seating for local families.',
-                    },
-                    {
-                      key: 'corporate',
-                      label: 'Courtside & VIP',
-                      benefit: '+20% Ticket · -12% Crowd · -1 OVR',
-                      desc: 'Prioritizes courtside rows & premium corporate club boxes.',
-                    },
-                  ] as const
-                ).map((item) => {
-                  const isActive = activeFanStrategy === item.key;
-                  const syn = evaluateFanPhilosophySynergy(item.key, state.tactic);
-                  const synText = `${syn.synergyOvr > 0 ? '+' : ''}${syn.synergyOvr.toFixed(1)} · ${syn.synergyLabel}`;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      onClick={() => useGameStore.getState().setFanStrategy(item.key)}
-                      className={`p-3.5 rounded-[18px] border text-left transition cursor-pointer flex flex-col justify-between gap-2 min-h-[126px] touch-manipulation ${
-                        isActive
-                          ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_18px_rgba(20,22,29,0.08)]'
-                          : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
+                  <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">Crowd</span>
+                    <span className="text-[13px] font-extrabold text-[#14161D] truncate">
+                      {formatNum(liveClubAttendance)}
+                    </span>
+                  </div>
+                  <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">Home</span>
+                    <span
+                      className={`text-[13px] font-extrabold truncate ${
+                        venueAtm.totalOvrDelta > 0
+                          ? 'text-[#15803D]'
+                          : venueAtm.totalOvrDelta < 0
+                          ? 'text-[#C83232]'
+                          : 'text-[#14161D]'
                       }`}
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="text-[12px] font-bold text-[#14161D] leading-tight">
-                            {item.label}
-                          </span>
-                          {isActive && (
-                            <i
-                              aria-hidden="true"
-                              className="fas fa-check text-[#18191F] text-[11px] shrink-0 mt-0.5"
-                            />
-                          )}
-                        </div>
-                        <span className="text-[10.5px] font-semibold text-[#15803D] block leading-snug">
-                          {item.benefit}
-                        </span>
-                        <span
-                          className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${
-                            syn.synergyOvr > 0
-                              ? 'bg-[#ECFDF5] text-[#047857]'
-                              : syn.synergyOvr < 0
-                              ? 'bg-[#FFF1F2] text-[#BE123C]'
-                              : 'bg-black/[0.04] text-[#525866]'
-                          }`}
-                        >
-                          {synText}
-                        </span>
-                      </div>
-                      <span className="text-[10.5px] text-[#525866] leading-snug">
-                        {item.desc}
-                      </span>
-                    </button>
-                  );
-                })}
+                      {venueAtm.totalOvrDelta > 0 ? '+' : ''}
+                      {venueAtm.totalOvrDelta.toFixed(1)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={onShowStadium}
+                  className="w-full min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold flex items-center justify-between gap-2 shadow-[0_6px_16px_rgba(20,22,29,0.16)] transition cursor-pointer touch-manipulation whitespace-nowrap"
+                >
+                  <span>Arena &amp; Upgrades</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onShowNewBuild}
+                    className="min-h-[34px] py-1.5 px-2.5 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap truncate"
+                  >
+                    New Complex
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onShowArenaOverview('trend')}
+                    className="min-h-[34px] py-1.5 px-2.5 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap truncate"
+                  >
+                    5-Yr Trend
+                  </button>
+                </div>
               </div>
             </section>
 
-            {/* BOX 2: CLUB FACILITIES (MATCHES REFERENCE SCREENSHOT 2) */}
+            {/* BOX L2: CLUB FACILITIES */}
             <section
               aria-label="Club Facilities"
-              className="courtside-card p-5 flex flex-col gap-3.5 lg:flex-1"
+              data-testid="venue-facilities-card"
+              className="max-lg:order-5 courtside-card p-5 flex flex-col gap-3"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
+                <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
                   Club Facilities
                 </h3>
                 <span className="text-[11px] font-semibold text-[#525866] tabular-nums shrink-0">
-                  HQ Level {Math.min(5, Math.max(1, Math.round((academyLevel + medicalLevel) / 2)))}
+                  HQ Lv {hqLevel} / 5
                 </span>
               </div>
-              <p className="text-[12px] text-[#525866] -mt-2 truncate">
-                {(venueDraft?.arenaName?.trim() || analytics.arenaName)} · {formatNum(liveClubCapacity)} seats
-              </p>
 
-              {/* Youth Academy & Medical Center Clickable Recessed Tiles */}
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-2">
                 <button
                   type="button"
                   onClick={onUpgradeAcademy}
-                  className="p-3.5 rounded-[18px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[96px] touch-manipulation"
+                  className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#525866]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-[#14161D]">
                       Youth Academy
                     </span>
-                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
-                      →
+                    <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
+                      Lv {academyLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
                     </span>
                   </div>
-                  <div className="flex items-baseline gap-1 tabular-nums">
-                    <span className="text-[17px] font-extrabold text-[#14161D]">
-                      Level {academyLevel}
-                    </span>
-                    <span className="text-[11px] font-medium text-[#686D7B]">/ 5</span>
+                  <div className="grid grid-cols-5 gap-1" aria-hidden="true">
+                    {[1, 2, 3, 4, 5].map((step) => (
+                      <span
+                        key={step}
+                        className={`h-[3px] rounded-full ${
+                          step <= academyLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                        }`}
+                      />
+                    ))}
                   </div>
-                  <div className="text-[10.5px] text-[#525866] truncate tabular-nums">
+                  <span className="text-[11px] text-[#525866] tabular-nums truncate">
                     {youthSlotLimit} slots ·{' '}
-                    {academyLevel < 5 ? formatMoney(academyCost, country) : 'Maxed'}
-                  </div>
+                    {academyLevel < 5 ? `Upgrade ${formatMoney(academyCost, country)}` : 'Maxed'}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={onUpgradeMedical}
-                  className="p-3.5 rounded-[18px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[96px] touch-manipulation"
+                  className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#525866]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-[#14161D]">
                       Medical Center
                     </span>
-                    <span aria-hidden="true" className="text-[11px] text-[#686D7B]">
-                      →
+                    <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
+                      Lv {medicalLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
                     </span>
                   </div>
-                  <div className="flex items-baseline gap-1 tabular-nums">
-                    <span className="text-[17px] font-extrabold text-[#14161D]">
-                      Level {medicalLevel}
-                    </span>
-                    <span className="text-[11px] font-medium text-[#686D7B]">/ 5</span>
+                  <div className="grid grid-cols-5 gap-1" aria-hidden="true">
+                    {[1, 2, 3, 4, 5].map((step) => (
+                      <span
+                        key={step}
+                        className={`h-[3px] rounded-full ${
+                          step <= medicalLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                        }`}
+                      />
+                    ))}
                   </div>
-                  <div className="text-[10.5px] text-[#525866] truncate tabular-nums">
-                    {medicalLevel < 5 ? formatMoney(medicalCost, country) : 'Peak Recovery'}
-                  </div>
-                </button>
-              </div>
-
-              {/* Recessed 3-Row Venue Status Summary */}
-              <div className="rounded-[18px] bg-[#F6F5F1] px-3.5 py-3 flex flex-col gap-2 text-[12px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#525866]">Matchday Attendance</span>
-                  <span className="font-bold text-[#14161D] tabular-nums">
-                    {liveUtilPct}% · {formatNum(liveClubAttendance)}
+                  <span className="text-[11px] text-[#525866] tabular-nums truncate">
+                    Injury recovery ·{' '}
+                    {medicalLevel < 5 ? `Upgrade ${formatMoney(medicalCost, country)}` : 'Peak Recovery'}
                   </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#525866]">Supporter Stand</span>
-                  <span className="font-bold text-[#14161D] truncate">
-                    {activeFanStrategy === 'ultras'
-                      ? 'Active · Jumping Wall'
-                      : activeFanStrategy === 'corporate'
-                      ? 'VIP Club Boxes'
-                      : activeFanStrategy === 'community'
-                      ? 'Family Sections'
-                      : 'Balanced Bowl'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#525866]">Bowl Architecture</span>
-                  <span className="font-bold text-[#14161D] truncate">
-                    {ARENA_INTERIOR_PRESETS[previewArenaInterior]?.name || 'Euro Cauldron'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Primary CTA Pair matching Screenshot 2 */}
-              <div className="grid grid-cols-2 gap-2.5 pt-1 mt-auto">
-                <button
-                  type="button"
-                  onClick={onShowStadium}
-                  className="min-h-[44px] py-2.5 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold shadow-[0_6px_16px_rgba(20,22,29,0.18)] transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  Arena &amp; Upgrades
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenKitStudio ? onOpenKitStudio('identity') : onOpenCustomization()
-                  }
-                  className="min-h-[44px] py-2.5 px-3 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  Customize Club
-                </button>
-              </div>
-
-              {/* Secondary Venue Actions (New Complex & 5-Year Attendance Analytics) */}
-              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-black/[0.06]">
-                <button
-                  type="button"
-                  onClick={onShowNewBuild}
-                  className="min-h-[38px] py-2 px-3 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  New Arena Complex
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onShowArenaOverview('trend')}
-                  className="min-h-[38px] py-2 px-3 rounded-full bg-[#F6F5F1] hover:bg-[#EAE8E1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
-                >
-                  5-Year Analytics
                 </button>
               </div>
             </section>
+
+            {/* BOX L3: ARENA FORTRESS & CLUB IDENTITY */}
+            <section
+              aria-label="Arena Fortress"
+              data-testid="venue-fortress-card"
+              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1"
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                    Arena Fortress
+                  </h3>
+                  <span className="text-[11px] font-semibold text-[#525866] truncate">
+                    {clubLegacyRecords.fortress.fortressTier}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 tabular-nums">
+                  <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">Record Gate</span>
+                    <span className="text-[13px] font-extrabold text-[#14161D] truncate">
+                      {formatNum(clubLegacyRecords.fortress.recordAttendance)}
+                    </span>
+                  </div>
+                  <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
+                    <span className="text-[10px] font-medium text-[#525866] truncate">Peak Fill</span>
+                    <span className="text-[13px] font-extrabold text-[#14161D] truncate">
+                      {clubLegacyRecords.fortress.peakUtilizationPct}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 text-[11.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#525866]">Supporter Stand</span>
+                    <span className="font-semibold text-[#14161D] truncate">{standPolicyShort}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#525866]">Matchday Mood</span>
+                    <span className="font-semibold text-[#14161D] truncate">
+                      {venueAtm.sentimentLabel}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenKitStudio ? onOpenKitStudio('identity') : onOpenCustomization()
+                }
+                className="w-full min-h-[38px] py-2 px-4 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer touch-manipulation whitespace-nowrap"
+              >
+                <span>Customize Club &amp; Kits</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </section>
           </div>
 
-          {/* RIGHT COLUMN (Desktop 8 cols / Mobile 1st): 3D Arena + Venue Customization Workbench */}
-          <div className="lg:col-span-8 order-1 lg:order-2 flex flex-col gap-4 lg:h-full">
-            <CourtSimulationCard
-              variant="infrastructure"
-              analytics={analytics}
-              club={state.club}
-              simState={state}
-              tactic={state.tactic || 'Balanced 6-0'}
-              isFirstHalf={isFirstHalf}
-              hasSupercup={false}
-              mediaPressureScore={mediaScore}
-              lang={lang}
-              overrideCapacity={previewArenaCapacity ?? liveClubCapacity}
-              overrideAttendance={0}
-              overrideDesignId={previewArenaDesign}
-              overrideInteriorId={previewArenaInterior}
-              overrideInteriorFeatures={previewArenaFeatures}
-              overrideCustomConfig={previewArenaCustom}
-              overrideArenaName={
-                venueDraft?.arenaName !== undefined
-                  ? venueDraft.arenaName.trim() || undefined
-                  : undefined
-              }
-              onRenameArena={handleStageArenaName}
-              showCrowdPreview={showInfraCrowd}
-              onToggleCrowdPreview={() => setShowInfraCrowd((prev) => !prev)}
-              sponsors={activeSponsorBrands}
-              onSimulate={onSimulate}
-              onOpenTactics={onOpenPhilosophy}
-              onOpenPressRoom={onOpenPressRoom}
-              onOpenArena={() => onShowArenaOverview('market')}
-              paused={pauseBackground3D}
-            />
+          {/* =============================================================== */}
+          {/* CENTER COLUMN (6 cols): 3D Arena + Venue Customization Below    */}
+          {/* =============================================================== */}
+          <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
+            <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
+              <CourtSimulationCard
+                variant="infrastructure"
+                analytics={analytics}
+                club={state.club}
+                simState={state}
+                tactic={state.tactic || 'Balanced 6-0'}
+                isFirstHalf={isFirstHalf}
+                hasSupercup={false}
+                mediaPressureScore={mediaScore}
+                lang={lang}
+                overrideCapacity={previewArenaCapacity ?? liveClubCapacity}
+                overrideAttendance={0}
+                overrideDesignId={previewArenaDesign}
+                overrideInteriorId={previewArenaInterior}
+                overrideInteriorFeatures={previewArenaFeatures}
+                overrideCustomConfig={previewArenaCustom}
+                onRenameArena={handleStageArenaName}
+                showCrowdPreview={showInfraCrowd}
+                onToggleCrowdPreview={() => setShowInfraCrowd((prev) => !prev)}
+                sponsors={activeSponsorBrands}
+                onSimulate={onSimulate}
+                onOpenTactics={onOpenPhilosophy}
+                onOpenPressRoom={onOpenPressRoom}
+                onOpenArena={() => onShowArenaOverview('market')}
+                paused={pauseBackground3D}
+              />
+            </div>
 
-            {/* STREAMLINED VENUE CUSTOMIZATION CARD */}
+            {/* VENUE CUSTOMIZATION WORKBENCH (DIRECTLY UNDERNEATH 3D ARENA) */}
             <section
               aria-label="Venue Customization"
               data-testid="venue-customization-workbench"
-              className="courtside-card p-4 sm:p-5 flex flex-col gap-3.5 lg:flex-1"
+              className="max-lg:order-4 md:max-lg:col-span-2 courtside-card p-4 sm:p-5 flex flex-col gap-3 lg:flex-1"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <h2 className="text-[15px] sm:text-[16px] font-bold text-[#14161D] tracking-tight">
+                  <h2 className="text-[15px] font-bold text-[#14161D] tracking-tight">
                     Venue Customization
                   </h2>
                   {previewArenaCapacity !== null && previewArenaCapacity !== liveClubCapacity && (
@@ -2828,13 +2862,13 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   type="button"
                   onClick={handleResetVenueDefaults}
                   data-testid="venue-reset-defaults"
-                  className="text-[12px] font-medium text-[#525866] hover:text-[#14161D] underline underline-offset-4 transition cursor-pointer shrink-0 whitespace-nowrap"
+                  className="text-[11.5px] font-medium text-[#525866] hover:text-[#14161D] underline underline-offset-4 transition cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   Reset defaults
                 </button>
               </div>
 
-              {/* Clean 2-Row × 4-Col (8-Col Desktop) Category Grid */}
+              {/* Clean 2-Row × 4-Col Category Grid (fits col-span-6 cleanly) */}
               {(() => {
                 const effectivePreviewCap = previewArenaCapacity ?? liveClubCapacity;
                 const enabledAtmosphereCount = [
@@ -2898,7 +2932,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <div
                     role="tablist"
                     aria-label="Venue Customization Categories"
-                    className="grid grid-cols-4 xl:grid-cols-8 gap-1.5"
+                    className="grid grid-cols-4 gap-1.5"
                   >
                     {tabs.map((tab) => {
                       const isActive = venueCustomTab === tab.id;
@@ -2910,7 +2944,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                           aria-selected={isActive}
                           data-testid={`venue-tab-${tab.id}`}
                           onClick={() => setVenueCustomTab(tab.id)}
-                          className={`px-2.5 py-2 rounded-[14px] text-left transition cursor-pointer flex flex-col items-start justify-center min-w-0 touch-manipulation ${
+                          className={`px-2.5 py-1.5 rounded-[12px] text-left transition cursor-pointer flex flex-col items-start justify-center min-w-0 touch-manipulation ${
                             isActive
                               ? 'bg-[#F1EFEA] text-[#14161D] ring-1 ring-black/[0.06]'
                               : 'bg-transparent text-[#374151] hover:bg-[#F6F5F1]'
@@ -2935,7 +2969,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <div
                     role="radiogroup"
                     aria-label="Select 3D Arena Bowl Silhouette"
-                    className="grid grid-cols-2 gap-2.5"
+                    className="grid grid-cols-2 gap-2"
                   >
                     {(() => {
                       const defaultInteriorId = resolveDefaultArenaInterior(state.club);
@@ -3176,12 +3210,12 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     );
                   })()}
 
-                {/* COURT — Clean 2×2 Swatch Cards */}
+                {/* COURT — Clean 2-Col Compact Swatch Cards */}
                 {venueCustomTab === 'court' && (
                   <div
                     role="radiogroup"
                     aria-label="Select 40x20m Handball Court Surface"
-                    className="grid grid-cols-2 gap-2.5"
+                    className="grid grid-cols-2 gap-1.5"
                   >
                     {ARENA_DESIGN_LIST.map((preset) => {
                       const isSelected = previewArenaDesign === preset.id;
@@ -3194,30 +3228,31 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                           aria-checked={isSelected}
                           data-testid={`court-opt-${preset.id}`}
                           onClick={() => handleStageArenaDesign(preset.id)}
-                          className={`p-3 sm:p-3.5 rounded-[16px] border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 min-h-[70px] sm:min-h-[74px] touch-manipulation ${
+                          title={preset.subtitle}
+                          className={`px-3 py-2 rounded-[12px] border text-left transition cursor-pointer flex items-center justify-between gap-2 touch-manipulation ${
                             isSelected
                               ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                               : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
                           }`}
                         >
-                          <div className="flex items-start gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`w-3.5 h-3.5 rounded-full shrink-0 mt-0.5 border ${
+                              className={`w-3 h-3 rounded-full shrink-0 border ${
                                 isSelected ? 'border-white/50' : 'border-black/15'
                               }`}
                               style={{ backgroundColor: dotColor }}
                             />
-                            <span className="text-[12px] sm:text-[13px] font-bold leading-snug break-words">
+                            <span className="text-[12px] font-semibold leading-tight truncate">
                               {preset.name}
                             </span>
                           </div>
-                          <span
-                            className={`text-[10.5px] sm:text-[11px] leading-snug line-clamp-2 ${
-                              isSelected ? 'text-white/75' : 'text-[#525866]'
-                            }`}
-                          >
-                            {preset.subtitle}
-                          </span>
+                          {isSelected ? (
+                            <i aria-hidden="true" className="fas fa-check text-[9px] text-white shrink-0" />
+                          ) : (
+                            <span className="text-[10px] text-[#686D7B] shrink-0">
+                              {preset.shortLabel}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -3340,15 +3375,15 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                                 onClick={() => {
                                   if (venueColorTarget === 'apron') {
                                     handleStageArenaCustom({
-                                      apronColorOverride: swatch.hex || undefined,
+                                      apronColorOverride: swatch.hex,
                                     });
                                   } else if (venueColorTarget === 'crease') {
                                     handleStageArenaCustom({
-                                      creaseColorOverride: swatch.hex || undefined,
+                                      creaseColorOverride: swatch.hex,
                                     });
                                   } else {
                                     handleStageArenaCustom({
-                                      seatColorOverride: swatch.hex || undefined,
+                                      seatColorOverride: swatch.hex,
                                     });
                                   }
                                 }}
@@ -3378,7 +3413,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 {/* ROOF */}
                 {venueCustomTab === 'roof' && (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {ARENA_ROOF_OPTIONS.map((opt) => {
                       const isSelected = (previewArenaCustom.roofOverride || 'auto') === opt.id;
                       return (
@@ -3415,7 +3450,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 {/* LIGHTS */}
                 {venueCustomTab === 'lights' && (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {ARENA_LIGHTING_OPTIONS.map((opt) => {
                       const isSelected = (previewArenaCustom.lightingPreset || 'auto') === opt.id;
                       return (
@@ -3455,7 +3490,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 {/* BOARD */}
                 {venueCustomTab === 'board' && (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {ARENA_BOARD_OPTIONS.map((opt) => {
                       const isSelected = (previewArenaCustom.boardStyle || 'auto') === opt.id;
                       return (
@@ -3585,52 +3620,274 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 )}
               </div>
 
-              {/* Clean Bottom 3D Upgrade Preview Bar */}
-              {hasUnsavedVenueChanges && (
+              {/* Instant-Save Confirmation Footer */}
+              {venueSavedFlash && (
                 <div
-                  data-testid="venue-upgrade-preview-bar"
-                  className="mt-auto pt-3.5 border-t border-black/[0.06] flex flex-col gap-2.5"
+                  data-testid="venue-saved-indicator"
+                  className="mt-auto pt-2.5 border-t border-black/[0.06] flex items-center justify-between text-[11.5px] font-semibold text-emerald-700"
                 >
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
-                        3D Upgrade Preview
-                      </div>
-                      <div className="text-[12.5px] font-semibold text-[#14161D] truncate">
-                        Live preview active in 3D arena
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
-                        Final Price
-                      </div>
-                      <div className="text-[14px] font-bold text-[#14161D]">Free</div>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setVenueDraft(null)}
-                      data-testid="venue-discard-btn"
-                      className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#F5F4F0] hover:bg-[#EAE8E1] text-[#14161D] text-xs font-semibold transition cursor-pointer touch-manipulation"
-                    >
-                      Discard
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleApplyVenueChanges}
-                      data-testid="venue-apply-btn"
-                      className="min-h-[42px] py-2.5 px-4 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs font-semibold transition cursor-pointer touch-manipulation"
-                    >
-                      Apply Changes
-                    </button>
-                  </div>
+                  <span>Changes saved to your club arena</span>
+                  <span className="text-[10.5px] text-[#525866] font-medium">Synced to Matchday</span>
                 </div>
               )}
             </section>
           </div>
+
+          {/* =============================================================== */}
+          {/* RIGHT COLUMN (3 cols): Fan Strategy + Arena Naming Rights       */}
+          {/* =============================================================== */}
+          <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
+            {/* BOX R1: FAN STRATEGY (4 CLEAN STACKED ROWS) */}
+            <section
+              aria-label="Fan Strategy"
+              data-testid="fan-strategy-card"
+              className="max-lg:order-3 courtside-card p-5 flex flex-col gap-3"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                    Fan Strategy
+                  </h3>
+                  <p className="text-[11px] text-[#525866] truncate mt-0.5">
+                    {venueAtm.synergyLabel} · {venueAtm.sentimentLabel}
+                  </p>
+                </div>
+                <span
+                  className={`text-[13px] font-extrabold tabular-nums shrink-0 ${
+                    venueAtm.totalOvrDelta > 0
+                      ? 'text-[#15803D]'
+                      : venueAtm.totalOvrDelta < 0
+                      ? 'text-[#C83232]'
+                      : 'text-[#14161D]'
+                  }`}
+                >
+                  {totalOvrStr}
+                </span>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Select Fan Strategy"
+                className="flex flex-col gap-2"
+              >
+                {(
+                  [
+                    {
+                      key: 'balanced',
+                      label: 'Balanced Bowl',
+                      stats: [
+                        { text: 'Steady Gate & Fill', tone: 'neutral' as const },
+                      ],
+                    },
+                    {
+                      key: 'ultras',
+                      label: 'Home Fortress',
+                      stats: [
+                        { text: '+2 OVR', tone: 'pos' as const },
+                        { text: '+15% Crowd', tone: 'pos' as const },
+                        { text: '-6% Ticket', tone: 'neg' as const },
+                      ],
+                    },
+                    {
+                      key: 'community',
+                      label: 'Community & Family',
+                      stats: [
+                        { text: '+25% Fans', tone: 'pos' as const },
+                        { text: '+8% Crowd', tone: 'pos' as const },
+                      ],
+                    },
+                    {
+                      key: 'corporate',
+                      label: 'Courtside & VIP',
+                      stats: [
+                        { text: '+20% Ticket', tone: 'pos' as const },
+                        { text: '-12% Crowd', tone: 'neg' as const },
+                        { text: '-1 OVR', tone: 'neg' as const },
+                      ],
+                    },
+                  ] as const
+                ).map((item) => {
+                  const isActive = activeFanStrategy === item.key;
+                  const syn = evaluateFanPhilosophySynergy(item.key, state.tactic);
+                  const synDelta = `${syn.synergyOvr > 0 ? '+' : ''}${syn.synergyOvr.toFixed(1)}`;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      onClick={() => useGameStore.getState().setFanStrategy(item.key)}
+                      className={`px-3 py-2.5 rounded-[15px] border text-left transition cursor-pointer flex flex-col gap-1 touch-manipulation ${
+                        isActive
+                          ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_16px_rgba(20,22,29,0.07)]'
+                          : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-bold text-[#14161D] leading-tight">
+                          {item.label}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
+                            isActive
+                              ? 'bg-[#18191F] text-white'
+                              : 'border border-black/[0.18] bg-white'
+                          }`}
+                        >
+                          {isActive && <i className="fas fa-check text-[8px]" />}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold tabular-nums leading-snug">
+                        {item.stats.map((st, idx) => (
+                          <React.Fragment key={st.text}>
+                            {idx > 0 && <span className="text-[#9CA3AF]" aria-hidden="true">·</span>}
+                            <span
+                              className={
+                                st.tone === 'pos'
+                                  ? 'text-[#15803D]'
+                                  : st.tone === 'neg'
+                                  ? 'text-[#C83232]'
+                                  : 'text-[#525866]'
+                              }
+                            >
+                              {st.text}
+                            </span>
+                          </React.Fragment>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums pt-0.5">
+                        <span className="text-[#686D7B] truncate">
+                          {state.tactic || 'Balanced 6-0'} fit
+                        </span>
+                        <span
+                          className={`font-semibold shrink-0 ${
+                            syn.synergyOvr > 0
+                              ? 'text-[#15803D]'
+                              : syn.synergyOvr < 0
+                              ? 'text-[#C83232]'
+                              : 'text-[#686D7B]'
+                          }`}
+                        >
+                          {synDelta} · {syn.synergyLabel}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* BOX R2: ARENA NAMING RIGHTS (SINGLE SOURCE OF TRUTH) */}
+            <section
+              aria-label="Arena Naming Rights Auction"
+              data-testid="arena-naming-auction"
+              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1"
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+                      Arena Naming
+                    </h3>
+                    <p className="text-[11px] text-[#525866] truncate mt-0.5">
+                      {activeNaming
+                        ? `${activeNaming.arenaName} · ${formatMoney(activeNaming.annualPayout, country)}/yr`
+                        : `Current: ${analytics.arenaName}`}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold tabular-nums shrink-0 ${
+                      activeNaming ? 'text-[#15803D]' : 'text-[#525866]'
+                    }`}
+                  >
+                    {activeNaming ? `${activeNaming.yearsRemaining}y left` : '3 bids'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {arenaNamingOffers.map((offer) => {
+                    const isCurrentDeal =
+                      state.namingRightsDeal?.arenaName === offer.arenaName &&
+                      (state.namingRightsDeal?.yearsRemaining || 0) > 0;
+                    const tierShort =
+                      offer.tier === 'regional'
+                        ? 'Regional'
+                        : offer.tier === 'commercial'
+                        ? 'Blue-Chip'
+                        : 'Megacorp';
+                    const annualShown =
+                      isCurrentDeal && state.namingRightsDeal
+                        ? state.namingRightsDeal.annualPayout
+                        : offer.annualPayout;
+                    return (
+                      <div
+                        key={offer.id}
+                        className={`rounded-[15px] p-3 border flex flex-col gap-2 transition ${
+                          isCurrentDeal
+                            ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_16px_rgba(20,22,29,0.07)]'
+                            : 'bg-[#F6F5F1] border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[12.5px] font-bold text-[#14161D] truncate">
+                            {offer.arenaName}
+                          </span>
+                          <span
+                            className={`text-[10.5px] font-bold tabular-nums shrink-0 ${
+                              offer.ultrasMoraleDelta >= 0 ? 'text-[#15803D]' : 'text-[#C83232]'
+                            }`}
+                          >
+                            {offer.ultrasMoraleDelta >= 0 ? `+${offer.ultrasMoraleDelta}` : offer.ultrasMoraleDelta} Morale
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 text-[11px] tabular-nums leading-tight">
+                            <span className="font-extrabold text-[#15803D] block">
+                              +{formatMoney(annualShown, country)}/yr
+                            </span>
+                            <span className="text-[10px] text-[#686D7B] block truncate">
+                              {tierShort} · {formatMoney(offer.upfrontBonus, country)} upfront
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isCurrentDeal}
+                            data-testid={`naming-offer-${offer.tier}`}
+                            onClick={() => handleSignNamingOffer(offer)}
+                            className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap ${
+                              isCurrentDeal
+                                ? 'bg-[#ECEAE3] text-[#525866] cursor-default'
+                                : 'bg-[#18191F] hover:bg-[#2A2D37] text-white cursor-pointer'
+                            }`}
+                          >
+                            {isCurrentDeal ? 'Active' : 'Sign 3y'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="preserve-arena-name-btn"
+                onClick={handlePreserveArenaName}
+                className="w-full min-h-[38px] px-3 py-2 rounded-full border border-black/[0.1] bg-white hover:bg-[#F6F5F1] text-[#14161D] text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap"
+              >
+                {activeNaming
+                  ? 'Restore Historic Name (+4 Morale)'
+                  : 'Preserve Historic Name (+4 Morale)'}
+              </button>
+            </section>
+          </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ===================================================================== */}
       {/* TAB 5: BOARD (3D BOARDROOM + 6 EXECUTIVE CARDS + CLUB STUDIO)         */}
@@ -4173,6 +4430,227 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
             </div>
           </section>
+
+          {/* FULL-WIDTH ROW: EHF NATION COEFFICIENT & RIVALRY / ARENA FORTRESS RECORDS */}
+          <div className="max-lg:order-6 md:col-span-2 lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* EHF NATION COEFFICIENT & DYNAMIC EUROPEAN SLOTS */}
+            <section
+              aria-label="EHF Nation Coefficient"
+              data-testid="ehf-coefficient-card"
+              className="lg:col-span-6 courtside-card p-5 flex flex-col gap-3.5"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
+                    EHF Nation Coefficient
+                  </h3>
+                  <p className="text-[11.5px] text-[#525866] mt-0.5 leading-snug">
+                    5-year continental ranking. Deep Champions League &amp; European League runs lift your federation&apos;s allocation.
+                  </p>
+                </div>
+                {userEhfNation && (
+                  <span className="text-[11.5px] font-bold text-[#14161D] tabular-nums shrink-0">
+                    #{userEhfNation.rank} {userEhfNation.country} · {userEhfNation.slots.clSlots} CL + {userEhfNation.slots.euroLeagueSlots} EL
+                  </span>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-black/[0.06] text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
+                      <th className="py-1.5 pr-2 w-8">#</th>
+                      <th className="py-1.5 pr-2">Federation</th>
+                      <th className="py-1.5 px-2 text-right">Pts</th>
+                      <th className="py-1.5 px-2 text-right">Last Yr</th>
+                      <th className="py-1.5 pl-2 text-right">Euro Berths</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/[0.04] text-[12px] tabular-nums">
+                    {(() => {
+                      const topRows = ehfRankedNations.slice(0, 8);
+                      const hasUserInTop = topRows.some((r) => r.country === country.toUpperCase());
+                      const displayRows =
+                        hasUserInTop || !userEhfNation ? topRows : [...topRows.slice(0, 7), userEhfNation];
+                      return displayRows.map((row) => {
+                        const isUserNation = row.country === country.toUpperCase();
+                        return (
+                          <tr
+                            key={row.country}
+                            className={isUserNation ? 'bg-[#F6F5F1] font-bold text-[#14161D]' : 'text-[#374151]'}
+                          >
+                            <td className="py-2 pr-2 font-semibold text-[#525866]">{row.rank}</td>
+                            <td className="py-2 pr-2">
+                              <span className={isUserNation ? 'font-extrabold text-[#14161D]' : 'font-semibold'}>
+                                {row.label}
+                              </span>
+                              <span className="text-[10.5px] text-[#686D7B] ml-1.5">{row.country}</span>
+                            </td>
+                            <td className="py-2 px-2 text-right font-bold text-[#14161D]">
+                              {row.points.toFixed(1)}
+                            </td>
+                            <td
+                              className={`py-2 px-2 text-right font-semibold ${
+                                row.lastSeasonDelta > 0
+                                  ? 'text-emerald-700'
+                                  : row.lastSeasonDelta < 0
+                                  ? 'text-rose-700'
+                                  : 'text-[#686D7B]'
+                              }`}
+                            >
+                              {row.lastSeasonDelta > 0
+                                ? `+${row.lastSeasonDelta.toFixed(1)}`
+                                : row.lastSeasonDelta < 0
+                                ? row.lastSeasonDelta.toFixed(1)
+                                : '—'}
+                            </td>
+                            <td className="py-2 pl-2 text-right text-[11px] font-semibold text-[#525866] whitespace-nowrap">
+                              {row.slots.clSlots} CL · {row.slots.euroLeagueSlots} EL
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* RIVALRY LEDGER & ARENA FORTRESS RECORDS */}
+            <section
+              aria-label="Rivalry Ledger and Arena Fortress"
+              data-testid="club-legacy-records-card"
+              className="lg:col-span-6 courtside-card p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="flex flex-col gap-3.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[#14161D] tracking-tight">
+                      Rivalry Ledger &amp; Arena Fortress
+                    </h3>
+                    <p className="text-[11.5px] text-[#525866] mt-0.5 leading-snug">
+                      Multi-season derby head-to-head, home cauldron records &amp; club silverware history.
+                    </p>
+                  </div>
+                  <span className="text-[11.5px] font-bold text-[#14161D] shrink-0">
+                    {clubLegacyRecords.fortress.fortressTier}
+                  </span>
+                </div>
+
+                {/* Derby H2H + Arena Fortress Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-[18px] bg-[#FAF9F6] border border-black/[0.06] p-3.5 flex flex-col gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
+                      {clubLegacyRecords.rivalry.derbyName}
+                    </span>
+                    <div className="text-[14px] font-extrabold text-[#14161D] truncate">
+                      vs {clubLegacyRecords.rivalry.rivalName}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 pt-1 tabular-nums">
+                      <span className="text-[20px] font-extrabold text-[#14161D] leading-none">
+                        {clubLegacyRecords.rivalry.wins}–{clubLegacyRecords.rivalry.draws}–{clubLegacyRecords.rivalry.losses}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#525866]">
+                        {clubLegacyRecords.rivalry.dominanceLabel}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] text-[#686D7B]">
+                      All-time Derby W–D–L ({clubLegacyRecords.rivalry.totalClashes} played)
+                    </span>
+                  </div>
+
+                  <div className="rounded-[18px] bg-[#FAF9F6] border border-black/[0.06] p-3.5 flex flex-col gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#686D7B] truncate">
+                      {clubLegacyRecords.fortress.arenaName}
+                    </span>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-0.5 tabular-nums">
+                      <div>
+                        <span className="text-[10px] text-[#686D7B] block">Record Gate</span>
+                        <span className="text-[14px] font-extrabold text-[#14161D]">
+                          {formatNum(clubLegacyRecords.fortress.recordAttendance)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#686D7B] block">Peak Fill</span>
+                        <span className="text-[14px] font-extrabold text-[#14161D]">
+                          {clubLegacyRecords.fortress.peakUtilizationPct}%
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#686D7B] block">Unbeaten Home</span>
+                        <span className="text-[13px] font-bold text-[#14161D]">
+                          {clubLegacyRecords.fortress.longestHomeUnbeatenStreak > 0
+                            ? `${clubLegacyRecords.fortress.longestHomeUnbeatenStreak} games`
+                            : 'Season 1'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#686D7B] block">Home Win %</span>
+                        <span className="text-[13px] font-bold text-[#14161D]">
+                          {clubLegacyRecords.fortress.homeWinRatePct > 0
+                            ? `${clubLegacyRecords.fortress.homeWinRatePct}%`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Club Milestone Metrics */}
+                <div className="grid grid-cols-4 gap-2 text-center bg-[#F6F5F1] rounded-[16px] p-3 tabular-nums">
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#686D7B] block">Trophies</span>
+                    <span className="text-[16px] font-extrabold text-[#14161D]">{clubLegacyRecords.milestones.totalTrophies}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#686D7B] block">Europe</span>
+                    <span className="text-[16px] font-extrabold text-[#14161D]">{clubLegacyRecords.milestones.europeanTrophies}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#686D7B] block">Best Pos</span>
+                    <span className="text-[16px] font-extrabold text-[#14161D]">
+                      {clubLegacyRecords.milestones.bestLeagueFinish ? `#${clubLegacyRecords.milestones.bestLeagueFinish}` : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#686D7B] block">Best Pts</span>
+                    <span className="text-[16px] font-extrabold text-[#14161D]">
+                      {clubLegacyRecords.milestones.bestSeasonPoints > 0 ? clubLegacyRecords.milestones.bestSeasonPoints : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Iconic Nights Archive */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#686D7B]">
+                    Iconic Club Nights
+                  </span>
+                  {clubLegacyRecords.milestones.iconicNights.length > 0 ? (
+                    <div className="flex flex-col gap-1.5">
+                      {clubLegacyRecords.milestones.iconicNights.slice(0, 3).map((night) => (
+                        <div
+                          key={night.id}
+                          className="rounded-[12px] bg-[#FAF9F6] border border-black/[0.05] px-3 py-2 flex items-baseline justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[12px] font-bold text-[#14161D]">{night.title}</span>
+                            <span className="text-[11px] text-[#525866] ml-1.5">{night.detail}</span>
+                          </div>
+                          <span className="text-[11px] font-bold text-[#686D7B] tabular-nums shrink-0">
+                            {night.year}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[#525866] bg-[#FAF9F6] border border-black/[0.05] rounded-[12px] px-3 py-2.5">
+                      Win domestic titles, European trophies, or international podium medals to hang gilded rafter banners and etch iconic nights here.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       )}
     </div>

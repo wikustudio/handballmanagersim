@@ -805,3 +805,40 @@ test('resolveHostFanPalette prevents washed-out grey for white-primary clubs and
   assert.equal(scm.primaryHex.toUpperCase(), '#009036');
   assert.equal(scm.secondaryHex.toUpperCase(), '#E30613');
 });
+
+test('resolveDefaultArenaCustomConfig honors explicit empty-string color resets after JSON roundtrip', async () => {
+  const { resolveDefaultArenaCustomConfig } = await import('./arenaArchitecture');
+
+  // Barça has curated seat (#1D4ED8) and apron (#132248) overrides by default
+  const barcaDefaults = resolveDefaultArenaCustomConfig({ name: 'Barça' });
+  assert.equal(barcaDefaults.apronColorOverride, '#132248');
+  assert.equal(barcaDefaults.seatColorOverride, '#1D4ED8');
+
+  // When user clicks "Club"/"Auto" reset, we persist '' so JSON.stringify preserves the reset
+  const persistedCustom = JSON.parse(
+    JSON.stringify({
+      apronColorOverride: '',
+      seatColorOverride: '',
+      creaseColorOverride: '',
+    })
+  );
+  const afterReset = resolveDefaultArenaCustomConfig({
+    name: 'Barça',
+    arenaCustom: persistedCustom,
+  });
+  assert.equal(afterReset.apronColorOverride, '');
+  assert.equal(afterReset.seatColorOverride, '');
+  assert.equal(afterReset.creaseColorOverride, '');
+
+  const model = buildArenaArchitectureModel({
+    capacity: 7585,
+    attendance: 6800,
+    designId: 'club_heritage',
+    interiorId: 'mediterranean_palau',
+    clubColors: sampleColors,
+    customConfig: afterReset,
+  });
+  // Empty string falls back cleanly to club / design palette instead of resurrecting Barça's old curated override
+  assert.notEqual(model.resolvedApronHex, '#132248');
+});
+

@@ -16,7 +16,8 @@ import {
   SeatTier,
   SeatZone,
 } from '../utils/attendanceEngine';
-import { computeRichHandballFrame } from '../utils/courtPlayScenes';
+import { computeRichHandballFrame, LiveArenaEventCue } from '../utils/courtPlayScenes';
+import type { RafterBannerEntry } from '../engine/clubLegacyEngine';
 import { ActiveSponsorBrand } from '../utils/sponsorBranding';
 import {
   ArenaLifeAgent,
@@ -78,6 +79,12 @@ export interface Arena3DViewportProps {
   stakesBoost?: number;
   paused?: boolean;
   broadcastAccentHex?: string;
+  rafterBanners?: RafterBannerEntry[];
+  matchdayCall?: 'balanced' | 'powerplay_7v6' | 'press_321' | 'rally_crowd';
+  isDerby?: boolean;
+  opponentPlaystyleId?: string;
+  liveEventCue?: LiveArenaEventCue | null;
+  confettiActive?: boolean;
 }
 
 const COURT_LENGTH = 40;
@@ -161,6 +168,72 @@ function createToonGradientTexture(): THREE.DataTexture {
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural CanvasTexture for real Championship / EHF Rafter Banners.
+ */
+function createRafterBannerTexture(entry: RafterBannerEntry): THREE.CanvasTexture {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = entry.bgHex;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle vertical sheen stripe
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, 'rgba(0,0,0,0.22)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.12)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.22)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Gilded double border
+  ctx.strokeStyle = entry.trimHex;
+  ctx.lineWidth = 7;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(16, 16, w - 32, h - 32);
+
+  // Crest emblem diamond / star at upper center
+  ctx.fillStyle = entry.trimHex;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, 34);
+  ctx.lineTo(w / 2 + 16, 56);
+  ctx.lineTo(w / 2, 78);
+  ctx.lineTo(w / 2 - 16, 56);
+  ctx.closePath();
+  ctx.fill();
+
+  // Competition Title
+  ctx.fillStyle = entry.textHex;
+  ctx.font = '900 22px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(entry.title.slice(0, 9), w / 2, 118);
+
+  // Subtitle
+  ctx.fillStyle = entry.trimHex;
+  ctx.font = '800 13px system-ui, sans-serif';
+  ctx.fillText(entry.subtitle.slice(0, 10), w / 2, 146);
+
+  // Divider line
+  ctx.fillStyle = entry.trimHex;
+  ctx.fillRect(28, 166, w - 56, 3);
+
+  // Winning Year / Trophy Count
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 28px monospace';
+  ctx.fillText(entry.yearLabel.slice(0, 8), w / 2, 204);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1661,6 +1734,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       phaseOffset: number;
     }
     let showSpotlightRigs: ShowSpotlightRig[] = [];
+    interface ConfettiParticle {
+      baseX: number;
+      baseZ: number;
+      speedY: number;
+      driftX: number;
+      driftZ: number;
+      phase: number;
+      spinSpeed: number;
+    }
+    let confettiInst: THREE.InstancedMesh | null = null;
+    let confettiParticles: ConfettiParticle[] = [];
+    const confettiDummy = new THREE.Object3D();
     const ribbonBaseColor = new THREE.Color('#DF642A');
     const ribbonFlashColor = new THREE.Color('#FEF08A');
     const scratchColor = new THREE.Color();
@@ -1743,6 +1828,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       flashAnchors = [];
       ribbonGlowMatRef = null;
       showSpotlightRigs = [];
+      confettiInst = null;
+      confettiParticles = [];
       goalRigs = [];
       coachRigs = [];
       lifeTorsoInst = null;
@@ -4024,40 +4111,129 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         }
       }
 
-      // 8b. Championship Rafter Banners & Overhead Rigging Tension Cables
-      if (model.showRafterBanners) {
+      // 8b. Living Championship Rafter Banners (Tied to Club Silverware) & 3D Trophy Confetti Rig
+      {
         const isWrapBowl = isCurvedBowl || geomStyle === 'halo_dome';
         const bannerZ = backZSign * (isWrapBowl ? ringD * 0.36 : ringD * 0.44);
         const bannerY = Math.max(5.8, roofY - 1.35);
-        const bannerStepX = isWrapBowl ? 5.2 : 6.4;
-        const bannerLimit = model.capacity < 3500 ? 1 : 2;
-        const bannerScale = 0.72 + sizeRatio * 0.38;
+        const bannerScale = 0.76 + sizeRatio * 0.36;
         const goldMat = makeToonMat('#FACC15');
-        const bannerPriMat = makeToonMat(isNeutralVenue ? '#1E293B' : hostPrimary);
-        const bannerSecMat = makeToonMat(isNeutralVenue ? '#F59E0B' : hostSecondary);
 
-        for (let bi = -bannerLimit; bi <= bannerLimit; bi++) {
-          const bx = bi * bannerStepX;
-          const bGroup = new THREE.Group();
-          const cloth = new THREE.Mesh(
-            new THREE.BoxGeometry(2.1, 2.9, 0.1),
-            bi % 2 === 0 ? bannerPriMat : bannerSecMat
-          );
-          addInkEdges(cloth, 25, '#090D16', 0.8);
-          bGroup.add(cloth);
+        const liveBanners = !isNeutralVenue && Array.isArray(p.rafterBanners) ? p.rafterBanners : null;
+        let renderedBannerCount = 0;
 
-          const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 0.14), goldMat);
-          goldTrim.position.y = 1.45;
-          bGroup.add(goldTrim);
+        if (liveBanners !== null) {
+          // Hang ONLY earned club silverware banners — winning your first trophy visibly hangs your first banner!
+          const count = Math.min(liveBanners.length, model.capacity < 3500 ? 4 : 8);
+          const stepX = count > 5 ? 3.8 : isWrapBowl ? 4.8 : 5.6;
+          for (let i = 0; i < count; i++) {
+            const entry = liveBanners[i];
+            const bx = (i - (count - 1) / 2) * stepX;
+            const bGroup = new THREE.Group();
+            const bTex = createRafterBannerTexture(entry);
+            bTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+            const faceMat = new THREE.MeshBasicMaterial({ map: bTex });
+            const sideMat = makeToonMat(entry.bgHex);
+            const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.3, 0.1), [
+              sideMat,
+              sideMat,
+              sideMat,
+              sideMat,
+              faceMat,
+              faceMat,
+            ]);
+            addInkEdges(cloth, 25, '#090D16', 0.8);
+            bGroup.add(cloth);
 
-          const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), goldMat);
-          star.position.set(0, 0.1, 0.08 * -backZSign);
-          bGroup.add(star);
+            const goldBar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.55, 8), goldMat);
+            goldBar.rotation.z = Math.PI / 2;
+            goldBar.position.y = 1.72;
+            bGroup.add(goldBar);
 
-          bGroup.scale.setScalar(bannerScale);
-          bGroup.position.set(bx, bannerY, bannerZ);
-          stadiumGroup.add(bGroup);
+            const bottomTrim = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.16, 0.13), goldMat);
+            bottomTrim.position.y = -1.68;
+            bGroup.add(bottomTrim);
+
+            bGroup.scale.setScalar(bannerScale);
+            bGroup.position.set(bx, bannerY, bannerZ);
+            stadiumGroup.add(bGroup);
+            renderedBannerCount++;
+          }
+        } else if (model.showRafterBanners) {
+          // Neutral championship venue fallback banners
+          const bannerStepX = isWrapBowl ? 5.2 : 6.4;
+          const bannerLimit = model.capacity < 3500 ? 1 : 2;
+          const bannerPriMat = makeToonMat(isNeutralVenue ? '#1E293B' : hostPrimary);
+          const bannerSecMat = makeToonMat(isNeutralVenue ? '#F59E0B' : hostSecondary);
+
+          for (let bi = -bannerLimit; bi <= bannerLimit; bi++) {
+            const bx = bi * bannerStepX;
+            const bGroup = new THREE.Group();
+            const cloth = new THREE.Mesh(
+              new THREE.BoxGeometry(2.1, 2.9, 0.1),
+              bi % 2 === 0 ? bannerPriMat : bannerSecMat
+            );
+            addInkEdges(cloth, 25, '#090D16', 0.8);
+            bGroup.add(cloth);
+
+            const goldTrim = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, 0.14), goldMat);
+            goldTrim.position.y = 1.45;
+            bGroup.add(goldTrim);
+
+            const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), goldMat);
+            star.position.set(0, 0.1, 0.08 * -backZSign);
+            bGroup.add(star);
+
+            bGroup.scale.setScalar(bannerScale);
+            bGroup.position.set(bx, bannerY, bannerZ);
+            stadiumGroup.add(bGroup);
+            renderedBannerCount++;
+          }
         }
+
+        renderer.domElement.dataset.rafterCount = String(renderedBannerCount);
+        renderer.domElement.dataset.venueName = p.venueName || '';
+
+        // Zero-GC 3D Trophy Confetti InstancedMesh (activated on trophy wins / celebration bursts)
+        const confettiCount = 140;
+        const confGeo = new THREE.PlaneGeometry(0.34, 0.18);
+        const confMat = new THREE.MeshBasicMaterial({
+          color: '#FFFFFF',
+          side: THREE.DoubleSide,
+        });
+        const inst = new THREE.InstancedMesh(confGeo, confMat, confettiCount);
+        inst.frustumCulled = false;
+        inst.visible = false;
+        const paletteHex = ['#FACC15', '#FEF08A', hostPrimary, hostSecondary, '#FFFFFF'];
+        const tmpColor = new THREE.Color();
+        const particles: ConfettiParticle[] = [];
+        for (let ci = 0; ci < confettiCount; ci++) {
+          const seedA = Math.sin(ci * 12.9898) * 43758.5453;
+          const r1 = seedA - Math.floor(seedA);
+          const seedB = Math.sin(ci * 78.233 + 1.7) * 43758.5453;
+          const r2 = seedB - Math.floor(seedB);
+          const seedC = Math.sin(ci * 39.425 + 4.1) * 43758.5453;
+          const r3 = seedC - Math.floor(seedC);
+          particles.push({
+            baseX: (r1 - 0.5) * (COURT_LENGTH * 0.92),
+            baseZ: (r2 - 0.5) * (COURT_WIDTH * 0.92),
+            speedY: 1.9 + r3 * 2.1,
+            driftX: (r2 - 0.5) * 1.4,
+            driftZ: (r1 - 0.5) * 1.4,
+            phase: r3 * Math.PI * 2,
+            spinSpeed: 3.2 + r1 * 5.0,
+          });
+          confettiDummy.position.set(0, -10, 0);
+          confettiDummy.updateMatrix();
+          inst.setMatrixAt(ci, confettiDummy.matrix);
+          tmpColor.set(paletteHex[ci % paletteHex.length]);
+          inst.setColorAt(ci, tmpColor);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        stadiumGroup.add(inst);
+        confettiInst = inst;
+        confettiParticles = particles;
       }
 
       // Sleek thin stadium overhead camera/rigging tension cables across upper bowl
@@ -5238,7 +5414,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         isSimulatingLive: p.isSimulatingLive,
         attendanceRatio: attRatio,
         stakesBoost: p.stakesBoost ?? 0.14,
+        matchdayCall: p.matchdayCall,
+        isDerby: p.isDerby,
+        opponentPlaystyleId: p.opponentPlaystyleId,
+        liveEventCue: p.liveEventCue,
       });
+
+      renderer.domElement.dataset.tacticCall = p.matchdayCall || 'balanced';
+      renderer.domElement.dataset.derby = p.isDerby ? 'true' : 'false';
+      renderer.domElement.dataset.eventCue = p.liveEventCue || 'none';
 
       const mapU = (u: number) => u * (COURT_LENGTH / 2);
       const mapV = (v: number) => v * (COURT_WIDTH / 2);
@@ -5404,6 +5588,32 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         } else {
           sr.mat.opacity = 0;
           sr.group.visible = false;
+        }
+      }
+
+      // 3D Trophy Confetti Cascade during Championship / Cup Victory!
+      if (confettiInst && confettiParticles.length > 0) {
+        const showConfetti = Boolean(p.confettiActive || p.liveEventCue === 'trophy_win');
+        confettiInst.visible = showConfetti;
+        if (showConfetti) {
+          const dropCeiling = 13.5;
+          for (let ci = 0; ci < confettiParticles.length; ci++) {
+            const cp = confettiParticles[ci];
+            const fallSpan = ((elapsedSec * cp.speedY + cp.phase * 2.1) % dropCeiling);
+            const y = dropCeiling - fallSpan + 0.35;
+            const swayX = cp.baseX + Math.sin(elapsedSec * 2.2 + cp.phase) * 1.15 + cp.driftX;
+            const swayZ = cp.baseZ + Math.cos(elapsedSec * 1.9 + cp.phase) * 1.05 + cp.driftZ;
+            confettiDummy.position.set(swayX, y, swayZ);
+            confettiDummy.rotation.set(
+              elapsedSec * cp.spinSpeed + cp.phase,
+              elapsedSec * (cp.spinSpeed * 0.7),
+              Math.sin(elapsedSec * 3 + cp.phase) * 0.8
+            );
+            confettiDummy.scale.setScalar(1.0);
+            confettiDummy.updateMatrix();
+            confettiInst.setMatrixAt(ci, confettiDummy.matrix);
+          }
+          confettiInst.instanceMatrix.needsUpdate = true;
         }
       }
 
@@ -5699,8 +5909,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       pollTimerId = window.setTimeout(poll, 16);
     };
 
+    let needsRedrawOnResume = false;
     const drawSingleFrame = (forceCrowd = false) => {
       if (disposed) return;
+      needsRedrawOnResume = false;
       const now = performance.now();
       const dt = Math.min(0.05, (now - prevMs) / 1000);
       prevMs = now;
@@ -5723,11 +5935,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     };
 
     const requestRender = (forceCrowd = false) => {
-      if (disposed || renderQueued) return;
+      if (disposed) return;
+      if (renderQueued) {
+        if (forceCrowd) needsRedrawOnResume = true;
+        return;
+      }
       renderQueued = true;
       rafId = requestAnimationFrame(() => {
         renderQueued = false;
-        drawSingleFrame(forceCrowd);
+        drawSingleFrame(forceCrowd || needsRedrawOnResume);
         if (transitionActive) {
           requestRender();
         }
@@ -5770,6 +5986,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       if (!loopRunning) {
         prevMs = performance.now();
         loop();
+      } else if (needsRedrawOnResume) {
+        requestRender(true);
       }
     };
 
@@ -5785,6 +6003,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             resumeLoopIfNeeded();
           } else {
             loopRunning = false;
+            renderQueued = false;
             cancelAnimationFrame(rafId);
             clearTimeout(pollTimerId);
           }
@@ -5800,6 +6019,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         resumeLoopIfNeeded();
       } else {
         loopRunning = false;
+        renderQueued = false;
         cancelAnimationFrame(rafId);
         clearTimeout(pollTimerId);
       }
@@ -5831,20 +6051,25 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         activeCamera.lookAt(controls.target);
         if (controls.enabled) controls.update();
       }
-      if (
-        !isLoopPaused() &&
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else if (
         (!propsRef.current.isEmptyInfrastructure || propsRef.current.showCrowd) &&
         !loopRunning
       ) {
         loop();
-      } else if (!isLoopPaused()) {
-        requestRender();
+      } else {
+        requestRender(true);
       }
     };
     rebuildPlayersRef.current = () => {
       buildPlayersAndBall();
       updateMatchAnimation((performance.now() - startMs) / 1000);
-      if (!isLoopPaused()) requestRender();
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else {
+        requestRender();
+      }
     };
     updateJumbotronScoreRef.current = () => {
       const p = propsRef.current;
@@ -5859,13 +6084,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         accentHex: p.broadcastAccentHex,
       });
       jumbotronTexture.needsUpdate = true;
-      if (!loopRunning && !isLoopPaused()) {
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else if (!loopRunning) {
         requestRender();
       }
     };
     syncPausedStateRef.current = (paused: boolean) => {
       if (paused) {
         loopRunning = false;
+        renderQueued = false;
         cancelAnimationFrame(rafId);
         clearTimeout(pollTimerId);
       } else {
@@ -5999,6 +6227,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   }, []);
 
   const sponsorSig = props.sponsors.map((s) => s.name).join('|');
+  const rafterBannerSig = Array.isArray(props.rafterBanners)
+    ? props.rafterBanners.map((b) => `${b.tier}:${b.yearLabel}`).join('|')
+    : 'default';
   useEffect(() => {
     rebuildStadiumRef.current?.();
   }, [
@@ -6047,6 +6278,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.broadcastAccentHex,
     props.kitMakerLabel,
     sponsorSig,
+    rafterBannerSig,
   ]);
 
   // Fast <0.2ms in-place Canvas2D jumbotron score repaint (never rebuilds 3D stadium geometry)

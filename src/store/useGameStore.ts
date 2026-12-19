@@ -30,6 +30,17 @@ import {
     getInitialProspectCommitment,
     processYouthAcademyOffseason,
 } from '../engine/youthAcademyEngine';
+import type {
+    HomecomingAlumniOffer,
+    InternationalWindowChoice,
+    NationalTeamCampaignResult,
+    PreAgreedSigningOffer,
+} from '../engine/handballWorldEngine';
+import {
+    initializeEhfCoefficients,
+    updateEhfCoefficientsForSeason,
+    type ArenaNamingAuctionOffer,
+} from '../engine/clubLegacyEngine';
 
 export const getInitialBoardExpectations = (club?: Club, worldClubsArg: Record<string, Club> = {}) => {
     const cClub = club || defaultFallbackClub;
@@ -256,6 +267,14 @@ const initialState: GameState = {
     pendingPostSeasonPressureMoment: null,
     pressureSecondHalfMod: null,
     matchdayCall: 'balanced',
+    winterBreakChoiceYear: undefined,
+    winterBreakChoiceId: undefined,
+    winterBreakChoiceLabel: undefined,
+    winterBreakSecondHalfOvrMod: 0,
+    nationalTeamCampaigns: [],
+    pendingPreAgreedSignings: [],
+    claimedHomecomingAlumniIds: [],
+    ehfCoefficients: initializeEhfCoefficients('GER'),
     namingRightsDeal: null,
     kitMakerDeal: null,
     lang: 'en'
@@ -339,6 +358,12 @@ interface GameStore extends GameState {
     setHeadCoachArchetype: (archetype: 'Youth Developer' | 'Scout' | 'Continental Legend' | 'Tactician' | 'Motivator' | 'Standard') => void;
     setDirectorArchetype: (archetype: 'Scout / Youth Developer' | 'Financial Mogul' | 'Brand Ambassador' | 'Standard') => void;
     setClubVision: (vision: any) => void;
+    applyWinterInternationalChoice: (choice: InternationalWindowChoice) => { success: boolean; message: string };
+    recordNationalTeamCampaign: (result: NationalTeamCampaignResult) => { success: boolean; message: string };
+    signPreAgreedPlayer: (offer: PreAgreedSigningOffer) => { success: boolean; message: string };
+    signAlumniHomecoming: (offer: HomecomingAlumniOffer) => { success: boolean; message: string };
+    signArenaNamingRightsOffer: (offer: ArenaNamingAuctionOffer) => { success: boolean; message: string };
+    preserveHistoricArenaName: () => { success: boolean; message: string };
 }
 
 export const useGameStore = create<GameStore>()(persist((set, get) => ({
@@ -538,6 +563,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             pendingPostSeasonPressureMoment: null,
             pressureSecondHalfMod: null,
             matchdayCall: 'balanced',
+            winterBreakChoiceYear: undefined,
+            winterBreakChoiceId: undefined,
+            winterBreakChoiceLabel: undefined,
+            winterBreakSecondHalfOvrMod: 0,
+            nationalTeamCampaigns: [],
+            pendingPreAgreedSignings: [],
+            claimedHomecomingAlumniIds: [],
+            ehfCoefficients: initializeEhfCoefficients(freshClub?.country || 'GER'),
             boardRoadmap: generateBoardRoadmap(freshClub, startYear, []),
             ...getInitialBoardExpectations(freshClub, {})
         });
@@ -910,6 +943,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             seasonSponsorDealsYear: r.year,
             namingRightsDeal: null,
             kitMakerDeal: null,
+            supercupPlayedYear: undefined,
             pendingSupercupTrophies: undefined,
             lockedSupercupMatch: undefined,
             stadiumExpandedThisSeason: 0,
@@ -936,6 +970,11 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             winterBreakTournamentName: '',
             winterBreakTournamentStory: '',
             winterBreakPlayersInvolved: 0,
+            winterBreakChoiceYear: undefined,
+            winterBreakChoiceId: undefined,
+            winterBreakChoiceLabel: undefined,
+            winterBreakSecondHalfOvrMod: 0,
+            claimedHomecomingAlumniIds: [],
             regionalToursThisSeason: 0,
             brandCampaignsThisSeason: 0,
             teamBondingThisSeason: 0,
@@ -3002,13 +3041,18 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
           isHome: true,
           isDerby: isSameTier && Boolean(rivalClub),
         });
+        const activeWinterBreakOvrMod =
+          state.winterBreakChoiceYear === state.year ? (state.winterBreakSecondHalfOvrMod || 0) : 0;
         const simulationClub = {
           ...club,
           baseOvr: Math.max(
             30,
             Math.min(
               state.maxOvrCap || 100,
-              club.baseOvr + (activePressureMod?.ovrEffect || 0) + Math.round(activeCallMod.ovrDelta)
+              club.baseOvr +
+                (activePressureMod?.ovrEffect || 0) +
+                Math.round(activeCallMod.ovrDelta) +
+                Math.round(activeWinterBreakOvrMod)
             )
           )
         };
@@ -4457,6 +4501,62 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
 
         const homeMatchesPlayed = Math.max(1, Math.round(S / 2));
 
+        const nextSeasonYear = state.year + 1;
+        const existingPreAgreed = Array.isArray(state.pendingPreAgreedSignings)
+            ? state.pendingPreAgreedSignings
+            : [];
+        const duePreAgreed = existingPreAgreed.filter(
+            (p) => p && String(p.clubId) === String(club.id) && p.arrivalYear <= nextSeasonYear
+        );
+        const remainingPreAgreed = existingPreAgreed.filter(
+            (p) => !duePreAgreed.includes(p)
+        );
+        if (duePreAgreed.length > 0) {
+            for (const arrival of duePreAgreed) {
+                const prevOvr = club.baseOvr;
+                const nextOvr = Math.min(state.maxOvrCap || 100, prevOvr + Math.max(1, arrival.ovrGain || 2));
+                const actualGain = Math.max(0, nextOvr - prevOvr);
+                club.baseOvr = nextOvr;
+                club.squadSize = Math.min(22, (club.squadSize || 18) + 1);
+                if (actualGain > 0) {
+                    localOvrHistory.unshift({
+                        id: Math.random().toString(36).substring(7),
+                        season: nextSeasonYear,
+                        change: actualGain,
+                        reason: `Pre-Agreed Arrival: ${arrival.label}`,
+                        reasonDe: `Vorvertrags-Neuzugang: ${arrival.label}`,
+                    });
+                }
+                extraNotifications.unshift({
+                    id: `preagreed-arrival-${arrival.id}-${nextSeasonYear}`,
+                    type: 'celebration',
+                    title: 'PRE-AGREED SIGNING ARRIVED',
+                    message: `${arrival.label} has officially joined ${club.name} for the ${nextSeasonYear} campaign (+${actualGain} OVR). Planning 12 months ahead pays off!`,
+                    read: false,
+                });
+            }
+        }
+
+        const ehfUpdate = updateEhfCoefficientsForSeason(state.ehfCoefficients, {
+            userCountry: club.country || 'GER',
+            year: state.year,
+            wonCL: Boolean(trophiesThisYear.cl),
+            wonEuro: Boolean(trophiesThisYear.el || trophiesThisYear.ecl),
+            reachedClFinal: Boolean(trophiesThisYear.cl || state.cupRunResults?.cl_final !== undefined),
+            reachedClSf: Boolean(state.euroQualifiedForSf && euroStatus === 'CL'),
+            reachedEuroSf: Boolean(state.euroQualifiedForSf && euroStatus !== 'CL'),
+            userTier: playedTier,
+        });
+        if (ehfUpdate.gainedClSlot) {
+            extraNotifications.unshift({
+                id: `ehf-slot-gain-${state.year}`,
+                type: 'celebration',
+                title: 'EHF COEFFICIENT BREAKTHROUGH!',
+                message: `Your European points lifted ${(club.country || 'GER').toUpperCase()} to #${ehfUpdate.newRank} in the EHF Nation Ranking — unlocking an extra Champions League slot for your league!`,
+                read: false,
+            });
+        }
+
         const ue = {
             ...state,
             rebuildWageDiscountSeasons: remainingRebuildWageDiscount,
@@ -4469,11 +4569,14 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             performanceDealResult,
             euroStatus,
             reputation: rep,
-            year: state.year + 1,
+            year: nextSeasonYear,
             ovrHistory: localOvrHistory.slice(0, 50),
             cupRunResults: (state.cupRunResults || []).filter(r => r && (r.won || r.year >= state.year - 1)),
             budget: budget + roadmapCashBonus,
             club: { ...club, currentBudget: budget + roadmapCashBonus, stockPrice: updatedStockPrice },
+            pendingPreAgreedSignings: remainingPreAgreed,
+            ehfCoefficients: ehfUpdate.nextTable,
+            winterBreakSecondHalfOvrMod: 0,
             youthPipeline: pipeline,
             youthDepartureLog: updatedYouthDepartureLog,
             totals: {
@@ -6328,7 +6431,318 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             skillPoints: (state.skillPoints || 0) - cost,
             notifications: [...(state.notifications || []), { id: Math.random().toString(), type: 'info', title: 'CLUB VISION UPDATED', message: `Club board identity restructured to: ${vision}.`, read: false }]
         };
-    })
+    }),
+    applyWinterInternationalChoice: (choice) => {
+        const state = get();
+        if (state.winterBreakChoiceYear === state.year) {
+            return { success: false, message: 'January international strategy already locked in for this season.' };
+        }
+        const country = state.club.country || 'GER';
+        const cost = choice.budgetDelta < 0 ? Math.abs(choice.budgetDelta) : 0;
+        const creditLimit = getCreditLimit(state.club.tier || 1, country);
+        if (cost > 0 && state.budget + creditLimit < cost) {
+            return { success: false, message: `Insufficient funds for ${choice.label} (${formatMoney(cost, country)} required).` };
+        }
+        const nextBudget = state.budget + choice.budgetDelta;
+        const prevOvr = state.club.baseOvr || 60;
+        const nextOvr = Math.max(30, Math.min(state.maxOvrCap || 100, prevOvr + choice.ovrDelta));
+        const actualOvrDelta = nextOvr - prevOvr;
+        const nextMorale = Math.max(15, Math.min(100, (state.club.morale ?? 75) + choice.moraleDelta));
+        const nextRep = Math.max(1, Math.min(100, (state.reputation ?? 50) + choice.repDelta));
+        const updatedClub = {
+            ...state.club,
+            baseOvr: nextOvr,
+            morale: nextMorale,
+            currentBudget: nextBudget,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                baseOvr: nextOvr,
+                morale: nextMorale,
+            },
+        };
+        const nextOvrHistory = actualOvrDelta !== 0
+            ? [
+                {
+                    id: Math.random().toString(36).substring(7),
+                    season: state.year,
+                    change: actualOvrDelta,
+                    reason: `January Window: ${choice.label}`,
+                    reasonDe: `Januar-Pause: ${choice.label}`,
+                },
+                ...(state.ovrHistory || []),
+            ].slice(0, 30)
+            : (state.ovrHistory || []);
+
+        set({
+            budget: nextBudget,
+            reputation: nextRep,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            ovrHistory: nextOvrHistory,
+            winterBreakChoiceYear: state.year,
+            winterBreakChoiceId: choice.id,
+            winterBreakChoiceLabel: choice.label,
+            winterBreakSecondHalfOvrMod: choice.secondHalfOvrMod,
+            winterBreakOvrChange: actualOvrDelta,
+            notifications: [
+                {
+                    id: `winter-choice-${state.year}-${choice.id}`,
+                    type: 'info',
+                    title: 'JANUARY BREAK PLAN EXECUTED',
+                    message: `${choice.label}: ${choice.impactLabel}.`,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: `${choice.label} executed.` };
+    },
+    recordNationalTeamCampaign: (result) => {
+        const state = get();
+        const existing = Array.isArray(state.nationalTeamCampaigns) ? state.nationalTeamCampaigns : [];
+        if (existing.some((c) => c.year === result.year)) {
+            return { success: false, message: 'You have already coached a National Team campaign this January.' };
+        }
+        const catchment = getClubCatchmentCeiling(state.club, state);
+        const currentFans = state.club.fanBase || 1000;
+        const nextFans = Math.min(Math.max(catchment.maxCeiling, currentFans), currentFans + result.fanDelta);
+        const nextRep = Math.max(1, Math.min(100, (state.reputation ?? 50) + result.repDelta));
+        const nextImpact = Math.max(0, Math.min(100, (state.clubImpactScore ?? 50) + result.impactDelta));
+        const updatedClub = {
+            ...state.club,
+            fanBase: nextFans,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                fanBase: nextFans,
+            },
+        };
+        set({
+            reputation: nextRep,
+            clubImpactScore: nextImpact,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            nationalTeamCampaigns: [
+                {
+                    year: result.year,
+                    tournament: result.tournament,
+                    country: result.country,
+                    finish: result.finish,
+                    medal: result.medal,
+                },
+                ...existing,
+            ],
+            notifications: [
+                {
+                    id: `nt-campaign-${result.year}`,
+                    type: result.medal ? 'celebration' : 'info',
+                    title: result.headline,
+                    message: result.summary,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: result.headline };
+    },
+    signPreAgreedPlayer: (offer) => {
+        const state = get();
+        const existing = Array.isArray(state.pendingPreAgreedSignings) ? state.pendingPreAgreedSignings : [];
+        const alreadyBooked = existing.some(
+            (p) => String(p.clubId) === String(state.club.id) && p.arrivalYear === offer.arrivalYear
+        );
+        if (alreadyBooked) {
+            return { success: false, message: `You have already locked in a pre-agreed signing for ${offer.arrivalYear}.` };
+        }
+        const country = state.club.country || 'GER';
+        const creditLimit = getCreditLimit(state.club.tier || 1, country);
+        if (state.budget + creditLimit < offer.discountedCost) {
+            return { success: false, message: `Insufficient funds to pre-agree ${offer.label} (${formatMoney(offer.discountedCost, country)} required).` };
+        }
+        const nextBudget = state.budget - offer.discountedCost;
+        set({
+            budget: nextBudget,
+            transferSpend: (state.transferSpend || 0) + offer.discountedCost,
+            club: { ...state.club, currentBudget: nextBudget },
+            pendingPreAgreedSignings: [
+                ...existing,
+                {
+                    id: offer.id,
+                    clubId: state.club.id,
+                    clubName: state.club.name,
+                    arrivalYear: offer.arrivalYear,
+                    costPaid: offer.discountedCost,
+                    ovrGain: offer.ovrGain,
+                    label: offer.label,
+                    profileTag: offer.profileTag,
+                },
+            ],
+            notifications: [
+                {
+                    id: `preagreed-book-${offer.id}`,
+                    type: 'success',
+                    title: `PRE-AGREED FOR ${offer.arrivalYear}`,
+                    message: `Signed ${offer.label} (${offer.profileTag}) 12 months in advance at a ${offer.discountPct}% discount (${formatMoney(offer.discountedCost, country)}). Arrives automatically next summer (+${offer.ovrGain} OVR, zero wages this season).`,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: `Pre-agreed ${offer.label} for ${offer.arrivalYear} (+${offer.ovrGain} OVR next summer).` };
+    },
+    signAlumniHomecoming: (offer) => {
+        const state = get();
+        const claimed = Array.isArray(state.claimedHomecomingAlumniIds) ? state.claimedHomecomingAlumniIds : [];
+        if (claimed.includes(offer.record.id)) {
+            return { success: false, message: `${offer.record.prospectName} has already returned home.` };
+        }
+        if ((state.club.squadSize || 18) >= 22) {
+            return { success: false, message: 'Squad is at maximum capacity (22 players).' };
+        }
+        const country = state.club.country || 'GER';
+        const creditLimit = getCreditLimit(state.club.tier || 1, country);
+        if (state.budget + creditLimit < offer.cost) {
+            return { success: false, message: `Insufficient funds for homecoming fee (${formatMoney(offer.cost, country)} required).` };
+        }
+        const nextBudget = state.budget - offer.cost;
+        const prevOvr = state.club.baseOvr || 60;
+        const nextOvr = Math.min(state.maxOvrCap || 100, prevOvr + offer.ovrGain);
+        const actualGain = Math.max(0, nextOvr - prevOvr);
+        const nextMorale = Math.min(100, (state.club.morale ?? 75) + offer.moraleBoost);
+        const catchment = getClubCatchmentCeiling(state.club, state);
+        const currentFans = state.club.fanBase || 1000;
+        const nextFans = Math.min(Math.max(catchment.maxCeiling, currentFans), currentFans + offer.fanBoost);
+        const updatedClub = {
+            ...state.club,
+            baseOvr: nextOvr,
+            squadSize: Math.min(22, (state.club.squadSize || 18) + 1),
+            morale: nextMorale,
+            fanBase: nextFans,
+            currentBudget: nextBudget,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                baseOvr: nextOvr,
+                squadSize: updatedClub.squadSize,
+                morale: nextMorale,
+                fanBase: nextFans,
+            },
+        };
+        set({
+            budget: nextBudget,
+            transferSpend: (state.transferSpend || 0) + offer.cost,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            claimedHomecomingAlumniIds: [...claimed, offer.record.id],
+            signingOvrGainThisSeason: ((state as any).signingOvrGainThisSeason || 0) + actualGain,
+            ovrHistory: actualGain > 0
+                ? [
+                    {
+                        id: Math.random().toString(36).substring(7),
+                        season: state.year,
+                        change: actualGain,
+                        reason: `Alumni Homecoming: ${offer.record.prospectName}`,
+                        reasonDe: `Eigengewächs-Rückkehr: ${offer.record.prospectName}`,
+                    },
+                    ...(state.ovrHistory || []),
+                ].slice(0, 30)
+                : (state.ovrHistory || []),
+            notifications: [
+                {
+                    id: `alumni-homecoming-${offer.record.id}`,
+                    type: 'celebration',
+                    title: 'ACADEMY HOMECOMING SIGNED',
+                    message: `${offer.record.prospectName} (${offer.record.position}) returns from ${offer.record.destinationClub} at a ${offer.discountPct}% loyalty discount! (+${actualGain} OVR, +${offer.moraleBoost} Morale).`,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: `${offer.record.prospectName} returns home (+${actualGain} OVR, +${offer.moraleBoost} Morale)!` };
+    },
+    signArenaNamingRightsOffer: (offer) => {
+        const state = get();
+        const country = state.club.country || 'GER';
+        const nextBudget = state.budget + offer.upfrontBonus;
+        const nextMorale = Math.max(20, Math.min(100, (state.club.morale ?? 80) + offer.ultrasMoraleDelta));
+        const nextRep = Math.max(0, Math.min(100, (state.reputation ?? 50) + offer.reputationDelta));
+        const updatedClub = {
+            ...state.club,
+            customArenaName: offer.arenaName,
+            morale: nextMorale,
+            currentBudget: nextBudget,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                customArenaName: offer.arenaName,
+                morale: nextMorale,
+            },
+        };
+        set({
+            budget: nextBudget,
+            reputation: nextRep,
+            namingRightsDeal: offer.deal,
+            sponsorIncome: (state.sponsorIncome || 0) + offer.upfrontBonus,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            notifications: [
+                {
+                    id: `naming-auction-${offer.id}-${Date.now()}`,
+                    type: offer.ultrasMoraleDelta < -5 ? 'warning' : 'success',
+                    title: `ARENA RENAMED: ${offer.arenaName.toUpperCase()}`,
+                    message: `Signed 3-year naming rights with ${offer.brandName} (+${formatMoney(offer.upfrontBonus, country)} upfront, ${formatMoney(offer.annualPayout, country)}/yr). 3D court & signage updated${offer.ultrasMoraleDelta < 0 ? ` (${offer.ultrasMoraleDelta} Ultras Morale)` : ` (+${offer.ultrasMoraleDelta} Morale)`}.`,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return {
+            success: true,
+            message: `Arena renamed to ${offer.arenaName} (+${formatMoney(offer.upfrontBonus, country)} upfront).`,
+        };
+    },
+    preserveHistoricArenaName: () => {
+        const state = get();
+        const nextMorale = Math.min(100, (state.club.morale ?? 80) + 4);
+        const updatedClub = {
+            ...state.club,
+            customArenaName: undefined,
+            morale: nextMorale,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                customArenaName: undefined,
+                morale: nextMorale,
+            },
+        };
+        set({
+            namingRightsDeal: null,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            notifications: [
+                {
+                    id: `naming-preserve-${Date.now()}`,
+                    type: 'success',
+                    title: 'HISTORIC ARENA NAME PRESERVED',
+                    message: 'Standing terrace Ultras salute the club for protecting its heritage venue name (+4 Morale).',
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: 'Historic arena name restored (+4 Ultras Morale).' };
+    },
 }), {
     name: 'handball-manager-storage',
     storage: createJSONStorage(() => {

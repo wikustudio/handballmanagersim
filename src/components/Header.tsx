@@ -12,6 +12,12 @@ import { FeedbackType } from '../utils/crashReporter';
 import { useGameStore } from '../store/useGameStore';
 import { CourtsideNavTab } from './CourtsideWorkspace';
 import { buildNotificationBellFeed } from '../utils/notificationFeed';
+import {
+  isArenaAudioEnabled,
+  subscribeArenaAudio,
+  toggleArenaAudio,
+  playCrowdClap,
+} from '../utils/handballAudio';
 
 interface HeaderProps {
   onShowLeaderboard?: () => void;
@@ -63,6 +69,9 @@ export const Header: React.FC<HeaderProps> = ({
   const [feedbackInitialType, setFeedbackInitialType] = useState<FeedbackType | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [arenaAudioOn, setArenaAudioOn] = useState<boolean>(() => isArenaAudioEnabled());
+
+  useEffect(() => subscribeArenaAudio(setArenaAudioOn), []);
   const menuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -282,6 +291,29 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Procedural Arena Soundscape Toggle */}
+                <button
+                  type="button"
+                  data-testid="arena-audio-toggle"
+                  aria-pressed={arenaAudioOn}
+                  aria-label={arenaAudioOn ? 'Mute arena soundscape' : 'Unmute arena soundscape'}
+                  title={arenaAudioOn ? 'Arena Sound On (Click to Mute)' : 'Arena Sound Muted (Click to Enable)'}
+                  onClick={() => {
+                    const next = toggleArenaAudio();
+                    if (next) playCrowdClap(0.35);
+                  }}
+                  className={`w-[40px] h-[40px] xl:w-[38px] xl:h-[38px] rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 touch-manipulation ${
+                    arenaAudioOn
+                      ? 'bg-white hover:bg-[#F7F6F2] border-black/[0.05] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-[#14161D]'
+                      : 'bg-[#F3F1EC] hover:bg-[#E7E4DC] border-black/[0.06] text-[#686D7B]'
+                  }`}
+                >
+                  <i
+                    aria-hidden="true"
+                    className={`fas ${arenaAudioOn ? 'fa-volume-high' : 'fa-volume-xmark'} text-[13px]`}
+                  />
+                </button>
 
                 {/* Notification Center Bell (Latest 5 Popups + Missed Important Updates) */}
                 <div className="relative" ref={notifRef}>

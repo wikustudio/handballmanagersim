@@ -812,10 +812,11 @@ export function resolveDefaultArenaCustomConfig(club?: {
   if (original?.seatColorOverride) base.seatColorOverride = original.seatColorOverride;
   if (original?.apronColorOverride) base.apronColorOverride = original.apronColorOverride;
   if (original?.creaseColorOverride) base.creaseColorOverride = original.creaseColorOverride;
-  return {
+  const merged: ArenaVenueCustomConfig = {
     ...base,
     ...(club?.arenaCustom || {}),
   };
+  return merged;
 }
 
 export function resolveDefaultArenaFeatures(club?: {

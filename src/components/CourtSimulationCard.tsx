@@ -32,6 +32,9 @@ import {
   resolveMatchdayCallSpec,
   resolveMatchdayStakesContext,
 } from '../utils/matchdayEngagement';
+import { getClubPlaystyle, resolveDerbyInfo } from '../engine/handballWorldEngine';
+import { buildRafterBannerEntries } from '../engine/clubLegacyEngine';
+import { playCrowdClap } from '../utils/handballAudio';
 
 export type CourtCameraMode = ArenaCameraMode;
 
@@ -120,6 +123,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const [localShowCrowd, setLocalShowCrowd] = useState(false);
   const [infraCrowdRatio, setInfraCrowdRatio] = useState<number>(1.0);
   const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const effectiveShowCrowd =
     variant === 'infrastructure'
@@ -484,6 +488,54 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const scoreHome = effectiveIsHomeGame ? liveUserScore : liveOppScore;
   const scoreVisitor = effectiveIsHomeGame ? liveOppScore : liveUserScore;
 
+  const rafterBanners = useMemo(
+    () =>
+      buildRafterBannerEntries({
+        trophies: simState?.trophies,
+        pendingSupercupTrophies: simState?.pendingSupercupTrophies,
+        history: simState?.history,
+        clubId: club?.id ?? analytics.clubId,
+        clubName: club?.name || analytics.clubFullName,
+        hostPrimaryHex: venueContext.hostPrimaryHex,
+        maxBanners: 8,
+      }),
+    [
+      simState?.trophies,
+      simState?.pendingSupercupTrophies,
+      simState?.history,
+      club?.id,
+      club?.name,
+      analytics.clubId,
+      analytics.clubFullName,
+      venueContext.hostPrimaryHex,
+    ]
+  );
+
+  const featuredOppPlaystyle = useMemo(
+    () => getClubPlaystyle(analytics.featuredMatch.opponentName || '', club?.country || 'GER'),
+    [analytics.featuredMatch.opponentName, club?.country]
+  );
+
+  const featuredDerby = useMemo(
+    () =>
+      resolveDerbyInfo({
+        clubName: analytics.clubFullName,
+        opponentName: analytics.featuredMatch.opponentName || '',
+        rivalClubName: simState?.rivalClubName,
+      }),
+    [analytics.clubFullName, analytics.featuredMatch.opponentName, simState?.rivalClubName]
+  );
+
+  const handleSelectMatchdayCall = useCallback(
+    (callId: MatchdayCallId) => {
+      onSelectMatchdayCall?.(callId);
+      if (callId === 'rally_crowd') {
+        playCrowdClap(0.55);
+      }
+    },
+    [onSelectMatchdayCall]
+  );
+
   if (variant === 'infrastructure') {
     const venueCameras: { id: CourtCameraMode; label: string }[] = [
       { id: 'isometric', label: 'Iso' },
@@ -551,6 +603,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             scoreHome={0}
             scoreVisitor={0}
             clubLogoUrl={club?.logo || analytics.clubLogo}
+            rafterBanners={rafterBanners}
             stakesBoost={0.12}
             paused={paused}
           />
@@ -566,18 +619,30 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                   autoFocus
                   maxLength={36}
                   data-testid="venue-name-input"
-                  value={overrideArenaName !== undefined ? overrideArenaName : venueContext.venueName}
-                  onChange={(e) => onRenameArena(e.target.value)}
-                  onBlur={() => setIsEditingName(false)}
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onBlur={() => {
+                    onRenameArena(nameDraft);
+                    setIsEditingName(false);
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === 'Escape') setIsEditingName(false);
+                    if (e.key === 'Enter') {
+                      onRenameArena(nameDraft);
+                      setIsEditingName(false);
+                    } else if (e.key === 'Escape') {
+                      setIsEditingName(false);
+                    }
                   }}
                   placeholder={analytics.arenaName}
                   className="w-full max-w-[260px] text-[12px] font-bold uppercase tracking-wider text-[#14161D] bg-[#F5F4F0] rounded-lg px-2 py-1 border border-black/15 focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setIsEditingName(false)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onRenameArena(nameDraft);
+                    setIsEditingName(false);
+                  }}
                   className="text-[11px] font-semibold text-[#14161D] px-2 py-1 rounded-lg bg-[#EAE8E1] cursor-pointer"
                 >
                   Done
@@ -587,7 +652,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (onRenameArena) setIsEditingName(true);
+                  if (onRenameArena) {
+                    setNameDraft(overrideArenaName !== undefined ? overrideArenaName : venueContext.venueName);
+                    setIsEditingName(true);
+                  }
                 }}
                 className={`group flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#686D7B] max-w-full ${
                   onRenameArena ? 'hover:text-[#14161D] cursor-pointer' : 'cursor-default'
@@ -832,7 +900,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                     <button
                       key={`mob-call-${callOpt.id}`}
                       type="button"
-                      onClick={() => onSelectMatchdayCall(callOpt.id)}
+                      onClick={() => handleSelectMatchdayCall(callOpt.id)}
                       aria-pressed={active}
                       data-testid={`matchday-call-mobile-${callOpt.id}`}
                       className={`min-h-[32px] px-1.5 rounded-full text-[10px] font-semibold transition cursor-pointer touch-manipulation truncate ${
@@ -896,6 +964,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               ? analytics.featuredMatch.opponentLogo
               : undefined
           }
+          rafterBanners={effectiveVenueMode === 'home' ? rafterBanners : undefined}
+          matchdayCall={activeCallSpec.id}
+          isDerby={Boolean(featuredDerby?.isDerby || stakesContext.isDerby)}
+          opponentPlaystyleId={featuredOppPlaystyle.id}
           stakesBoost={Math.min(
             0.65,
             stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
@@ -1006,6 +1078,38 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                 </span>
               </div>
 
+              {/* #5 & #6 Opponent Playstyle Scouting + Regional Derby Heat 1-Line Strip */}
+              {(() => {
+                const oppStyle = getClubPlaystyle(
+                  analytics.featuredMatch.opponentName || '',
+                  club?.country || simState?.club?.country || 'GER'
+                );
+                const derby = resolveDerbyInfo({
+                  clubName: club?.name || simState?.club?.name || '',
+                  opponentName: analytics.featuredMatch.opponentName || '',
+                  rivalClubName: simState?.rivalClubName,
+                });
+                return (
+                  <div
+                    data-testid="overview-scouting-line"
+                    className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] leading-tight text-[#525866]"
+                  >
+                    <span className="whitespace-nowrap">
+                      <strong className="text-[#14161D]">Scout:</strong> {oppStyle.shortName} · Counter:{' '}
+                      <strong className="text-[#0F766E]">{oppStyle.bestCounterLabel}</strong>
+                    </span>
+                    {derby?.isDerby && (
+                      <span
+                        data-testid="overview-derby-tag"
+                        className="font-bold text-[#C2410C] shrink-0 uppercase tracking-wide whitespace-nowrap"
+                      >
+                        {derby.derbyName}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Primary Campaign Simulation CTA + Tactical System Button */}
               <div className="mt-2.5 pt-2 border-t border-black/[0.06] flex items-center gap-1.5">
                 <button
@@ -1065,7 +1169,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                         <button
                           key={`desk-call-${callOpt.id}`}
                           type="button"
-                          onClick={() => onSelectMatchdayCall(callOpt.id)}
+                          onClick={() => handleSelectMatchdayCall(callOpt.id)}
                           aria-pressed={active}
                           data-testid={`matchday-call-${callOpt.id}`}
                           title={`${callOpt.label}: ${callOpt.tagline}`}

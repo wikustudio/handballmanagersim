@@ -490,4 +490,31 @@ test('resolveMatchdayCtaState never labels regular 1st or 2nd half league play a
   );
 });
 
+test('generateDomesticCupTournament stays strictly domestic even for small-country regional cups', async () => {
+  const { generateDomesticCupTournament } = await import('./bracketGenerator');
+  const { ALL_CLUBS } = await import('../data/clubsData');
+  const { normalizeCountry } = await import('../data/gameConstants');
+
+  for (const country of ['AUT', 'SUI', 'POR']) {
+    const lowerClub = ALL_CLUBS.find((c) => normalizeCountry(c.country || 'GER') === country && c.tier >= 2)
+      || ALL_CLUBS.find((c) => normalizeCountry(c.country || 'GER') === country)!;
+    assert.ok(lowerClub, `Expected a club for ${country}`);
+
+    const bracket = generateDomesticCupTournament(lowerClub as any, ALL_CLUBS as any, 2026, true);
+    const opponentNames = [bracket.qfOpponent, bracket.sfOpponent, bracket.finalOpponent].filter(Boolean);
+    assert.equal(opponentNames.length, 3);
+    for (const oppName of opponentNames) {
+      const matched = ALL_CLUBS.find((c) => c.name === oppName);
+      if (matched) {
+        assert.equal(
+          normalizeCountry(matched.country || 'GER'),
+          country,
+          `Regional cup in ${country} pulled foreign opponent ${matched.name} (${matched.country})`
+        );
+      }
+    }
+  }
+});
+
+
 

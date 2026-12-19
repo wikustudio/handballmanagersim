@@ -34,16 +34,10 @@ export function generateDomesticCupTournament(
     (isAmateur ? c.tier > 1 : c.tier <= 2)
   );
 
-  // Fallbacks if division has few clubs (e.g. AUT, SUI, or low-tier)
-  if (eligible.length < 7 && !isAmateur) {
-    eligible = clubsDb.filter(c => 
-      normalizeCountry(c.country || 'GER') === country &&
-      c.name !== userClub.name &&
-      !isReserveClub(c.name)
-    );
-  }
+  // Fallbacks if division has few clubs (e.g. AUT, SUI, or low-tier) — ALWAYS stay strictly inside user's country!
   if (eligible.length < 7) {
     eligible = clubsDb.filter(c => 
+      normalizeCountry(c.country || 'GER') === country &&
       c.name !== userClub.name &&
       !isReserveClub(c.name)
     );

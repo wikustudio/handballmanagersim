@@ -1,3 +1,10 @@
+import {
+  evaluateTacticalMatchup,
+  HandballPlaystyleId,
+  HandballPlaystyleProfile,
+  KeyMatchDirectiveId,
+} from './handballWorldEngine';
+
 export type KeyMatchType =
   | 'cup_qf'
   | 'cup_sf'
@@ -27,6 +34,10 @@ export interface KeyMatchOddsInput {
   fanStrategy?: string;
   /** Optional pre-computed combined Fan × Philosophy synergy + Fan Sentiment OVR delta */
   atmosphereOvrDelta?: number;
+  /** Optional Final4 Sunday fatigue OVR delta (negative or 0, mitigated by Medical Center) */
+  final4FatigueOvrDelta?: number;
+  /** Optional 1st-leg goal margin carried into a decisive 2nd-leg European QF */
+  firstLegMargin?: number;
   isHome?: boolean;
   isDirect?: boolean;
 }
@@ -43,6 +54,8 @@ export interface KeyMatchOddsResult {
     fanAtmosphere: number;
     fanSynergyAndSentiment: number;
     competitionMomentum: number;
+    final4Fatigue?: number;
+    firstLegCarryover?: number;
   };
 }
 
@@ -213,6 +226,18 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
     competitionMomentum = 1.5;
   }
 
+  // 5b. Final4 Weekend Sunday fatigue (2 matches in 24h, mitigated by Medical Center)
+  const final4Fatigue =
+    typeof input.final4FatigueOvrDelta === 'number' && Number.isFinite(input.final4FatigueOvrDelta)
+      ? Math.max(-4.0, Math.min(0, input.final4FatigueOvrDelta))
+      : 0;
+
+  // 5c. Two-legged European QF 1st-leg aggregate cushion/deficit carryover (~0.9 OVR per 1st-leg goal)
+  const firstLegCarryover =
+    typeof input.firstLegMargin === 'number' && Number.isFinite(input.firstLegMargin)
+      ? Math.max(-4.5, Math.min(4.5, input.firstLegMargin * 0.9))
+      : 0;
+
   // In Decision Day title deciders, high-stakes tension slightly compresses raw OVR gaps (0.85x)
   // so favorites stay clearly favored (~60-76%) while underdogs keep a fighting chance.
   const scaledRawDiff = type === 'championship_decider' ? rawOvrDiff * 0.85 : rawOvrDiff;
@@ -224,7 +249,9 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
     morale +
     fanAtmosphere +
     fanSynergyAndSentiment +
-    competitionMomentum;
+    competitionMomentum +
+    final4Fatigue +
+    firstLegCarryover;
 
   // Handball single-leg slope: 2.5% per effective OVR point (realistic for ~58-goal sport)
   const slope = isDecisionDay ? 0.024 : 0.025;
@@ -246,6 +273,8 @@ export function calculateKeyMatchWinProb(input: KeyMatchOddsInput): KeyMatchOdds
       fanAtmosphere,
       fanSynergyAndSentiment,
       competitionMomentum,
+      ...(final4Fatigue !== 0 ? { final4Fatigue } : {}),
+      ...(firstLegCarryover !== 0 ? { firstLegCarryover } : {}),
     },
   };
 }
@@ -284,63 +313,93 @@ export interface TacticalDirectiveConfig {
   id: 'SquadStrengths' | 'Aggressive51' | 'AllOutAttack' | 'Defense60';
   bonus: number;
   synergyLabel?: string;
+  matchupVerdict?: 'counter' | 'mismatch' | 'neutral';
+  matchupLabel?: string;
   gambleHigh?: number;
   gambleLow?: number;
 }
 
+const DIRECTIVE_TO_RPS: Record<TacticalDirectiveConfig['id'], KeyMatchDirectiveId> = {
+  SquadStrengths: 'Balanced',
+  AllOutAttack: 'FastBreak',
+  Aggressive51: 'Powerplay7v6',
+  Defense60: 'Defense60',
+};
+
 /**
  * Computes balanced, synergy-aware tactical directive bonuses for KeyMatchModal
- * so no single option strictly dominates across all philosophies and matchups.
+ * including Rock-Paper-Scissors opponent playstyle counters when scouted.
  */
 export function getTacticalDirectiveConfigs(params: {
   userTactic?: string;
   headCoachArchetype?: string;
   hasTacticalMastermind?: boolean;
   ovrDiff: number;
+  opponentPlaystyle?: HandballPlaystyleProfile | HandballPlaystyleId;
 }): Record<'SquadStrengths' | 'Aggressive51' | 'AllOutAttack' | 'Defense60', TacticalDirectiveConfig> {
   const tactic = params.userTactic || 'Total Handball';
   const coach = params.headCoachArchetype || 'Standard';
   const hasMastermind = Boolean(params.hasTacticalMastermind);
   const ovrDiff = params.ovrDiff;
+  const oppStyle = params.opponentPlaystyle;
+
+  const rps = (id: TacticalDirectiveConfig['id']) =>
+    evaluateTacticalMatchup(DIRECTIVE_TO_RPS[id], oppStyle, hasMastermind);
+
+  const sqRps = rps('SquadStrengths');
+  const atkRps = rps('AllOutAttack');
+  const defRps = rps('Defense60');
+  const aggRps = rps('Aggressive51');
+
+  const toPctDelta = (winProbBonus: number) => Math.round(winProbBonus * 100);
 
   // 1. Execute Club Identity: reliable core option (+4%, or +5% with Tactician/Mastermind)
-  const identityBonus = coach === 'Tactician' || hasMastermind ? 5 : 4;
+  const identityBonus = (coach === 'Tactician' || hasMastermind ? 5 : 4) + toPctDelta(sqRps.winProbBonus);
 
   // 2. All Out Attack: shines with Fast Break / 7v6 or when overwhelming a weaker opponent
   const attackSynergy =
     tactic === 'Fast Break' || tactic === '7v6 Empty Net' || tactic === '7v6 Offense' || ovrDiff >= 4;
-  const attackBonus = attackSynergy ? 5 : 3;
+  const attackBonus = (attackSynergy ? 5 : 3) + toPctDelta(atkRps.winProbBonus);
 
   // 3. 6:0 Defensive Wall: shines with Aggressive 6-0 / Playmaker or when stifling a stronger foe
   const defenseSynergy =
     tactic === 'Aggressive 6-0' || tactic === '6:0 Defense' || tactic === 'Playmaker Focus' || ovrDiff <= -2;
-  const defenseBonus = defenseSynergy ? 5 : 3;
+  const defenseBonus = (defenseSynergy ? 5 : 3) + toPctDelta(defRps.winProbBonus);
 
-  // 4. High Press Gamble: high-variance underdog weapon (boosted by Offensive 3-2-1)
+  // 4. High Press Gamble: high-variance underdog weapon (boosted by Offensive 3-2-1 & RPS counter)
   const pressSynergy = tactic === 'Offensive 3-2-1' || tactic === '5:1 Defense';
-  const gambleHigh = pressSynergy ? 12 : 10;
-  const gambleLow = pressSynergy ? -4 : -5;
+  const aggDelta = toPctDelta(aggRps.winProbBonus);
+  const gambleHigh = (pressSynergy ? 12 : 10) + Math.max(0, aggDelta);
+  const gambleLow = (pressSynergy ? -4 : -5) + Math.min(0, aggDelta) + (aggDelta > 0 ? 1 : 0);
 
   return {
     SquadStrengths: {
       id: 'SquadStrengths',
       bonus: identityBonus,
       synergyLabel: coach === 'Tactician' || hasMastermind ? 'System Mastery' : undefined,
+      matchupVerdict: sqRps.verdict,
+      matchupLabel: sqRps.verdict !== 'neutral' ? sqRps.label : undefined,
     },
     AllOutAttack: {
       id: 'AllOutAttack',
       bonus: attackBonus,
       synergyLabel: attackSynergy ? 'Tempo Synergy' : undefined,
+      matchupVerdict: atkRps.verdict,
+      matchupLabel: atkRps.verdict !== 'neutral' ? atkRps.label : undefined,
     },
     Defense60: {
       id: 'Defense60',
       bonus: defenseBonus,
       synergyLabel: defenseSynergy ? 'Matchup Edge' : undefined,
+      matchupVerdict: defRps.verdict,
+      matchupLabel: defRps.verdict !== 'neutral' ? defRps.label : undefined,
     },
     Aggressive51: {
       id: 'Aggressive51',
-      bonus: 0,
+      bonus: aggDelta,
       synergyLabel: pressSynergy ? '3-2-1 Press Synergy' : undefined,
+      matchupVerdict: aggRps.verdict,
+      matchupLabel: aggRps.verdict !== 'neutral' ? aggRps.label : undefined,
       gambleHigh,
       gambleLow,
     },
