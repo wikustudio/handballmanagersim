@@ -477,7 +477,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#93C5FD',
     fasciaHex: '#33415C',
     fasciaAccentMode: 'alpine_frost',
-    rakeMultiplier: 1.0,
+    rakeMultiplier: 0.98,
     bowlGeometry: 'multi_purpose_bowl',
     previewSwatches: ['#56637A', '#93C5FD', '#33415C'],
   },
@@ -514,7 +514,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#F59E0B',
     fasciaHex: '#3F485C',
     fasciaAccentMode: 'brutalist_amber',
-    rakeMultiplier: 1.06,
+    rakeMultiplier: 1.04,
     bowlGeometry: 'collegiate_pavilion',
     previewSwatches: ['#737E94', '#F59E0B', '#3F485C'],
   },
@@ -551,7 +551,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#E0B05C',
     fasciaHex: '#9B8C7A',
     fasciaAccentMode: 'brass_stone',
-    rakeMultiplier: 0.96,
+    rakeMultiplier: 0.92,
     bowlGeometry: 'civic_coliseum',
     previewSwatches: ['#C9BBA8', '#E0B05C', '#7A3B32'],
   },
@@ -588,7 +588,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#DFAC6E',
     fasciaHex: '#8C5941',
     fasciaAccentMode: 'warm_timber',
-    rakeMultiplier: 0.96,
+    rakeMultiplier: 0.94,
     bowlGeometry: 'historic_fieldhouse',
     previewSwatches: ['#AD5340', '#FBE2B4', '#2F574D'],
   },
@@ -625,7 +625,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#F59E0B',
     fasciaHex: '#2C364D',
     fasciaAccentMode: 'club_led',
-    rakeMultiplier: 1.24,
+    rakeMultiplier: 1.1,
     bowlGeometry: 'euro_cauldron',
     previewSwatches: ['#4B556B', '#F59E0B', '#252E42'],
   },
@@ -662,7 +662,7 @@ export const ARENA_INTERIOR_PRESETS: Record<ArenaInteriorId, ArenaInteriorPreset
     vipTrimHex: '#38BDF8',
     fasciaHex: '#253149',
     fasciaAccentMode: 'dual_neon',
-    rakeMultiplier: 1.05,
+    rakeMultiplier: 1.0,
     bowlGeometry: 'halo_dome',
     previewSwatches: ['#3F4B66', '#38BDF8', '#242F45'],
   },
@@ -1046,6 +1046,7 @@ export interface SymmetricalArenaDimensions {
   cornerUpperRows: number;
   rowStepD: number;
   rowStepH: number;
+  upperRowStepH: number;
   concourseDepth: number;
   concourseRise: number;
   radialStandDepth: number;
@@ -1058,7 +1059,7 @@ export interface SymmetricalArenaDimensions {
 /**
  * Computes equal, symmetrical 3D bowl stand dimensions for all 4 sides (North, South, East, West)
  * and all 4 corners so capacity growth scales identically in every direction when orbiting 360°,
- * and genuinely delivers a ~10x visual jump from intimate 2,000-seat halls to 20,000-seat super-domes.
+ * keeping realistic, sweeping pro-arena sightline rakes (~18°-26°) from 2,000-seat halls to 20,000+ super-domes.
  */
 export function resolveSymmetricalArenaDimensions(params: {
   tier: Pick<ArenaTierSpec, 'lowerRows' | 'upperRows'>;
@@ -1073,33 +1074,35 @@ export function resolveSymmetricalArenaDimensions(params: {
   const scaleFactor = Math.max(0, Math.min(1, (totalRows - 3) / 17)); // 0 at 2k (3 rows) -> 1 at 20k (20 rows)
   const hasUpperDeck = upperRows > 0;
 
-  const rowStepD = params.rowStepD ?? Number((0.86 + scaleFactor * 0.24).toFixed(3));
-  const rowStepH = Number(((0.50 + scaleFactor * 0.22) * params.rakeMultiplier).toFixed(3));
+  // Sweeping pro-arena proportions: wider horizontal tread and gentler vertical rise (~19°-25° bowl rake)
+  const rowStepD = params.rowStepD ?? Number((0.94 + scaleFactor * 0.24).toFixed(3));
+  const rowStepH = Number(((0.30 + scaleFactor * 0.15) * params.rakeMultiplier).toFixed(3));
+  const upperRowStepH = Number((rowStepH * 1.14).toFixed(3));
   const concourseDepth = hasUpperDeck
     ? params.hasVipBand
-      ? 2.85
-      : 1.05
+      ? 2.55
+      : 1.15
     : params.hasVipBand
-    ? 1.65
+    ? 1.55
     : 0;
   const concourseRise = hasUpperDeck
     ? params.hasVipBand
-      ? 2.65
-      : 1.05
+      ? 1.65
+      : 0.72
     : params.hasVipBand
-    ? 1.45
+    ? 1.05
     : 0;
   const rearWallOffset = hasUpperDeck ? 0.85 : 0.45;
   const radialStandDepth = Number(
     (lowerRows * rowStepD + concourseDepth + upperRows * rowStepD + rearWallOffset).toFixed(3)
   );
   const crownHeight = Number(
-    (lowerRows * rowStepH + concourseRise + upperRows * (rowStepH * 1.18)).toFixed(3)
+    (lowerRows * rowStepH + concourseRise + upperRows * upperRowStepH).toFixed(3)
   );
   const perimeterWallHeight = Number(
     (
-      (params.isFieldhouse ? 1.85 : 1.25) +
-      scaleFactor * (params.isFieldhouse ? 2.15 : 1.95)
+      (params.isFieldhouse ? 1.5 : 0.95) +
+      scaleFactor * (params.isFieldhouse ? 1.45 : 1.05)
     ).toFixed(3)
   );
   const octClearance = Number((1.65 + scaleFactor * 1.15).toFixed(3));
@@ -1119,6 +1122,7 @@ export function resolveSymmetricalArenaDimensions(params: {
     cornerUpperRows: upperRows,
     rowStepD,
     rowStepH,
+    upperRowStepH,
     concourseDepth,
     concourseRise,
     radialStandDepth,
@@ -2144,10 +2148,10 @@ export function buildOvalCourtsideSeatingLayout(params: {
   const safeRx = Math.max(halfLen + 3.2, params.innerPitRx - 0.55);
   const safeRz = Math.max(halfWid + 3.2, params.innerPitRz - 0.55);
 
-  // 2 sleek VIP courtside rows for compact arenas, 3 stepped rows for 4,500+ venues
+  // 2 sleek VIP courtside rows for compact arenas, 3 gentle stepped rows for 4,500+ venues
   const rowCount = params.capacity >= 4500 ? 3 : 2;
-  const stepD = 1.18;
-  const stepH = 0.36;
+  const stepD = 1.22;
+  const stepH = 0.26;
   const baseStartOffset = 0.92; // starts cleanly outside the apron edge & 0.92m LED boards
   const seatPitch = 0.88;
 

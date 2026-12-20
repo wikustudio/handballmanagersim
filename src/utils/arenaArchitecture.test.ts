@@ -842,3 +842,41 @@ test('resolveDefaultArenaCustomConfig honors explicit empty-string color resets 
   assert.notEqual(model.resolvedApronHex, '#132248');
 });
 
+test('all 6 arena archetypes maintain realistic sweeping bowl rake angles (no steep vertical cliffs) from 6.6k to 20k', async () => {
+  const { resolveSymmetricalArenaDimensions } = await import('./arenaArchitecture');
+  const capacities = [6600, 15000, 20000];
+
+  for (const interior of ARENA_INTERIOR_LIST) {
+    for (const capacity of capacities) {
+      const model = buildArenaArchitectureModel({
+        capacity,
+        attendance: Math.round(capacity * 0.9),
+        designId: 'championship_taraflex',
+        interiorId: interior.id,
+        clubColors: sampleColors,
+      });
+      const dims = resolveSymmetricalArenaDimensions({
+        tier: model.tier,
+        rakeMultiplier: model.interior.rakeMultiplier,
+        hasVipBand: model.features.vipSuites,
+      });
+
+      const lowerAngleDeg = (Math.atan2(dims.rowStepH, dims.rowStepD) * 180) / Math.PI;
+      const upperAngleDeg = (Math.atan2(dims.upperRowStepH, dims.rowStepD) * 180) / Math.PI;
+      const overallAngleDeg = (Math.atan2(dims.crownHeight, dims.radialStandDepth) * 180) / Math.PI;
+
+      assert.ok(
+        lowerAngleDeg >= 15 && lowerAngleDeg <= 26.5,
+        `${interior.id} @ ${capacity}: lower rake ${lowerAngleDeg.toFixed(1)}° should be sweeping (15°–26.5°)`
+      );
+      assert.ok(
+        upperAngleDeg > lowerAngleDeg && upperAngleDeg <= 29.5,
+        `${interior.id} @ ${capacity}: upper rake ${upperAngleDeg.toFixed(1)}° should be gently steeper than lower (${lowerAngleDeg.toFixed(1)}°) and <= 29.5°`
+      );
+      assert.ok(
+        overallAngleDeg <= 27,
+        `${interior.id} @ ${capacity}: overall bowl angle ${overallAngleDeg.toFixed(1)}° must stay <= 27°`
+      );
+    }
+  }
+});

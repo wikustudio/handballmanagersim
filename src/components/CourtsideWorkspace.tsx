@@ -64,7 +64,18 @@ import {
   generateArenaNamingOffers,
   getRankedEhfNations,
 } from '../engine/clubLegacyEngine';
-import { playCrowdClap } from '../utils/handballAudio';
+import {
+  ANNOUNCER_STYLES,
+  DRUM_SECTION_MODES,
+  GOAL_SONG_STYLES,
+  KLATSCHPAPPEN_MODES,
+  evaluateHandballLabsEffect,
+  evaluateMatchdayRituals,
+  getHandballSpecializationSpecs,
+  resolveClubRetiredLegends,
+  resolveMatchdayRituals,
+} from '../utils/handballCulture';
+import { playCrowdClap, playDefenseDrumPulse, playGoalHorn } from '../utils/handballAudio';
 import { ClubOfficeExteriorCard } from './ClubOfficeExteriorCard';
 import { TrainingGymWarmupCard } from './TrainingGymWarmupCard';
 import { BoardroomTableCard } from './BoardroomTableCard';
@@ -258,6 +269,8 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   const [showInfraCrowd, setShowInfraCrowd] = useState(false);
   const [previewArenaCapacity, setPreviewArenaCapacity] = useState<number | null>(null);
   const [venueSavedFlash, setVenueSavedFlash] = useState(false);
+  const [venueIdentityTab, setVenueIdentityTab] = useState<'strategy' | 'rituals'>('strategy');
+  const [facilitiesSubTab, setFacilitiesSubTab] = useState<'core' | 'labs'>('core');
 
   React.useEffect(() => {
     setPreviewArenaCapacity(null);
@@ -2667,83 +2680,156 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
             </section>
 
-            {/* BOX L2: CLUB FACILITIES */}
+            {/* BOX L2: CLUB FACILITIES + HANDBALL LABS */}
             <section
               aria-label="Club Facilities"
               data-testid="venue-facilities-card"
               className="max-lg:order-5 courtside-card p-5 flex flex-col gap-3"
             >
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
                   Club Facilities
                 </h3>
-                <span className="text-[11px] font-semibold text-[#525866] tabular-nums shrink-0">
-                  HQ Lv {hqLevel} / 5
-                </span>
+                <div className="flex items-center gap-1 rounded-full bg-[#F3F1EC] p-0.5 text-[10.5px] font-semibold">
+                  <button
+                    type="button"
+                    data-testid="facilities-tab-core"
+                    onClick={() => setFacilitiesSubTab('core')}
+                    className={`px-2 py-0.5 rounded-full transition cursor-pointer ${
+                      facilitiesSubTab === 'core'
+                        ? 'bg-[#18191F] text-white'
+                        : 'text-[#525866] hover:text-[#14161D]'
+                    }`}
+                  >
+                    HQ {hqLevel}/5
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="facilities-tab-labs"
+                    onClick={() => setFacilitiesSubTab('labs')}
+                    className={`px-2 py-0.5 rounded-full transition cursor-pointer ${
+                      facilitiesSubTab === 'labs'
+                        ? 'bg-[#18191F] text-white'
+                        : 'text-[#525866] hover:text-[#14161D]'
+                    }`}
+                  >
+                    Labs {evaluateHandballLabsEffect(state.club?.handballLabs).totalLevels}/9
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={onUpgradeAcademy}
-                  className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-bold text-[#14161D]">
-                      Youth Academy
+              {facilitiesSubTab === 'core' ? (
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={onUpgradeAcademy}
+                    className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-[#14161D]">
+                        Youth Academy
+                      </span>
+                      <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
+                        Lv {academyLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1" aria-hidden="true">
+                      {[1, 2, 3, 4, 5].map((step) => (
+                        <span
+                          key={step}
+                          className={`h-[3px] rounded-full ${
+                            step <= academyLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-[#525866] tabular-nums truncate">
+                      {youthSlotLimit} slots ·{' '}
+                      {academyLevel < 5 ? `Upgrade ${formatMoney(academyCost, country)}` : 'Maxed'}
                     </span>
-                    <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
-                      Lv {academyLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1" aria-hidden="true">
-                    {[1, 2, 3, 4, 5].map((step) => (
-                      <span
-                        key={step}
-                        className={`h-[3px] rounded-full ${
-                          step <= academyLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[11px] text-[#525866] tabular-nums truncate">
-                    {youthSlotLimit} slots ·{' '}
-                    {academyLevel < 5 ? `Upgrade ${formatMoney(academyCost, country)}` : 'Maxed'}
-                  </span>
-                </button>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={onUpgradeMedical}
-                  className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-bold text-[#14161D]">
-                      Medical Center
+                  <button
+                    type="button"
+                    onClick={onUpgradeMedical}
+                    className="p-3 rounded-[15px] bg-[#F6F5F1] hover:bg-[#ECEAE3] text-left transition cursor-pointer flex flex-col gap-1.5 touch-manipulation"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-[#14161D]">
+                        Medical Center
+                      </span>
+                      <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
+                        Lv {medicalLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1" aria-hidden="true">
+                      {[1, 2, 3, 4, 5].map((step) => (
+                        <span
+                          key={step}
+                          className={`h-[3px] rounded-full ${
+                            step <= medicalLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-[#525866] tabular-nums truncate">
+                      Injury recovery ·{' '}
+                      {medicalLevel < 5 ? `Upgrade ${formatMoney(medicalCost, country)}` : 'Peak Recovery'}
                     </span>
-                    <span className="text-[11.5px] font-extrabold text-[#14161D] tabular-nums">
-                      Lv {medicalLevel}/5 <span className="text-[#686D7B] font-normal">→</span>
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-5 gap-1" aria-hidden="true">
-                    {[1, 2, 3, 4, 5].map((step) => (
-                      <span
-                        key={step}
-                        className={`h-[3px] rounded-full ${
-                          step <= medicalLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2" data-testid="handball-labs-list">
+                  {getHandballSpecializationSpecs(
+                    state.club?.handballLabs,
+                    state.club?.tier || 1,
+                    country
+                  ).map((lab) => {
+                    const isMax = lab.currentLevel >= lab.maxLevel;
+                    return (
+                      <button
+                        key={lab.key}
+                        type="button"
+                        data-testid={`upgrade-lab-${lab.key}`}
+                        disabled={isMax}
+                        onClick={() => useGameStore.getState().upgradeHandballLab(lab.key)}
+                        className={`p-2.5 rounded-[14px] text-left transition flex flex-col gap-1 touch-manipulation ${
+                          isMax
+                            ? 'bg-[#F6F5F1] opacity-80 cursor-default'
+                            : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] cursor-pointer'
                         }`}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[11px] text-[#525866] tabular-nums truncate">
-                    Injury recovery ·{' '}
-                    {medicalLevel < 5 ? `Upgrade ${formatMoney(medicalCost, country)}` : 'Peak Recovery'}
-                  </span>
-                </button>
-              </div>
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-bold text-[#14161D] truncate">
+                            {lab.title}
+                          </span>
+                          <span className="text-[11px] font-extrabold text-[#14161D] tabular-nums shrink-0">
+                            Lv {lab.currentLevel}/{lab.maxLevel}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1" aria-hidden="true">
+                          {[1, 2, 3].map((step) => (
+                            <span
+                              key={step}
+                              className={`h-[3px] rounded-full ${
+                                step <= lab.currentLevel ? 'bg-[#18191F]' : 'bg-black/[0.1]'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[10.5px] text-[#525866] tabular-nums truncate">
+                          {isMax
+                            ? lab.effectSummary
+                            : `${formatMoney(lab.upgradeCost, country)} · ${lab.nextMilestone}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
-            {/* BOX L3: ARENA FORTRESS & CLUB IDENTITY */}
+            {/* BOX L3: ARENA FORTRESS, DERBY RIVAL & RAFTER LEGENDS */}
             <section
               aria-label="Arena Fortress"
               data-testid="venue-fortress-card"
@@ -2776,8 +2862,10 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 <div className="flex flex-col gap-1 text-[11.5px]">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#525866]">Supporter Stand</span>
-                    <span className="font-semibold text-[#14161D] truncate">{standPolicyShort}</span>
+                    <span className="text-[#525866]">Derby Rival</span>
+                    <span className="font-semibold text-[#14161D] truncate">
+                      {clubLegacyRecords.rivalry.rivalName}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#525866]">Matchday Mood</span>
@@ -2786,6 +2874,44 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Retired Club Legends Hanging in 3D Rafters */}
+                {(() => {
+                  const legends = resolveClubRetiredLegends(
+                    state.club?.name || '',
+                    country,
+                    state.club?.retiredLegends
+                  );
+                  return (
+                    <div className="pt-1 border-t border-black/[0.06] flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                          Rafter Legends ({legends.length}/4)
+                        </span>
+                        {legends.length < 4 && (
+                          <button
+                            type="button"
+                            data-testid="retire-club-legend-btn"
+                            onClick={() => useGameStore.getState().retireClubLegend()}
+                            className="text-[10.5px] font-bold text-[#14161D] underline underline-offset-2 hover:opacity-75 cursor-pointer"
+                          >
+                            + Retire #
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1" data-testid="rafter-legends-list">
+                        {legends.map((lg) => (
+                          <span
+                            key={lg.id}
+                            className="px-2 py-0.5 rounded-md bg-[#F6F5F1] text-[10.5px] font-bold text-[#14161D] tabular-nums"
+                          >
+                            #{lg.number} {lg.name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <button
@@ -3637,147 +3763,314 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           {/* RIGHT COLUMN (3 cols): Fan Strategy + Arena Naming Rights       */}
           {/* =============================================================== */}
           <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
-            {/* BOX R1: FAN STRATEGY (4 CLEAN STACKED ROWS) */}
+            {/* BOX R1: FAN STRATEGY & MATCHDAY RITUALS */}
             <section
               aria-label="Fan Strategy"
               data-testid="fan-strategy-card"
               className="max-lg:order-3 courtside-card p-5 flex flex-col gap-3"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="min-w-0">
-                  <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 rounded-full bg-[#F3F1EC] p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    data-testid="venue-strategy-tab"
+                    onClick={() => setVenueIdentityTab('strategy')}
+                    className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+                      venueIdentityTab === 'strategy'
+                        ? 'bg-[#18191F] text-white'
+                        : 'text-[#525866] hover:text-[#14161D]'
+                    }`}
+                  >
                     Fan Strategy
-                  </h3>
-                  <p className="text-[11px] text-[#525866] truncate mt-0.5">
-                    {venueAtm.synergyLabel} · {venueAtm.sentimentLabel}
-                  </p>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="venue-rituals-tab"
+                    onClick={() => setVenueIdentityTab('rituals')}
+                    className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+                      venueIdentityTab === 'rituals'
+                        ? 'bg-[#18191F] text-white'
+                        : 'text-[#525866] hover:text-[#14161D]'
+                    }`}
+                  >
+                    Rituals
+                  </button>
                 </div>
-                <span
-                  className={`text-[13px] font-extrabold tabular-nums shrink-0 ${
-                    venueAtm.totalOvrDelta > 0
-                      ? 'text-[#15803D]'
-                      : venueAtm.totalOvrDelta < 0
-                      ? 'text-[#C83232]'
-                      : 'text-[#14161D]'
-                  }`}
-                >
-                  {totalOvrStr}
-                </span>
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Select Fan Strategy"
-                className="flex flex-col gap-2"
-              >
-                {(
-                  [
-                    {
-                      key: 'balanced',
-                      label: 'Balanced Bowl',
-                      stats: [
-                        { text: 'Steady Gate & Fill', tone: 'neutral' as const },
-                      ],
-                    },
-                    {
-                      key: 'ultras',
-                      label: 'Home Fortress',
-                      stats: [
-                        { text: '+2 OVR', tone: 'pos' as const },
-                        { text: '+15% Crowd', tone: 'pos' as const },
-                        { text: '-6% Ticket', tone: 'neg' as const },
-                      ],
-                    },
-                    {
-                      key: 'community',
-                      label: 'Community & Family',
-                      stats: [
-                        { text: '+25% Fans', tone: 'pos' as const },
-                        { text: '+8% Crowd', tone: 'pos' as const },
-                      ],
-                    },
-                    {
-                      key: 'corporate',
-                      label: 'Courtside & VIP',
-                      stats: [
-                        { text: '+20% Ticket', tone: 'pos' as const },
-                        { text: '-12% Crowd', tone: 'neg' as const },
-                        { text: '-1 OVR', tone: 'neg' as const },
-                      ],
-                    },
-                  ] as const
-                ).map((item) => {
-                  const isActive = activeFanStrategy === item.key;
-                  const syn = evaluateFanPhilosophySynergy(item.key, state.tactic);
-                  const synDelta = `${syn.synergyOvr > 0 ? '+' : ''}${syn.synergyOvr.toFixed(1)}`;
+                {(() => {
+                  const ritualOvr = evaluateMatchdayRituals(
+                    resolveMatchdayRituals(state.club?.matchdayRituals),
+                    state.club?.stadium || 3000,
+                    state.club?.tier || 1,
+                    country
+                  ).ovrBonus;
+                  const activeDelta = venueIdentityTab === 'rituals' ? ritualOvr : venueAtm.totalOvrDelta;
+                  const activeStr =
+                    venueIdentityTab === 'rituals'
+                      ? `+${ritualOvr.toFixed(2)} OVR`
+                      : totalOvrStr;
                   return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      onClick={() => useGameStore.getState().setFanStrategy(item.key)}
-                      className={`px-3 py-2.5 rounded-[15px] border text-left transition cursor-pointer flex flex-col gap-1 touch-manipulation ${
-                        isActive
-                          ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_16px_rgba(20,22,29,0.07)]'
-                          : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
+                    <span
+                      className={`text-[12.5px] font-extrabold tabular-nums shrink-0 ${
+                        activeDelta > 0
+                          ? 'text-[#15803D]'
+                          : activeDelta < 0
+                          ? 'text-[#C83232]'
+                          : 'text-[#14161D]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-bold text-[#14161D] leading-tight">
-                          {item.label}
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
-                            isActive
-                              ? 'bg-[#18191F] text-white'
-                              : 'border border-black/[0.18] bg-white'
-                          }`}
-                        >
-                          {isActive && <i className="fas fa-check text-[8px]" />}
-                        </span>
-                      </div>
+                      {activeStr}
+                    </span>
+                  );
+                })()}
+              </div>
 
-                      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold tabular-nums leading-snug">
-                        {item.stats.map((st, idx) => (
-                          <React.Fragment key={st.text}>
-                            {idx > 0 && <span className="text-[#9CA3AF]" aria-hidden="true">·</span>}
-                            <span
-                              className={
-                                st.tone === 'pos'
-                                  ? 'text-[#15803D]'
-                                  : st.tone === 'neg'
-                                  ? 'text-[#C83232]'
-                                  : 'text-[#525866]'
-                              }
-                            >
-                              {st.text}
-                            </span>
-                          </React.Fragment>
+              {venueIdentityTab === 'strategy' ? (
+                <div
+                  role="radiogroup"
+                  aria-label="Select Fan Strategy"
+                  className="flex flex-col gap-2"
+                >
+                  {(
+                    [
+                      {
+                        key: 'balanced',
+                        label: 'Balanced Bowl',
+                        stats: [
+                          { text: 'Steady Gate & Fill', tone: 'neutral' as const },
+                        ],
+                      },
+                      {
+                        key: 'ultras',
+                        label: 'Home Fortress',
+                        stats: [
+                          { text: '+2 OVR', tone: 'pos' as const },
+                          { text: '+15% Crowd', tone: 'pos' as const },
+                          { text: '-6% Ticket', tone: 'neg' as const },
+                        ],
+                      },
+                      {
+                        key: 'community',
+                        label: 'Community & Family',
+                        stats: [
+                          { text: '+25% Fans', tone: 'pos' as const },
+                          { text: '+8% Crowd', tone: 'pos' as const },
+                        ],
+                      },
+                      {
+                        key: 'corporate',
+                        label: 'Courtside & VIP',
+                        stats: [
+                          { text: '+20% Ticket', tone: 'pos' as const },
+                          { text: '-12% Crowd', tone: 'neg' as const },
+                          { text: '-1 OVR', tone: 'neg' as const },
+                        ],
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const isActive = activeFanStrategy === item.key;
+                    const syn = evaluateFanPhilosophySynergy(item.key, state.tactic);
+                    const synDelta = `${syn.synergyOvr > 0 ? '+' : ''}${syn.synergyOvr.toFixed(1)}`;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="radio"
+                        aria-checked={isActive}
+                        onClick={() => useGameStore.getState().setFanStrategy(item.key)}
+                        className={`px-3 py-2.5 rounded-[15px] border text-left transition cursor-pointer flex flex-col gap-1 touch-manipulation ${
+                          isActive
+                            ? 'bg-white border-[#18191F] ring-1 ring-[#18191F]/15 shadow-[0_6px_16px_rgba(20,22,29,0.07)]'
+                            : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12.5px] font-bold text-[#14161D] leading-tight">
+                            {item.label}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition ${
+                              isActive
+                                ? 'bg-[#18191F] text-white'
+                                : 'border border-black/[0.18] bg-white'
+                            }`}
+                          >
+                            {isActive && <i className="fas fa-check text-[8px]" />}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] font-semibold tabular-nums leading-snug">
+                          {item.stats.map((st, idx) => (
+                            <React.Fragment key={st.text}>
+                              {idx > 0 && <span className="text-[#9CA3AF]" aria-hidden="true">·</span>}
+                              <span
+                                className={
+                                  st.tone === 'pos'
+                                    ? 'text-[#15803D]'
+                                    : st.tone === 'neg'
+                                    ? 'text-[#C83232]'
+                                    : 'text-[#525866]'
+                                }
+                              >
+                                {st.text}
+                              </span>
+                            </React.Fragment>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums pt-0.5">
+                          <span className="text-[#686D7B] truncate">
+                            {state.tactic || 'Balanced 6-0'} fit
+                          </span>
+                          <span
+                            className={`font-semibold shrink-0 ${
+                              syn.synergyOvr > 0
+                                ? 'text-[#15803D]'
+                                : syn.synergyOvr < 0
+                                ? 'text-[#C83232]'
+                                : 'text-[#686D7B]'
+                            }`}
+                          >
+                            {synDelta} · {syn.synergyLabel}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (() => {
+                const rituals = resolveMatchdayRituals(state.club?.matchdayRituals);
+                const impact = evaluateMatchdayRituals(
+                  rituals,
+                  state.club?.stadium || 3000,
+                  state.club?.tier || 1,
+                  country
+                );
+                return (
+                  <div className="flex flex-col gap-2.5" data-testid="matchday-rituals-panel">
+                    {/* Hallensprecher */}
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                        Hallensprecher (Mic)
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {ANNOUNCER_STYLES.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => useGameStore.getState().setMatchdayRituals({ announcerStyle: opt.id })}
+                            className={`px-2 py-1.5 rounded-[11px] text-[10.5px] font-bold transition cursor-pointer truncate ${
+                              rituals.announcerStyle === opt.id
+                                ? 'bg-[#18191F] text-white'
+                                : 'bg-[#F6F5F1] text-[#14161D] hover:bg-[#ECEAE3]'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
                         ))}
                       </div>
+                    </div>
 
-                      <div className="flex items-center justify-between gap-2 text-[10.5px] tabular-nums pt-0.5">
-                        <span className="text-[#686D7B] truncate">
-                          {state.tactic || 'Balanced 6-0'} fit
+                    {/* Goal Song / Horn (with audio preview) */}
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                          Goal Song &amp; Horn
                         </span>
-                        <span
-                          className={`font-semibold shrink-0 ${
-                            syn.synergyOvr > 0
-                              ? 'text-[#15803D]'
-                              : syn.synergyOvr < 0
-                              ? 'text-[#C83232]'
-                              : 'text-[#686D7B]'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => playGoalHorn(0.85, rituals.goalSongStyle)}
+                          className="text-[10.5px] font-bold text-[#14161D] hover:opacity-70 cursor-pointer"
                         >
-                          {synDelta} · {syn.synergyLabel}
-                        </span>
+                          ▶ Test Horn
+                        </button>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {GOAL_SONG_STYLES.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`ritual-song-${opt.id}`}
+                            onClick={() => {
+                              useGameStore.getState().setMatchdayRituals({ goalSongStyle: opt.id });
+                              playGoalHorn(0.7, opt.id);
+                            }}
+                            className={`px-2 py-1.5 rounded-[11px] text-[10.5px] font-bold transition cursor-pointer truncate ${
+                              rituals.goalSongStyle === opt.id
+                                ? 'bg-[#18191F] text-white'
+                                : 'bg-[#F6F5F1] text-[#14161D] hover:bg-[#ECEAE3]'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Klatschpappen */}
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                        Klatschpappen Clappers
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {KLATSCHPAPPEN_MODES.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`ritual-klatsch-${opt.id}`}
+                            onClick={() => useGameStore.getState().setMatchdayRituals({ klatschpappenMode: opt.id })}
+                            className={`px-2 py-1.5 rounded-[11px] text-[10.5px] font-bold transition cursor-pointer truncate ${
+                              rituals.klatschpappenMode === opt.id
+                                ? 'bg-[#18191F] text-white'
+                                : 'bg-[#F6F5F1] text-[#14161D] hover:bg-[#ECEAE3]'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Drum / Brass Section */}
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#525866]">
+                        Drum &amp; Brass Block
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {DRUM_SECTION_MODES.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              useGameStore.getState().setMatchdayRituals({ drumSection: opt.id });
+                              if (opt.id !== 'none') playDefenseDrumPulse(0.65);
+                            }}
+                            className={`px-2 py-1.5 rounded-[11px] text-[10.5px] font-bold transition cursor-pointer truncate ${
+                              rituals.drumSection === opt.id
+                                ? 'bg-[#18191F] text-white'
+                                : 'bg-[#F6F5F1] text-[#14161D] hover:bg-[#ECEAE3]'
+                            }`}
+                          >
+                            {opt.shortLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Live Impact Strip */}
+                    <div className="mt-0.5 px-3 py-2 rounded-[13px] bg-[#F6F5F1] flex items-center justify-between gap-2 text-[10.5px] font-semibold tabular-nums">
+                      <span className="text-[#15803D]">
+                        +{impact.ovrBonus.toFixed(2)} OVR · +{impact.crowdNoiseBoostPct}% Noise
+                      </span>
+                      <span className="text-[#14161D] truncate">
+                        {impact.annualKlatschRevenue > 0
+                          ? `+${formatMoney(impact.annualKlatschRevenue, country)}/yr`
+                          : impact.summaryTag}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </section>
 
             {/* BOX R2: ARENA NAMING RIGHTS (SINGLE SOURCE OF TRUTH) */}

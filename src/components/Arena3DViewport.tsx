@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { ClubKitDesign } from '../types';
+import type { ClubKitDesign, MatchdayRitualsConfig, RetiredJerseyLegend } from '../types';
 import {
   ArenaArchitectureModel,
   ArenaLightingPresetId,
@@ -10,6 +10,7 @@ import {
   resolveHostFanPalette,
   resolveSymmetricalArenaDimensions,
 } from '../utils/arenaArchitecture';
+import { evaluateMatchdayRituals, resolveClubRetiredLegends } from '../utils/handballCulture';
 import {
   populateArenaSeatsRanked,
   RankableArenaSeat,
@@ -85,6 +86,10 @@ export interface Arena3DViewportProps {
   opponentPlaystyleId?: string;
   liveEventCue?: LiveArenaEventCue | null;
   confettiActive?: boolean;
+  retiredLegends?: RetiredJerseyLegend[];
+  matchdayRituals?: MatchdayRitualsConfig;
+  isFinal4Weekend?: boolean;
+  final4ClubColors?: [string, string, string, string];
 }
 
 const COURT_LENGTH = 40;
@@ -102,21 +107,21 @@ function getArenaCameraScaleFactor(capacity: number): number {
   const safeCap = Math.max(500, capacity || 2500);
   if (safeCap <= 2500) {
     const t = (safeCap - 500) / 2000;
-    return 0.78 + t * 0.08; // 0.78 .. 0.86 (intimate small hall where the court dominates)
+    return 0.78 + t * 0.09; // 0.78 .. 0.87 (intimate small hall where the court dominates)
   }
   if (safeCap <= 20000) {
     const t = (safeCap - 2500) / 17500;
-    return 0.86 + t * 0.86; // 0.86 .. 1.72 (full monumental 20k cauldron framed with zero top clipping)
+    return 0.87 + t * 1.01; // 0.87 .. 1.88 (sweeping 15k-20k arena framed with generous breathing room on all sides)
   }
   const tTop = Math.min(1, (safeCap - 20000) / 10000);
-  return 1.72 + tTop * 0.26; // 1.72 .. 1.98 (30k world cathedral)
+  return 1.88 + tTop * 0.24; // 1.88 .. 2.12 (30k world cathedral)
 }
 
 function getOrthoFrustumHeight(mode: ArenaCameraMode, capacity: number): number {
   const scaleBoost = getArenaCameraScaleFactor(capacity);
   if (mode === 'topdown') return 64 * scaleBoost;
   if (mode === 'broadcast') return 48 * scaleBoost;
-  return 54 * scaleBoost; // isometric 2.5D architectural diorama
+  return 53 * scaleBoost; // isometric 2.5D architectural diorama
 }
 
 function normalizeHexColor(hex?: string | null, fallback = '#2563EB'): string {
@@ -899,6 +904,180 @@ function createConcessionSignTexture(title: string, accentHex: string): THREE.Ca
   return tex;
 }
 
+function createEntranceGateSignTexture(
+  gateCode: string,
+  label: string,
+  accentHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, 384, 72);
+
+  // Glowing club-accent gate badge on the left
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(6, 6, 110, 60);
+
+  // Subtle top & bottom architectural accent rules
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(116, 6, 262, 5);
+  ctx.fillRect(116, 61, 262, 5);
+
+  // Gate code inside badge (auto-contrast dark/light ink)
+  const hexClean = accentHex.replace('#', '');
+  const r = parseInt(hexClean.slice(0, 2), 16) || 30;
+  const g = parseInt(hexClean.slice(2, 4), 16) || 41;
+  const b = parseInt(hexClean.slice(4, 6), 16) || 59;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  ctx.fillStyle = lum > 0.62 ? '#0F172A' : '#FFFFFF';
+  ctx.font = '900 22px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(gateCode.toUpperCase().slice(0, 8), 61, 37);
+
+  // Crisp illuminated gate title
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = '800 22px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label.toUpperCase().slice(0, 16), 248, 37);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSafetyCatchNetTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 128);
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.52)';
+  ctx.lineWidth = 1.6;
+  const step = 12;
+  for (let x = 0; x <= 256; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 128; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+  // Top & bottom weighted border rope
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillRect(0, 0, 256, 6);
+  ctx.fillRect(0, 122, 256, 6);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createRetiredJerseyBannerTexture(
+  legend: RetiredJerseyLegend,
+  primaryHex: string,
+  secondaryHex: string
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 384;
+  const ctx = c.getContext('2d')!;
+  const pri = normalizeHexColor(primaryHex, '#1D4ED8');
+  const sec = normalizeHexColor(secondaryHex, '#FACC15');
+
+  // Rich navy pennant backing with gold frame
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, 256, 384);
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 236, 364);
+
+  // Subtle top header "RETIRED"
+  ctx.fillStyle = '#FACC15';
+  ctx.font = '800 18px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('CLUB LEGEND', 128, 42);
+
+  // Stylized Handball Jersey Silhouette in center
+  ctx.fillStyle = pri;
+  ctx.beginPath();
+  ctx.moveTo(64, 72);
+  ctx.lineTo(96, 62);
+  ctx.quadraticCurveTo(128, 80, 160, 62);
+  ctx.lineTo(192, 72);
+  ctx.lineTo(222, 122);
+  ctx.lineTo(192, 144);
+  ctx.lineTo(182, 124);
+  ctx.lineTo(182, 266);
+  ctx.lineTo(74, 266);
+  ctx.lineTo(74, 124);
+  ctx.lineTo(64, 144);
+  ctx.lineTo(34, 122);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = sec;
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  // Auto-contrast jersey number
+  const hexClean = pri.replace('#', '');
+  const r = parseInt(hexClean.slice(0, 2), 16) || 30;
+  const g = parseInt(hexClean.slice(2, 4), 16) || 41;
+  const b = parseInt(hexClean.slice(4, 6), 16) || 59;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  ctx.fillStyle = lum > 0.62 ? '#0F172A' : '#FFFFFF';
+  ctx.font = '900 84px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(legend.number), 128, 178);
+
+  // Legend surname & era below jersey
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 26px Inter, system-ui, sans-serif';
+  ctx.fillText(legend.name.toUpperCase().slice(0, 12), 128, 304);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '700 17px Inter, system-ui, sans-serif';
+  ctx.fillText(`${legend.role} · ${legend.era}`, 128, 338);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createTimeoutCardTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#16A34A';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#DCFCE7';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 116, 116);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 84px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('T', 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface JumbotronDrawParams {
   venueName: string;
   hostCode: string;
@@ -1146,6 +1325,7 @@ interface PlayerRig {
   rightArm: THREE.Mesh;
   shadow: THREE.Mesh;
   torsoMesh: THREE.Mesh;
+  neonBibMesh?: THREE.Mesh;
 }
 
 function buildCompositePlayer(
@@ -1220,6 +1400,18 @@ function buildCompositePlayer(
   torso.position.y = 1.3;
   body.add(torso);
 
+  // High-visibility fluorescent 7v6 Leibchen bib (toggled on when goalkeeper is pulled for 7th attacker!)
+  let neonBibMesh: THREE.Mesh | undefined;
+  if (isGoalkeeper) {
+    neonBibMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.365, 0.295, 0.56, 12),
+      new THREE.MeshBasicMaterial({ color: '#A3E635' })
+    );
+    neonBibMesh.position.y = 1.32;
+    neonBibMesh.visible = false;
+    body.add(neonBibMesh);
+  }
+
   const armGeo = new THREE.CylinderGeometry(0.092, 0.078, 0.56, 8);
   armGeo.translate(0, -0.25, 0);
   const leftArm = new THREE.Mesh(armGeo, torsoMat);
@@ -1234,7 +1426,7 @@ function buildCompositePlayer(
   head.position.y = 1.85;
   body.add(head);
 
-  return { root, body, leftLeg, rightLeg, leftArm, rightArm, shadow, torsoMesh: torso };
+  return { root, body, leftLeg, rightLeg, leftArm, rightArm, shadow, torsoMesh: torso, neonBibMesh };
 }
 
 function createStripedFlagTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
@@ -1348,18 +1540,18 @@ function getCameraSphericalTarget(mode: ArenaCameraMode, azimuthOffset: number, 
   const closeRadiusMult = 0.94 + Math.max(0, scale - 0.85) * 0.28;
   switch (mode) {
     case 'broadcast':
-      return { radius: 64 * wideRadiusMult, polar: 0.96, azimuth: 0.0 + azimuthOffset };
+      return { radius: 64 * wideRadiusMult, polar: 0.88, azimuth: 0.0 + azimuthOffset };
     case 'court':
-      return { radius: 29 * closeRadiusMult, polar: 1.22, azimuth: 0.44 + azimuthOffset };
+      return { radius: 29 * closeRadiusMult, polar: 1.2, azimuth: 0.44 + azimuthOffset };
     case 'sky':
-      return { radius: 62 * wideRadiusMult, polar: 0.62, azimuth: 0.72 + azimuthOffset };
+      return { radius: 62 * wideRadiusMult, polar: 0.6, azimuth: 0.72 + azimuthOffset };
     case 'topdown':
       return { radius: 74 * wideRadiusMult, polar: 0.14, azimuth: 0.0 + azimuthOffset };
     case 'endzone':
-      return { radius: 31 * closeRadiusMult, polar: 1.15, azimuth: Math.PI * 0.5 + azimuthOffset };
+      return { radius: 31 * closeRadiusMult, polar: 1.12, azimuth: Math.PI * 0.5 + azimuthOffset };
     case 'isometric':
     default:
-      return { radius: 68 * wideRadiusMult, polar: 0.9, azimuth: 0.68 + azimuthOffset };
+      return { radius: 68 * wideRadiusMult, polar: 0.82, azimuth: 0.68 + azimuthOffset };
   }
 }
 
@@ -1687,8 +1879,21 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
     let hostRigs: PlayerRig[] = [];
     let visitorRigs: PlayerRig[] = [];
+    let refereeRigs: PlayerRig[] = [];
+    let sprintingKeeperRig: PlayerRig | null = null;
+    interface MopperRig {
+      root: THREE.Group;
+      body: THREE.Group;
+      mopPivot: THREE.Group;
+    }
+    let mopperRigs: MopperRig[] = [];
     let hostOutfieldMatRef: THREE.MeshToonMaterial | null = null;
     let hostGkMatRef: THREE.MeshToonMaterial | null = null;
+    let timeoutCardMeshRef: THREE.Mesh | null = null;
+    let timeoutBuzzerMatRef: THREE.MeshBasicMaterial | null = null;
+    let twoMinHomeLedMatRef: THREE.MeshBasicMaterial | null = null;
+    let twoMinAwayLedMatRef: THREE.MeshBasicMaterial | null = null;
+    let tunnelPyroMatRef: THREE.MeshBasicMaterial | null = null;
     let ballMesh: THREE.Mesh | null = null;
     let ballTrailMeshes: THREE.Mesh[] = [];
     const ballHistory: [number, number, number][] = Array.from({ length: 6 }, () => [0, 1.2, 0]);
@@ -1832,6 +2037,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       confettiParticles = [];
       goalRigs = [];
       coachRigs = [];
+      timeoutCardMeshRef = null;
+      timeoutBuzzerMatRef = null;
+      twoMinHomeLedMatRef = null;
+      twoMinAwayLedMatRef = null;
+      tunnelPyroMatRef = null;
       lifeTorsoInst = null;
       lifeHeadInst = null;
       lifeCupInst = null;
@@ -1925,7 +2135,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         hostClubName: p.hostClubName,
         logoImage: isNeutralVenue ? null : logoImageRef.current,
         sponsorLabels: sponsorPanels.map((sp) => sp.label),
-        centerBadgeText: isNeutralVenue ? 'FINAL' : undefined,
+        centerBadgeText: p.isFinal4Weekend && isNeutralVenue ? 'FINAL4' : isNeutralVenue ? 'FINAL' : undefined,
       });
       // Use MeshBasicMaterial on the court texture so crisp court lines & hardwood colors stay 100% legible at all dashboard sizes
       const courtMesh = new THREE.Mesh(
@@ -2025,9 +2235,59 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       buildGoal(-1);
       buildGoal(1);
 
-      // 2b. Sideline Technical Area: Scorer's Table + Living Team Benches (with Subs & Standing Coaches!)
+      // 2a. Authentic Handball Safety Ball-Catch Nets & Rolling Ball Racks behind both goals!
+      const catchNetTex = createSafetyCatchNetTexture();
+      const catchNetMat = new THREE.MeshBasicMaterial({
+        map: catchNetTex,
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const catchPoleMat = makeToonMat('#1E293B');
+      const rackBallMat = makeToonMat('#F59E0B');
+      for (const side of [-1, 1] as const) {
+        const netX = side * (COURT_LENGTH / 2 + 2.38);
+        const catchW = 9.4;
+        const catchH = 4.5;
+        const catchGroup = new THREE.Group();
+
+        // Two tall slender tension poles + top cable bar
+        const poleGeo = new THREE.CylinderGeometry(0.06, 0.075, catchH, 8);
+        for (const pz of [-catchW / 2, catchW / 2]) {
+          const pole = new THREE.Mesh(poleGeo, catchPoleMat);
+          pole.position.set(netX, catchH / 2, pz);
+          catchGroup.add(pole);
+        }
+        const topWire = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, catchW + 0.16), catchPoleMat);
+        topWire.position.set(netX, catchH, 0);
+        catchGroup.add(topWire);
+
+        // Translucent dark mesh catch curtain protecting front-row spectators from 120 km/h shots
+        const curtain = new THREE.Mesh(new THREE.PlaneGeometry(catchW, catchH - 0.15), catchNetMat);
+        curtain.rotation.y = Math.PI / 2;
+        curtain.position.set(netX, catchH / 2, 0);
+        catchGroup.add(curtain);
+
+        // Rolling Handball Ball-Rack trolley parked beside the catch net post (4 orange handballs)
+        const rackX = side * (COURT_LENGTH / 2 + 1.68);
+        const rackZ = side * 3.25;
+        const rackFrame = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 1.15), catchPoleMat);
+        rackFrame.position.set(rackX, 0.36, rackZ);
+        addInkEdges(rackFrame, 28, '#090D16', 0.6);
+        catchGroup.add(rackFrame);
+        for (let bi = 0; bi < 4; bi++) {
+          const bOrb = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 7), rackBallMat);
+          bOrb.position.set(rackX, 0.82, rackZ - 0.36 + bi * 0.24);
+          catchGroup.add(bOrb);
+        }
+
+        stadiumGroup.add(catchGroup);
+      }
+
+      // 2b. Sideline Technical Area: Scorer's Table (with Timekeepers, Timeout Buzzer, Green T-Card & 2:00 LEDs) + Living Team Benches + Harz Resin Caddies!
       const tableMat = makeToonMat('#1E293B');
-      const scorerTable = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.86, 0.96), tableMat);
+      const scorerTable = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.86, 0.98), tableMat);
       scorerTable.position.set(0, 0.43, -(COURT_WIDTH / 2 + 1.55));
       addInkEdges(scorerTable, 25, '#090D16', 0.85);
       stadiumGroup.add(scorerTable);
@@ -2039,6 +2299,118 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       clockScreen.position.set(0, 1.02, -(COURT_WIDTH / 2 + 1.55));
       addInkEdges(clockScreen, 25, '#090D16', 0.8);
       stadiumGroup.add(clockScreen);
+
+      // Dual 2-Minute Suspension Penalty LED strips on left (Home) and right (Away) of scorer's table
+      const twoMinHomeLedMat = new THREE.MeshBasicMaterial({ color: '#334155' });
+      const twoMinAwayLedMat = new THREE.MeshBasicMaterial({ color: '#334155' });
+      twoMinHomeLedMatRef = twoMinHomeLedMat;
+      twoMinAwayLedMatRef = twoMinAwayLedMat;
+      const homePenLed = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.12), twoMinHomeLedMat);
+      homePenLed.position.set(-1.72, 0.68, -(COURT_WIDTH / 2 + 1.05));
+      stadiumGroup.add(homePenLed);
+      const awayPenLed = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.22, 0.12), twoMinAwayLedMat);
+      awayPenLed.position.set(1.72, 0.68, -(COURT_WIDTH / 2 + 1.05));
+      stadiumGroup.add(awayPenLed);
+
+      // Glowing Team Timeout Buzzer Tower + Pop-Up Green "T" Card on center table
+      const buzzerMat = new THREE.MeshBasicMaterial({ color: '#EF4444' });
+      timeoutBuzzerMatRef = buzzerMat;
+      const buzzerBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.18, 10), makeToonMat('#0F172A'));
+      buzzerBase.position.set(-1.35, 0.94, -(COURT_WIDTH / 2 + 1.35));
+      stadiumGroup.add(buzzerBase);
+      const buzzerDome = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), buzzerMat);
+      buzzerDome.position.set(-1.35, 1.06, -(COURT_WIDTH / 2 + 1.35));
+      stadiumGroup.add(buzzerDome);
+
+      const tCardTex = createTimeoutCardTexture();
+      const timeoutCardMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.56, 0.06),
+        new THREE.MeshBasicMaterial({ map: tCardTex })
+      );
+      timeoutCardMesh.position.set(1.38, 1.18, -(COURT_WIDTH / 2 + 1.35));
+      timeoutCardMesh.visible = false;
+      addInkEdges(timeoutCardMesh, 25, '#052E16', 0.8);
+      stadiumGroup.add(timeoutCardMesh);
+      timeoutCardMeshRef = timeoutCardMesh;
+
+      // Two Official Timekeepers / EHF Delegates seated behind the scorer's table
+      if (!p.isEmptyInfrastructure) {
+        const officialCoatMat = makeToonMat('#0F172A');
+        for (const ox of [-0.95, 0.95]) {
+          const oTorso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.52, 0.3), officialCoatMat);
+          oTorso.position.set(ox, 0.72, -(COURT_WIDTH / 2 + 2.08));
+          stadiumGroup.add(oTorso);
+          const oHead = new THREE.Mesh(
+            new THREE.SphereGeometry(0.165, 8, 7),
+            makeToonMat(ox < 0 ? '#E8BA96' : '#D9A67E')
+          );
+          oHead.position.set(ox, 1.12, -(COURT_WIDTH / 2 + 2.08));
+          stadiumGroup.add(oHead);
+        }
+      }
+
+      // Authentic Harz (Resin) Pot & Towel Caddies at both benches + Player Entrance Tunnel Portal
+      const resinStandMat = makeToonMat('#334155');
+      const resinPotMat = makeToonMat('#F8FAFC');
+      const resinPasteMat = makeToonMat('#D97706');
+      const towelMat = makeToonMat('#E2E8F0');
+      for (const side of [-1, 1] as const) {
+        const caddyX = side * 3.95;
+        const caddyZ = -(COURT_WIDTH / 2 + 1.72);
+        const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.62, 8), resinStandMat);
+        stand.position.set(caddyX, 0.31, caddyZ);
+        stadiumGroup.add(stand);
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.16, 10), resinPotMat);
+        pot.position.set(caddyX, 0.68, caddyZ);
+        stadiumGroup.add(pot);
+        const resinTop = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 10), resinPasteMat);
+        resinTop.position.set(caddyX, 0.77, caddyZ);
+        stadiumGroup.add(resinTop);
+        const towel = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.24), towelMat);
+        towel.position.set(caddyX + side * 0.28, 0.62, caddyZ);
+        stadiumGroup.add(towel);
+      }
+
+      // Illuminated Player Entrance Tunnel Portal at the bench-side corner with warm smoke/pyro glow
+      const tunnelX = -(COURT_LENGTH / 2 - 2.2);
+      const tunnelZ = -(COURT_WIDTH / 2 + 2.75);
+      const tunnelGroup = new THREE.Group();
+      const tunnelArchMat = makeToonMat('#0F172A');
+      const tunnelTrimMat = new THREE.MeshBasicMaterial({ color: hostPrimary });
+      const tLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.35, 1.9), tunnelArchMat);
+      tLeftWall.position.set(-1.35, 1.18, 0);
+      tunnelGroup.add(tLeftWall);
+      const tRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.35, 1.9), tunnelArchMat);
+      tRightWall.position.set(1.35, 1.18, 0);
+      tunnelGroup.add(tRightWall);
+      const tTopBeam = new THREE.Mesh(new THREE.BoxGeometry(3.02, 0.38, 1.96), tunnelArchMat);
+      tTopBeam.position.set(0, 2.42, 0);
+      addInkEdges(tTopBeam, 25, '#090D16', 0.8);
+      tunnelGroup.add(tTopBeam);
+      const tGlowStrip = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.14, 0.14), tunnelTrimMat);
+      tGlowStrip.position.set(0, 2.28, 0.96);
+      tunnelGroup.add(tGlowStrip);
+      const tVoid = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 2.2), new THREE.MeshBasicMaterial({ color: '#020617' }));
+      tVoid.position.set(0, 1.12, -0.42);
+      tunnelGroup.add(tVoid);
+      const pyroMat = new THREE.MeshBasicMaterial({
+        color: '#FDE68A',
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      });
+      tunnelPyroMatRef = pyroMat;
+      for (const px of [-1.12, 1.12]) {
+        const jet = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.85, 8, 1, true), pyroMat);
+        jet.position.set(px, 1.05, 1.08);
+        tunnelGroup.add(jet);
+      }
+      tunnelGroup.position.set(tunnelX, 0, tunnelZ);
+      stadiumGroup.add(tunnelGroup);
+
+      renderer.domElement.dataset.hasSafetyCatchNets = 'true';
+      renderer.domElement.dataset.hasTimeoutBuzzer = 'true';
+      renderer.domElement.dataset.hasResinCaddies = 'true';
 
       const benchSeatMatHome = makeToonMat(hostPrimary);
       const benchSeatMatVis = makeToonMat(visitorPrimary);
@@ -2283,6 +2655,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const endUpperRows = symDims.westUpperRows;
       const rowStepD = symDims.rowStepD;
       const rowStepH = symDims.rowStepH;
+      const upperRowStepH = symDims.upperRowStepH;
       const innerZ = APRON_WIDTH / 2 + 0.85;
       const innerX = APRON_LENGTH / 2 + 0.85;
 
@@ -2313,7 +2686,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (model.showBroadcastCrew && Math.abs(cx) <= 3.6) continue;
         const edgeFrac = Math.abs(frac - 0.5) * 2;
         // Near sideline courtside seats (+Z)
-        registerSeat(cx, 0.24, APRON_WIDTH / 2 - 1.15, Math.PI, {
+        registerSeat(cx, 0.2, APRON_WIDTH / 2 - 1.15, Math.PI, {
           zone: 'courtside',
           tier: 'courtside',
           rowFrac: 0,
@@ -2326,13 +2699,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         });
       }
 
-      let roofY = 13.0;
+      let roofY = 11.5;
       let ringW = 64;
       let ringD = 44;
       let lifeBaseRx: number | undefined;
       let lifeBaseRz: number | undefined;
       let lifeConcRx: number | undefined;
       let lifeConcRz: number | undefined;
+      let lifeUpperStartRx: number | undefined;
+      let lifeUpperStartRz: number | undefined;
+      let lifeUpperStartY: number | undefined;
       let lifeCrownRx: number | undefined;
       let lifeCrownRz: number | undefined;
       let lifeCrownY: number | undefined;
@@ -2452,7 +2828,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const tierGeo = createOvalRingGeometry(rxOut, rzOut, rxIn, rzIn, rowStepH, 48);
           const tierMesh = new THREE.Mesh(tierGeo, riserMat);
           tierMesh.position.y = elev - rowStepH;
-          addInkEdges(tierMesh, 32, '#090D16', 0.55);
+          addInkEdges(tierMesh, 32, '#090D16', 0.24);
           stadiumGroup.add(tierMesh);
 
           const midRx = (rxIn + rxOut) * 0.5;
@@ -2463,7 +2839,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             rz: midRz,
             targetPitch: 0.68,
             sectionCount: 8,
-            aisleGapSeats: 1,
+            aisleGapSeats: 2,
           });
 
           for (let si = 0; si < rowSeats.length; si++) {
@@ -2493,7 +2869,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const isAwayBenchPocket = cornerAngle > -1.08 && cornerAngle < -0.40 && r <= 5;
             const isHomeUltrasEnd = zone === 'baseline' && sxPos < 0;
 
-            registerSeat(sxPos, elev + 0.22, szPos, rotY, {
+            registerSeat(sxPos, elev + 0.16, szPos, rotY, {
               zone,
               tier: 'lower',
               rowFrac,
@@ -2519,21 +2895,21 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         // 360° Curved Concourse Fascia, Glowing LED Ribbon & Dark Vomitory Tunnel Portals
         const hasOvalUpperBand = totalUpper > 0 || features.vipSuites;
-        const fasciaH = hasOvalUpperBand ? 0.72 : 0.42;
+        const fasciaH = hasOvalUpperBand ? 0.56 : 0.34;
         const fasciaBand = new THREE.Mesh(
           createOvalRingGeometry(concRx + 0.55, concRz + 0.55, concRx - 0.05, concRz - 0.05, fasciaH, 52),
           fasciaMat
         );
         fasciaBand.position.y = lowerTopY + 0.02;
-        addInkEdges(fasciaBand, 32, '#090D16', 0.7);
+        addInkEdges(fasciaBand, 32, '#090D16', 0.45);
         stadiumGroup.add(fasciaBand);
 
         if (model.showTierRibbons && (hasOvalUpperBand || model.capacity >= 3500)) {
           const ledRing = new THREE.Mesh(
-            createOvalRingGeometry(concRx + 0.14, concRz + 0.14, concRx - 0.12, concRz - 0.12, 0.28, 52),
+            createOvalRingGeometry(concRx + 0.12, concRz + 0.12, concRx - 0.12, concRz - 0.12, 0.24, 52),
             isColiseum ? wallAccentMat : ribbonGlowMat
           );
-          ledRing.position.y = lowerTopY + (hasOvalUpperBand ? 0.42 : 0.22);
+          ledRing.position.y = lowerTopY + (hasOvalUpperBand ? 0.3 : 0.16);
           stadiumGroup.add(ledRing);
         }
 
@@ -2544,26 +2920,26 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const ang = ((v + 0.5) / 8) * Math.PI * 2;
             const vx = Math.cos(ang) * (concRx + 0.12);
             const vz = Math.sin(ang) * (concRz + 0.12);
-            const portal = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 0.55), vomMat);
-            portal.position.set(vx, lowerTopY + 0.62, vz);
+            const portal = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.05, 0.52), vomMat);
+            portal.position.set(vx, lowerTopY + 0.48, vz);
             portal.rotation.y = Math.atan2(-vx, -vz);
             stadiumGroup.add(portal);
           }
         }
 
-        let upperStartRx = hasOvalUpperBand ? concRx + 1.0 : concRx + 0.15;
-        let upperStartRz = hasOvalUpperBand ? concRz + 1.0 : concRz + 0.15;
-        let upperStartY = hasOvalUpperBand ? lowerTopY + 0.72 : lowerTopY;
+        let upperStartRx = hasOvalUpperBand ? concRx + 1.05 : concRx + 0.15;
+        let upperStartRz = hasOvalUpperBand ? concRz + 1.05 : concRz + 0.15;
+        let upperStartY = hasOvalUpperBand ? lowerTopY + 0.58 : lowerTopY;
 
-        // Club / VIP Suites Gallery Band
+        // Club / VIP Suites Gallery Band (sleek panoramic skybox ring)
         if (features.vipSuites) {
-          const vipH = 1.65 + sizeRatio * 0.5;
+          const vipH = 1.2 + sizeRatio * 0.28;
           const vipRing = new THREE.Mesh(
-            createOvalRingGeometry(concRx + 2.4, concRz + 2.4, concRx + 0.45, concRz + 0.45, vipH, 48),
+            createOvalRingGeometry(concRx + 2.3, concRz + 2.3, concRx + 0.45, concRz + 0.45, vipH, 48),
             makeToonMat(isColiseum ? '#3A3229' : '#162033')
           );
-          vipRing.position.y = lowerTopY + 0.65;
-          addInkEdges(vipRing, 28, '#090D16', 0.75);
+          vipRing.position.y = lowerTopY + 0.48;
+          addInkEdges(vipRing, 28, '#090D16', 0.5);
           stadiumGroup.add(vipRing);
 
           const glassMat = new THREE.MeshBasicMaterial({ color: interior.vipTrimHex });
@@ -2572,16 +2948,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const ang = (wi / winCount) * Math.PI * 2;
             const wx = Math.cos(ang) * (concRx + 0.44);
             const wz = Math.sin(ang) * (concRz + 0.44);
-            const pane = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.12, 0.14), glassMat);
-            pane.position.set(wx, lowerTopY + 1.68, wz);
+            const pane = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.84, 0.14), glassMat);
+            pane.position.set(wx, lowerTopY + 0.48 + vipH * 0.58, wz);
             pane.rotation.y = Math.atan2(-wx, -wz);
-            addInkEdges(pane, 30, '#090D16', 0.75);
+            addInkEdges(pane, 30, '#090D16', 0.55);
             stadiumGroup.add(pane);
 
             // Register VIP Club terrace seats in front of suites
-            const seatX = Math.cos(ang) * (concRx + 0.95);
-            const seatZ = Math.sin(ang) * (concRz + 0.95);
-            registerSeat(seatX, lowerTopY + 0.85, seatZ, Math.atan2(-seatX, -seatZ), {
+            const seatX = Math.cos(ang) * (concRx + 0.92);
+            const seatZ = Math.sin(ang) * (concRz + 0.92);
+            registerSeat(seatX, lowerTopY + 0.64, seatZ, Math.atan2(-seatX, -seatZ), {
               zone: 'club_vip',
               tier: 'club',
               rowFrac: 0.2,
@@ -2592,10 +2968,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             });
           }
 
-          upperStartRx = concRx + 2.45;
-          upperStartRz = concRz + 2.45;
-          upperStartY = lowerTopY + vipH + 0.65;
+          upperStartRx = concRx + 2.35;
+          upperStartRz = concRz + 2.35;
+          upperStartY = lowerTopY + vipH + 0.44;
         }
+        lifeUpperStartRx = upperStartRx;
+        lifeUpperStartRz = upperStartRz;
+        lifeUpperStartY = upperStartY;
 
         // Press Tribune
         if (features.pressSeats) {
@@ -2647,13 +3026,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const rzIn = upperStartRz + r * stepDr;
           const rxOut = rxIn + stepDr + 0.14;
           const rzOut = rzIn + stepDr + 0.14;
-          const elev = upperStartY + (r + 1) * (rowStepH * 1.12);
+          const elev = upperStartY + (r + 1) * upperRowStepH;
           const tierMesh = new THREE.Mesh(
-            createOvalRingGeometry(rxOut, rzOut, rxIn, rzIn, rowStepH * 1.12, 48),
+            createOvalRingGeometry(rxOut, rzOut, rxIn, rzIn, upperRowStepH, 48),
             upperRiserMat
           );
-          tierMesh.position.y = elev - rowStepH * 1.12;
-          addInkEdges(tierMesh, 32, '#090D16', 0.55);
+          tierMesh.position.y = elev - upperRowStepH;
+          addInkEdges(tierMesh, 32, '#090D16', 0.24);
           stadiumGroup.add(tierMesh);
 
           const midRx = (rxIn + rxOut) * 0.5;
@@ -2664,7 +3043,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             rz: midRz,
             targetPitch: 0.74,
             sectionCount: 8,
-            aisleGapSeats: 1,
+            aisleGapSeats: 2,
           });
 
           for (let si = 0; si < rowSeats.length; si++) {
@@ -2692,7 +3071,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const upperCornerAngle = Math.atan2(szPos, sxPos);
             const isUpperAwayCorner = upperCornerAngle > -1.05 && upperCornerAngle < -0.42 && r <= 2;
 
-            registerSeat(sxPos, elev + 0.22, szPos, rotY, {
+            registerSeat(sxPos, elev + 0.16, szPos, rotY, {
               zone,
               tier: 'upper',
               rowFrac,
@@ -2708,10 +3087,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const crownRx = upperStartRx + totalUpper * stepDr;
         const crownRz = upperStartRz + totalUpper * stepDr;
-        const crownY = upperStartY + totalUpper * (rowStepH * 1.18);
+        const crownY = upperStartY + totalUpper * upperRowStepH;
 
-        // Architectural diorama plinth sized cleanly around the actual bowl crown + exterior concessions
-        const ovalPlinthPad = 6.2 + sizeRatio * 1.4;
+        // Architectural diorama plinth sized cleanly around the actual bowl crown + exterior concessions & entrance plazas
+        const ovalPlinthPad = 6.8 + sizeRatio * 1.4;
         const plinthShape = new THREE.Shape();
         plinthShape.absellipse(
           0,
@@ -2734,28 +3113,28 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         addInkEdges(plinthMesh, 28, '#090D16', 0.8);
         stadiumGroup.add(plinthMesh);
 
-        // Outer Stadium Shell Rim (scales cleanly from low intimate hall to monumental dome)
-        const shellH = isColiseum ? 1.55 + sizeRatio * 2.15 : 1.15 + sizeRatio * 1.65;
-        const colPillarH = 1.5 + sizeRatio * 2.1;
+        // Outer Stadium Shell Rim (sleek architectural parapet so bowl feels open & sweeping)
+        const shellH = isColiseum ? 1.15 + sizeRatio * 1.35 : 0.85 + sizeRatio * 1.05;
+        const colPillarH = 1.15 + sizeRatio * 1.35;
         lifeCrownRx = crownRx;
         lifeCrownRz = crownRz;
         lifeCrownY = crownY;
         lifeRimTopY = isColiseum
-          ? crownY + shellH + colPillarH + 0.35
-          : crownY - 0.25 + shellH + 0.04;
+          ? crownY + shellH + colPillarH + 0.3
+          : crownY - 0.2 + shellH + 0.04;
         const shellMesh = new THREE.Mesh(
           createOvalRingGeometry(crownRx + 1.35, crownRz + 1.35, crownRx - 0.1, crownRz - 0.1, shellH, 52),
           wallMat
         );
-        shellMesh.position.y = crownY - 0.25;
-        addInkEdges(shellMesh, 26, '#090D16', 0.8);
+        shellMesh.position.y = crownY - 0.2;
+        addInkEdges(shellMesh, 26, '#090D16', 0.55);
         stadiumGroup.add(shellMesh);
 
         // Civic Coliseum signature colonnade arches crowning the concrete bowl
         if (isColiseum) {
           const pillarMat = makeToonMat('#D7C4A8');
           const archCount = 24;
-          const pillarCenterY = crownY - 0.25 + shellH + colPillarH * 0.45;
+          const pillarCenterY = crownY - 0.2 + shellH + colPillarH * 0.45;
           for (let a = 0; a < archCount; a++) {
             const ang = (a / archCount) * Math.PI * 2;
             const px = Math.cos(ang) * (crownRx + 0.62);
@@ -2763,7 +3142,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.58, colPillarH, 0.68), pillarMat);
             pillar.position.set(px, pillarCenterY, pz);
             pillar.rotation.y = Math.atan2(-px, -pz);
-            addInkEdges(pillar, 25, '#1E1B18', 0.78);
+            addInkEdges(pillar, 25, '#1E1B18', 0.62);
             stadiumGroup.add(pillar);
           }
 
@@ -2774,19 +3153,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               crownRz + 1.2,
               crownRx + 0.05,
               crownRz + 0.05,
-              0.42 + sizeRatio * 0.2,
+              0.38 + sizeRatio * 0.18,
               52
             ),
             pillarMat
           );
           entablature.position.y = pillarCenterY + colPillarH * 0.5 - 0.05;
-          addInkEdges(entablature, 26, '#1E1B18', 0.8);
+          addInkEdges(entablature, 26, '#1E1B18', 0.62);
           stadiumGroup.add(entablature);
         }
 
         roofY = isColiseum
-          ? crownY + shellH + colPillarH + 0.45
-          : crownY + shellH + (totalUpper > 0 ? 1.15 + sizeRatio * 0.85 : 0.45);
+          ? crownY + shellH + colPillarH + 0.35
+          : crownY + shellH + (totalUpper > 0 ? 0.85 + sizeRatio * 0.55 : 0.4);
         ringW = crownRx * 2;
         ringD = crownRz * 2;
       } else if (geomStyle === 'halo_dome') {
@@ -2848,7 +3227,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             riserMat
           );
           tierMesh.position.y = elev - rowStepH;
-          addInkEdges(tierMesh, 24, '#050810', 0.72);
+          addInkEdges(tierMesh, 24, '#050810', 0.26);
           stadiumGroup.add(tierMesh);
 
           const midRx = (rxIn + rxOut) * 0.5;
@@ -2869,7 +3248,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               (pt.sideIdx === 1 && r <= 5) || (pt.sideIdx === 0 && pt.frac > 0.86 && r <= 4);
             const isHomeUltrasEnd = pt.sideIdx === 6;
 
-            registerSeat(pt.x, elev + 0.22, pt.z, pt.rotY, {
+            registerSeat(pt.x, elev + 0.16, pt.z, pt.rotY, {
               zone,
               tier: 'lower',
               rowFrac,
@@ -2921,29 +3300,29 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         let upperStartRx = hasOctUpperBand ? concRx + 1.05 : concRx + 0.15;
         let upperStartRz = hasOctUpperBand ? concRz + 1.05 : concRz + 0.15;
-        let upperStartY = hasOctUpperBand ? lowerTopY + 0.88 : lowerTopY;
+        let upperStartY = hasOctUpperBand ? lowerTopY + 0.62 : lowerTopY;
 
         if (features.vipSuites) {
-          const vipH = 1.65 + sizeRatio * 0.5;
+          const vipH = 1.2 + sizeRatio * 0.28;
           const vipRing = new THREE.Mesh(
-            createOctagonRingGeometry(concRx + 2.35, concRz + 2.35, concRx + 0.45, concRz + 0.45, vipH, 0.28),
+            createOctagonRingGeometry(concRx + 2.3, concRz + 2.3, concRx + 0.45, concRz + 0.45, vipH, 0.28),
             makeToonMat('#0E1629')
           );
-          vipRing.position.y = lowerTopY + 0.85;
-          addInkEdges(vipRing, 24, '#050810', 0.8);
+          vipRing.position.y = lowerTopY + 0.54;
+          addInkEdges(vipRing, 24, '#050810', 0.55);
           stadiumGroup.add(vipRing);
 
           const suiteGlass = new THREE.MeshBasicMaterial({ color: '#7DD3FC' });
           for (let wi = 0; wi < 24; wi++) {
             const pt = sampleOctPerimeter(concRx + 0.44, concRz + 0.44, (wi + 0.5) / 24);
-            const pane = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.05, 0.12), suiteGlass);
-            pane.position.set(pt.x, lowerTopY + 1.88, pt.z);
+            const pane = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.8, 0.12), suiteGlass);
+            pane.position.set(pt.x, lowerTopY + 0.54 + vipH * 0.58, pt.z);
             pane.rotation.y = Math.atan2(-pt.x, -pt.z);
-            addInkEdges(pane, 25, '#050810', 0.8);
+            addInkEdges(pane, 25, '#050810', 0.55);
             stadiumGroup.add(pane);
 
-            const seatPt = sampleOctPerimeter(concRx + 0.95, concRz + 0.95, (wi + 0.5) / 24);
-            registerSeat(seatPt.x, lowerTopY + 1.0, seatPt.z, Math.atan2(-seatPt.x, -seatPt.z), {
+            const seatPt = sampleOctPerimeter(concRx + 0.92, concRz + 0.92, (wi + 0.5) / 24);
+            registerSeat(seatPt.x, lowerTopY + 0.72, seatPt.z, Math.atan2(-seatPt.x, -seatPt.z), {
               zone: 'club_vip',
               tier: 'club',
               rowFrac: 0.2,
@@ -2953,10 +3332,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               rowIndex: 0,
             });
           }
-          upperStartRx = concRx + 2.4;
-          upperStartRz = concRz + 2.4;
-          upperStartY = lowerTopY + vipH + 0.85;
+          upperStartRx = concRx + 2.35;
+          upperStartRz = concRz + 2.35;
+          upperStartY = lowerTopY + vipH + 0.52;
         }
+        lifeUpperStartRx = upperStartRx;
+        lifeUpperStartRz = upperStartRz;
+        lifeUpperStartY = upperStartY;
 
         // Press Tribune along North sideline (-Z) on Halo Dome
         if (features.pressSeats) {
@@ -3002,13 +3384,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const rzIn = upperStartRz + r * stepDr;
           const rxOut = rxIn + stepDr + 0.14;
           const rzOut = rzIn + stepDr + 0.14;
-          const elev = upperStartY + (r + 1) * (rowStepH * 1.12);
+          const elev = upperStartY + (r + 1) * upperRowStepH;
           const tierMesh = new THREE.Mesh(
-            createOctagonRingGeometry(rxOut, rzOut, rxIn, rzIn, rowStepH * 1.12, 0.28),
+            createOctagonRingGeometry(rxOut, rzOut, rxIn, rzIn, upperRowStepH, 0.28),
             upperRiserMat
           );
-          tierMesh.position.y = elev - rowStepH * 1.12;
-          addInkEdges(tierMesh, 24, '#050810', 0.65);
+          tierMesh.position.y = elev - upperRowStepH;
+          addInkEdges(tierMesh, 24, '#050810', 0.26);
           stadiumGroup.add(tierMesh);
 
           const midRx = (rxIn + rxOut) * 0.5;
@@ -3024,7 +3406,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           for (let si = 0; si < octSeats.length; si++) {
             const pt = octSeats[si];
             const { zone, edgeFrac } = mapOctZone(pt.sideIdx, pt.frac);
-            registerSeat(pt.x, elev + 0.22, pt.z, pt.rotY, {
+            registerSeat(pt.x, elev + 0.16, pt.z, pt.rotY, {
               zone,
               tier: 'upper',
               rowFrac,
@@ -3039,54 +3421,54 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const crownRx = upperStartRx + totalUpper * stepDr;
         const crownRz = upperStartRz + totalUpper * stepDr;
-        const crownY = upperStartY + totalUpper * (rowStepH * 1.18);
+        const crownY = upperStartY + totalUpper * upperRowStepH;
 
-        // Octagonal plinth sized tightly around actual crown + exterior concourse concessions
-        const octPlinthPad = 6.2 + sizeRatio * 1.4;
+        // Octagonal plinth sized tightly around actual crown + exterior concourse concessions & entrance gates
+        const octPlinthPad = 6.8 + sizeRatio * 1.4;
         const plinthMesh = new THREE.Mesh(
           createOctagonRingGeometry(crownRx + octPlinthPad, crownRz + octPlinthPad, 1.0, 1.0, 1.35, 0.28),
           upperRiserMat
         );
         plinthMesh.position.y = -1.52;
-        addInkEdges(plinthMesh, 24, '#050810', 0.85);
+        addInkEdges(plinthMesh, 24, '#050810', 0.65);
         stadiumGroup.add(plinthMesh);
 
-        const octShellH = 1.15 + sizeRatio * 1.85;
+        const octShellH = 0.88 + sizeRatio * 1.15;
         lifeCrownRx = crownRx;
         lifeCrownRz = crownRz;
         lifeCrownY = crownY;
-        lifeRimTopY = crownY - 0.2 + octShellH + 0.04;
+        lifeRimTopY = crownY - 0.18 + octShellH + 0.04;
 
         // Dark-metal beveled octagonal shell
         const shellMesh = new THREE.Mesh(
           createOctagonRingGeometry(crownRx + 1.35, crownRz + 1.35, crownRx - 0.1, crownRz - 0.1, octShellH, 0.28),
           wallMat
         );
-        shellMesh.position.y = crownY - 0.2;
-        addInkEdges(shellMesh, 22, '#050810', 0.85);
+        shellMesh.position.y = crownY - 0.18;
+        addInkEdges(shellMesh, 22, '#050810', 0.6);
         stadiumGroup.add(shellMesh);
 
-        // Signature Halo Dome Glass Atrium Light-Blades (scaled cleanly from compact 2k pavilion fins to soaring 20k dome blades)
+        // Signature Halo Dome Glass Atrium Light-Blades (scaled cleanly to complement the sleek low-rake dome)
         const bladeGlassMat = makeToonMat('#7DD3FC', {
           emissive: '#38BDF8',
           emissiveIntensity: 0.35,
           transparent: true,
           opacity: 0.56,
         });
-        const bladeH = 1.55 + sizeRatio * 3.45;
-        const bladeD = 1.4 + sizeRatio * 1.6;
+        const bladeH = 1.25 + sizeRatio * 2.15;
+        const bladeD = 1.35 + sizeRatio * 1.4;
         const bladeCount = 16;
         for (let b = 0; b < bladeCount; b++) {
           const pt = sampleOctPerimeter(crownRx + 0.55, crownRz + 0.55, (b + 0.5) / bladeCount);
           const blade = new THREE.Mesh(new THREE.BoxGeometry(0.38, bladeH, bladeD), bladeGlassMat);
-          blade.position.set(pt.x, crownY + octShellH * 0.55 + bladeH * 0.48, pt.z);
+          blade.position.set(pt.x, crownY + octShellH * 0.55 + bladeH * 0.45, pt.z);
           blade.rotation.y = Math.atan2(-pt.x, -pt.z);
           blade.rotation.x = 0.24;
-          addInkEdges(blade, 22, '#090D16', 0.8);
+          addInkEdges(blade, 22, '#090D16', 0.6);
           stadiumGroup.add(blade);
         }
 
-        roofY = crownY + octShellH + bladeH * 0.72;
+        roofY = crownY + octShellH + bladeH * 0.68;
         ringW = crownRx * 2;
         ringD = crownRz * 2;
       } else {
@@ -3145,7 +3527,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               elev - rowStepH * 0.5,
               isHoriz ? dir * (d + rowStepD * 0.5) : 0
             );
-            addInkEdges(riser, 28, '#090D16', 0.62);
+            addInkEdges(riser, 28, '#090D16', 0.26);
             stadiumGroup.add(riser);
 
             const colStep = (spanLen - 1.6) / Math.max(1, cols);
@@ -3172,7 +3554,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                 (axis === 'east' && along < -spanLen * 0.22 && r <= 4);
               const isHomeUltrasEnd = axis === 'west';
 
-              registerSeat(sxPos, elev + 0.22, szPos, rotY, {
+              registerSeat(sxPos, elev + 0.16, szPos, rotY, {
                 zone,
                 tier: 'lower',
                 rowFrac,
@@ -3224,9 +3606,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const lowerTopY = rowsLower * rowStepH;
           const hasStandUpperBand = rowsUpper > 0 || Boolean(includeVip);
 
-          // Concourse fascia & glowing ribbon (compact top rail on single-tier halls)
-          const fasciaH = hasStandUpperBand ? 0.85 : 0.42;
-          const fasciaD = hasStandUpperBand ? 0.72 : 0.44;
+          // Concourse fascia & continuous 4-side glowing LED ribbon (clean pro-arena visual separator)
+          const fasciaH = hasStandUpperBand ? 0.6 : 0.36;
+          const fasciaD = hasStandUpperBand ? 0.68 : 0.42;
           const fasciaGeo = isHoriz
             ? new THREE.BoxGeometry(spanLen, fasciaH, fasciaD)
             : new THREE.BoxGeometry(fasciaD, fasciaH, spanLen);
@@ -3236,12 +3618,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             lowerTopY + fasciaH * 0.5,
             isHoriz ? dir * (lowerEndDist + fasciaD * 0.5) : 0
           );
-          addInkEdges(fascia, 26, '#090D16', 0.75);
+          addInkEdges(fascia, 26, '#090D16', 0.48);
           stadiumGroup.add(fascia);
 
-          if (isHoriz && (hasStandUpperBand || model.capacity >= 3500)) {
-            const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(spanLen - 0.6, 0.26, 0.12), ribbonGlowMat);
-            ledStrip.position.set(0, lowerTopY + (hasStandUpperBand ? 0.48 : 0.22), dir * (lowerEndDist + 0.04));
+          if (model.showTierRibbons && (hasStandUpperBand || model.capacity >= 3500)) {
+            const ledGeo = isHoriz
+              ? new THREE.BoxGeometry(spanLen - 0.5, 0.3, 0.14)
+              : new THREE.BoxGeometry(0.14, 0.3, spanLen - 0.5);
+            const ledStrip = new THREE.Mesh(ledGeo, ribbonGlowMat);
+            ledStrip.position.set(
+              isHoriz ? 0 : dir * (lowerEndDist - 0.04),
+              lowerTopY + (hasStandUpperBand ? 0.36 : 0.2),
+              isHoriz ? dir * (lowerEndDist - 0.04) : 0
+            );
             stadiumGroup.add(ledStrip);
           }
 
@@ -3251,30 +3640,30 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
           // Press Tribune along North Sideline
           if (includePress && axis === 'north') {
-            const pressDesk = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.76, 1.45), makeToonMat('#1E293B'));
-            pressDesk.position.set(0, lowerTopY + 0.65, -(lowerEndDist + 0.65));
-            addInkEdges(pressDesk, 25, '#090D16', 0.85);
+            const pressDesk = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.64, 1.35), makeToonMat('#1E293B'));
+            pressDesk.position.set(0, lowerTopY + 0.54, -(lowerEndDist + 0.62));
+            addInkEdges(pressDesk, 25, '#090D16', 0.65);
             stadiumGroup.add(pressDesk);
 
             const monitorMat = new THREE.MeshBasicMaterial({ color: '#38BDF8' });
             for (let m = -4.2; m <= 4.2; m += 1.68) {
-              const mon = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.42, 0.1), monitorMat);
-              mon.position.set(m, lowerTopY + 1.24, -(lowerEndDist + 0.3));
-              addInkEdges(mon, 25, '#090D16', 0.75);
+              const mon = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.36, 0.1), monitorMat);
+              mon.position.set(m, lowerTopY + 1.04, -(lowerEndDist + 0.28));
+              addInkEdges(mon, 25, '#090D16', 0.55);
               stadiumGroup.add(mon);
             }
           }
 
-          // Mid-Stand VIP Suites / Club Boxes (symmetrical band on both sidelines when VIP is active)
+          // Mid-Stand VIP Suites / Club Boxes (sleek proportional band fitting cleanly beneath upper deck)
           if (includeVip && isHoriz) {
-            const vipH = 2.05;
-            const vipD = 2.15;
+            const vipH = 1.28;
+            const vipD = 1.95;
             const vipBox = new THREE.Mesh(
               new THREE.BoxGeometry(spanLen - 1.2, vipH, vipD),
               makeToonMat('#162033')
             );
-            vipBox.position.set(0, lowerTopY + 0.88 + vipH * 0.5, dir * (lowerEndDist + 1.38));
-            addInkEdges(vipBox, 24, '#090D16', 0.85);
+            vipBox.position.set(0, lowerTopY + 0.52 + vipH * 0.5, dir * (lowerEndDist + 1.28));
+            addInkEdges(vipBox, 24, '#090D16', 0.55);
             stadiumGroup.add(vipBox);
 
             const glassMat = new THREE.MeshBasicMaterial({ color: interior.vipTrimHex });
@@ -3282,15 +3671,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const bw = (spanLen - 3.6) / boxCount;
             for (let b = 0; b < boxCount; b++) {
               const bx = -(spanLen - 3.6) / 2 + (b + 0.5) * bw;
-              const win = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.78, 1.05, 0.12), glassMat);
-              win.position.set(bx, lowerTopY + 1.92, dir * (lowerEndDist + 0.28));
-              addInkEdges(win, 25, '#090D16', 0.8);
+              const win = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.78, 0.78, 0.12), glassMat);
+              win.position.set(bx, lowerTopY + 0.52 + vipH * 0.58, dir * (lowerEndDist + 0.28));
+              addInkEdges(win, 25, '#090D16', 0.55);
               stadiumGroup.add(win);
 
               // Register VIP seats along the club box balcony
               for (let s = 0; s < 2; s++) {
                 const sxPos = bx + (s === 0 ? -0.9 : 0.9);
-                registerSeat(sxPos, lowerTopY + 1.12, dir * (lowerEndDist + 0.82), rotY, {
+                registerSeat(sxPos, lowerTopY + 0.76, dir * (lowerEndDist + 0.78), rotY, {
                   zone: 'club_vip',
                   tier: 'club',
                   rowFrac: 0.15,
@@ -3304,28 +3693,28 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           } else if (hasOrthoVipBand && !isHoriz) {
             // Matching mid-level concourse gallery band on East & West endzones for 360° structural parity
             const galleryDeck = new THREE.Mesh(
-              new THREE.BoxGeometry(2.1, 1.45, spanLen - 1.2),
+              new THREE.BoxGeometry(1.9, 1.05, spanLen - 1.2),
               makeToonMat('#162033')
             );
-            galleryDeck.position.set(dir * (lowerEndDist + 1.35), lowerTopY + 1.45, 0);
-            addInkEdges(galleryDeck, 24, '#090D16', 0.75);
+            galleryDeck.position.set(dir * (lowerEndDist + 1.25), lowerTopY + 1.02, 0);
+            addInkEdges(galleryDeck, 24, '#090D16', 0.55);
             stadiumGroup.add(galleryDeck);
           }
 
           // Upper Tier Risers & Seats
           for (let r = 0; r < rowsUpper; r++) {
             const d = upperBaseDist + r * rowStepD;
-            const elev = upperBaseY + (r + 1) * (rowStepH * 1.15);
+            const elev = upperBaseY + (r + 1) * upperRowStepH;
             const geo = isHoriz
-              ? new THREE.BoxGeometry(spanLen, stepOr(rowStepH * 1.15), rowStepD + 0.14)
-              : new THREE.BoxGeometry(rowStepD + 0.14, stepOr(rowStepH * 1.15), spanLen);
+              ? new THREE.BoxGeometry(spanLen, stepOr(upperRowStepH), rowStepD + 0.14)
+              : new THREE.BoxGeometry(rowStepD + 0.14, stepOr(upperRowStepH), spanLen);
             const riser = new THREE.Mesh(geo, upperRiserMat);
             riser.position.set(
               isHoriz ? 0 : dir * (d + rowStepD * 0.5),
-              elev - rowStepH * 0.58,
+              elev - upperRowStepH * 0.5,
               isHoriz ? dir * (d + rowStepD * 0.5) : 0
             );
-            addInkEdges(riser, 28, '#090D16', 0.62);
+            addInkEdges(riser, 28, '#090D16', 0.26);
             stadiumGroup.add(riser);
 
             const colStep = (spanLen - 1.6) / Math.max(1, cols);
@@ -3343,7 +3732,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                   : 'sideline_wing'
                 : 'baseline';
 
-              registerSeat(sxPos, elev + 0.22, szPos, rotY, {
+              registerSeat(sxPos, elev + 0.16, szPos, rotY, {
                 zone,
                 tier: 'upper',
                 rowFrac,
@@ -3356,7 +3745,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           }
 
           const crownDist = upperBaseDist + rowsUpper * rowStepD + (rowsUpper > 0 ? 0.85 : 0.45);
-          const crownY = upperBaseY + rowsUpper * (rowStepH * 1.18);
+          const crownY = upperBaseY + rowsUpper * upperRowStepH;
 
           // Rear Perimeter Wall (equal uniform height on all 4 sides for 360° symmetrical scaling!)
           const wallH = symDims.perimeterWallHeight;
@@ -3491,11 +3880,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                 );
                 block.position.set(cxPos, elev - rowStepH * 0.5, czPos);
                 block.rotation.y = Math.atan2(-sx * Math.cos(ang), -sz * Math.sin(ang));
-                addInkEdges(block, 28, '#090D16', 0.55);
+                addInkEdges(block, 28, '#090D16', 0.24);
                 stadiumGroup.add(block);
 
                 const cornerEdgeFrac = 0.72 + Math.abs(s / Math.max(1, seatSlots - 1) - 0.5) * 0.24;
-                registerSeat(cxPos, elev + 0.22, czPos, Math.atan2(-cxPos, -czPos), {
+                registerSeat(cxPos, elev + 0.16, czPos, Math.atan2(-cxPos, -czPos), {
                   zone: 'corner',
                   tier: 'lower',
                   rowFrac,
@@ -3508,11 +3897,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               }
             }
 
-            // 2. Curved Corner Concourse Fascia Band (sleek low rail on single-tier halls)
+            // 2. Curved Corner Concourse Fascia Band + LED Ribbon (sleek low rail on single-tier halls)
             const cornerLowerTopY = localLowerRows * rowStepH;
             const hasCornerUpper = localUpperRows > 0 || hasOrthoVipBand;
-            const cornerFasciaH = hasCornerUpper ? 0.85 : 0.42;
-            const cornerConcRad = 1.65 + localLowerRows * rowStepD + (hasCornerUpper ? 0.45 : 0.22);
+            const cornerFasciaH = hasCornerUpper ? 0.6 : 0.36;
+            const cornerConcRad = 1.65 + localLowerRows * rowStepD + (hasCornerUpper ? 0.42 : 0.22);
             const fasciaSegs = 6;
             for (let f = 0; f < fasciaSegs; f++) {
               const ang = ((f + 0.5) / fasciaSegs) * (Math.PI / 2);
@@ -3520,13 +3909,22 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               const fz = sz * (cornerOriginZ + Math.sin(ang) * cornerConcRad);
               const segLen = ((Math.PI / 2) * cornerConcRad) / fasciaSegs + 0.45;
               const fBlock = new THREE.Mesh(
-                new THREE.BoxGeometry(segLen, cornerFasciaH, hasCornerUpper ? 0.75 : 0.44),
+                new THREE.BoxGeometry(segLen, cornerFasciaH, hasCornerUpper ? 0.68 : 0.42),
                 fasciaMat
               );
               fBlock.position.set(fx, cornerLowerTopY + cornerFasciaH * 0.5, fz);
               fBlock.rotation.y = Math.atan2(-sx * Math.cos(ang), -sz * Math.sin(ang));
-              addInkEdges(fBlock, 26, '#090D16', 0.7);
+              addInkEdges(fBlock, 26, '#090D16', 0.48);
               stadiumGroup.add(fBlock);
+
+              if (model.showTierRibbons && (hasCornerUpper || model.capacity >= 3500)) {
+                const lx = sx * (cornerOriginX + Math.cos(ang) * (cornerConcRad - 0.3));
+                const lz = sz * (cornerOriginZ + Math.sin(ang) * (cornerConcRad - 0.3));
+                const cLed = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.22, 0.12), ribbonGlowMat);
+                cLed.position.set(lx, cornerLowerTopY + (hasCornerUpper ? 0.34 : 0.19), lz);
+                cLed.rotation.y = Math.atan2(-sx * Math.cos(ang), -sz * Math.sin(ang));
+                stadiumGroup.add(cLed);
+              }
             }
 
             // 3. Continuous Upper Corner Risers & Seats (matched identically to all 4 stands!)
@@ -3534,7 +3932,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const upperCornerBaseY = cornerLowerTopY + symDims.concourseRise;
             for (let r = 0; r < localUpperRows; r++) {
               const rad = upperCornerBaseRad + r * rowStepD;
-              const elev = upperCornerBaseY + (r + 1) * (rowStepH * 1.18);
+              const elev = upperCornerBaseY + (r + 1) * upperRowStepH;
               const arcLen = (Math.PI / 2) * rad;
               const seatSlots = Math.max(6, Math.round(arcLen / 0.76));
               const blockW = Math.max(1.3, (arcLen / seatSlots) + 0.48);
@@ -3545,15 +3943,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                 const cxPos = sx * (cornerOriginX + Math.cos(ang) * rad);
                 const czPos = sz * (cornerOriginZ + Math.sin(ang) * rad);
                 const block = new THREE.Mesh(
-                  new THREE.BoxGeometry(blockW, stepOr(rowStepH * 1.18), rowStepD + 0.38),
+                  new THREE.BoxGeometry(blockW, stepOr(upperRowStepH), rowStepD + 0.38),
                   upperRiserMat
                 );
-                block.position.set(cxPos, elev - rowStepH * 0.59, czPos);
+                block.position.set(cxPos, elev - upperRowStepH * 0.5, czPos);
                 block.rotation.y = Math.atan2(-sx * Math.cos(ang), -sz * Math.sin(ang));
-                addInkEdges(block, 28, '#090D16', 0.55);
+                addInkEdges(block, 28, '#090D16', 0.24);
                 stadiumGroup.add(block);
 
-                registerSeat(cxPos, elev + 0.22, czPos, Math.atan2(-cxPos, -czPos), {
+                registerSeat(cxPos, elev + 0.16, czPos, Math.atan2(-cxPos, -czPos), {
                   zone: 'corner',
                   tier: 'upper',
                   rowFrac,
@@ -3568,7 +3966,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
             // 4. Curved Corner Rear Perimeter Wall (uniform symmetrical height all 360° around!)
             const cornerWallRad = upperCornerBaseRad + localUpperRows * rowStepD + (localUpperRows > 0 ? 0.85 : 0.45);
-            const cornerCrownY = upperCornerBaseY + localUpperRows * (rowStepH * 1.18);
+            const cornerCrownY = upperCornerBaseY + localUpperRows * upperRowStepH;
             const cWallH = symDims.perimeterWallHeight;
             const wallSegs = 6;
             for (let wIdx = 0; wIdx < wallSegs; wIdx++) {
@@ -3580,9 +3978,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                 new THREE.BoxGeometry(segLen, cWallH, 0.76),
                 isFieldhouse ? fieldhouseWallMat : wallMat
               );
-              cWall.position.set(wx, cornerCrownY + cWallH * 0.5 - 0.35, wz);
+              cWall.position.set(wx, cornerCrownY + cWallH * 0.5 - 0.3, wz);
               cWall.rotation.y = Math.atan2(-sx * Math.cos(ang), -sz * Math.sin(ang));
-              addInkEdges(cWall, 24, '#090D16', 0.82);
+              addInkEdges(cWall, 24, '#090D16', 0.62);
               stadiumGroup.add(cWall);
             }
           }
@@ -3602,7 +4000,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         ringD = Math.max(northCrown.crownDist, southCrown.crownDist) * 2 + 1.2;
 
         // Solid architectural plinth + exterior concourse promenade apron sized cleanly for small vs mega venues
-        const orthoPlinthMargin = 10.6 + sizeRatio * 3.0;
+        const orthoPlinthMargin = 15.4 + sizeRatio * 3.8;
         const plinthW = ringW + orthoPlinthMargin;
         const plinthD = ringD + orthoPlinthMargin;
         const plinthMesh = new THREE.Mesh(
@@ -4120,20 +4518,39 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const goldMat = makeToonMat('#FACC15');
 
         const liveBanners = !isNeutralVenue && Array.isArray(p.rafterBanners) ? p.rafterBanners : null;
+        const resolvedLegends = !isNeutralVenue
+          ? resolveClubRetiredLegends(p.hostClubName, p.hostCountry || 'GER', p.retiredLegends)
+          : [];
         let renderedBannerCount = 0;
 
+        // Combine earned club silverware banners + Retired Club Legend Jerseys in the 3D rafters!
+        type CombinedRafterItem =
+          | { kind: 'trophy'; entry: RafterBannerEntry }
+          | { kind: 'legend'; legend: RetiredJerseyLegend };
+        const combinedRafters: CombinedRafterItem[] = [];
         if (liveBanners !== null) {
-          // Hang ONLY earned club silverware banners — winning your first trophy visibly hangs your first banner!
-          const count = Math.min(liveBanners.length, model.capacity < 3500 ? 4 : 8);
+          liveBanners.slice(0, model.capacity < 3500 ? 3 : 6).forEach((entry) =>
+            combinedRafters.push({ kind: 'trophy', entry })
+          );
+        }
+        resolvedLegends.slice(0, model.capacity < 3500 ? 1 : 3).forEach((legend) =>
+          combinedRafters.push({ kind: 'legend', legend })
+        );
+
+        if (combinedRafters.length > 0 && !isNeutralVenue) {
+          const count = combinedRafters.length;
           const stepX = count > 5 ? 3.8 : isWrapBowl ? 4.8 : 5.6;
           for (let i = 0; i < count; i++) {
-            const entry = liveBanners[i];
+            const item = combinedRafters[i];
             const bx = (i - (count - 1) / 2) * stepX;
             const bGroup = new THREE.Group();
-            const bTex = createRafterBannerTexture(entry);
+            const bTex =
+              item.kind === 'trophy'
+                ? createRafterBannerTexture(item.entry)
+                : createRetiredJerseyBannerTexture(item.legend, hostPrimary, hostSecondary);
             bTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
             const faceMat = new THREE.MeshBasicMaterial({ map: bTex });
-            const sideMat = makeToonMat(entry.bgHex);
+            const sideMat = makeToonMat(item.kind === 'trophy' ? item.entry.bgHex : '#0F172A');
             const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.3, 0.1), [
               sideMat,
               sideMat,
@@ -4192,6 +4609,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         }
 
         renderer.domElement.dataset.rafterCount = String(renderedBannerCount);
+        renderer.domElement.dataset.retiredLegendsCount = String(resolvedLegends.length);
         renderer.domElement.dataset.venueName = p.venueName || '';
 
         // Zero-GC 3D Trophy Confetti InstancedMesh (activated on trophy wins / celebration bursts)
@@ -4370,12 +4788,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       // Render every bare chair in the bowl
       if (allSeats.length > 0) {
-        const seatGeo = new THREE.BoxGeometry(0.60, 0.36, 0.48);
+        const seatGeo = new THREE.BoxGeometry(0.58, 0.30, 0.46);
         const seatMat = makeToonMat('#FFFFFF');
         const seatInst = new THREE.InstancedMesh(seatGeo, seatMat, allSeats.length);
         for (let i = 0; i < allSeats.length; i++) {
           const sp = allSeats[i];
-          dummy.position.set(sp.x, sp.y - 0.02, sp.z);
+          dummy.position.set(sp.x, sp.y - 0.01, sp.z);
           dummy.rotation.set(0, sp.rotY, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
@@ -4513,18 +4931,34 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               } else if (
                 !isNeutralVenue &&
                 sp.seat.isAwayBenchPocket &&
-                visitorUltraProfile.hasMiniUltraSection
+                (visitorUltraProfile.hasMiniUltraSection || p.isDerby)
               ) {
-                // Traveling fans from ultra-culture nations bring a small handful of club flags & scarves
+                // Traveling fans from ultra-culture nations OR packed Regional Derby away blocks bring flags & scarves!
+                const derbyFlagCap = p.isDerby ? Math.max(18, visitorUltraProfile.awayPocketMaxFlags * 2) : visitorUltraProfile.awayPocketMaxFlags;
+                const derbyScarfCap = p.isDerby ? Math.max(24, visitorUltraProfile.awayPocketMaxScarves * 2) : visitorUltraProfile.awayPocketMaxScarves;
                 const prop = assignMiniUltraFanProp(sp.seat.id, visitorUltraProfile, model.showCrowdFlags);
-                if (prop.hasFlag && awayFlagsPlaced < visitorUltraProfile.awayPocketMaxFlags) {
+                if ((prop.hasFlag || (p.isDerby && h % 7 === 0)) && awayFlagsPlaced < derbyFlagCap) {
                   hasFlag = true;
                   awayFlagsPlaced++;
-                } else if (prop.hasScarf && awayScarvesPlaced < visitorUltraProfile.awayPocketMaxScarves) {
+                } else if ((prop.hasScarf || (p.isDerby && h % 5 === 0)) && awayScarvesPlaced < derbyScarfCap) {
                   hasScarf = true;
                   awayScarvesPlaced++;
                 }
               }
+            } else if (isNeutralVenue && p.isFinal4Weekend && p.final4ClubColors && p.final4ClubColors.length === 4) {
+              // Final4 Weekend Neutral Cathedral: 4 club blocks blended naturally with realistic European outerwear & white shirts
+              const quadIdx = (sp.x >= 0 ? 1 : 0) + (sp.z >= 0 ? 2 : 0);
+              const qCol = new THREE.Color(normalizeHexColor(p.final4ClubColors[quadIdx], hostPrimary));
+              const qDeepCol = qCol.clone().multiplyScalar(0.72);
+              torsoColor =
+                h2 < 360
+                  ? casualJacketCols[(h + h2) % casualJacketCols.length]
+                  : h2 < 540
+                    ? hostWhiteCol
+                    : h2 < 780
+                      ? qCol
+                      : qDeepCol;
+              flagColor = qCol;
             } else if (assigned.role === 'vip_executive') {
               torsoColor =
                 h2 < 460
@@ -4606,8 +5040,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         }
       }
 
-      const torsoGeo = new THREE.BoxGeometry(0.62, 0.70, 0.48);
-      const headGeo = new THREE.SphereGeometry(0.25, 9, 8);
+      const torsoGeo = new THREE.BoxGeometry(0.58, 0.60, 0.44);
+      const headGeo = new THREE.SphereGeometry(0.22, 9, 8);
 
       if (regularFans.length > 0) {
         const torsoMat = makeToonMat('#FFFFFF');
@@ -4618,7 +5052,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         for (let i = 0; i < regularFans.length; i++) {
           const fp = regularFans[i];
-          const headY = fp.y + 0.48 * fp.heightScale;
+          const headY = fp.y + 0.42 * fp.heightScale;
           regularFanAnim.push({
             baseY: fp.y,
             headBaseY: headY,
@@ -4665,7 +5099,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         for (let i = 0; i < ultrasFans.length; i++) {
           const fp = ultrasFans[i];
-          const headY = fp.y + 0.49 * fp.heightScale;
+          const headY = fp.y + 0.43 * fp.heightScale;
           ultrasFanAnim.push({
             baseY: fp.y,
             headBaseY: headY,
@@ -4954,15 +5388,17 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         stadiumGroup.add(cInst);
       }
 
-      // 9b. Consistent Arena Life: Aisle Staircases, Exterior Under-Stand Concessions (Scaled by Tier), Concourse Sponsor Fascia & Animated Moving Fans
+      // 9b. Consistent Arena Life: Clean Instanced Lower + Upper Aisle Staircases, Exterior Concessions & Moving Fans
       {
         const lifeLayout = buildArenaLifeLayout({
           bowlGeometry: geomStyle,
           capacity: model.capacity,
           scaleTierId: tier.id,
           lowerRows,
+          upperRows,
           endLowerRows,
           rowStepH,
+          upperRowStepH,
           rowStepD,
           pitElevOffset: lifePitElevOffset,
           baseRx: lifeBaseRx,
@@ -4970,6 +5406,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           stepDr: lifeStepDr,
           concRx: lifeConcRx,
           concRz: lifeConcRz,
+          upperStartRx: lifeUpperStartRx,
+          upperStartRz: lifeUpperStartRz,
+          upperStartY: lifeUpperStartY,
+          concourseDepth: symDims.concourseDepth,
+          concourseRise: symDims.concourseRise,
           crownRx: lifeCrownRx,
           crownRz: lifeCrownRz,
           crownY: lifeCrownY,
@@ -4990,28 +5431,53 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           seed: Math.round(model.capacity * 0.53) + p.hostClubName.length * 31,
         });
 
-        // Aisle staircase treads with crisp concrete & safety nosing lines (inspired by THW Kiel / HBL arenas)
-        const stairBaseMat = makeToonMat('#263044');
-        const stairStripMat = new THREE.MeshBasicMaterial({ color: '#FACC15' });
+        // Clean architectural concrete/stone aisle staircase treads + crisp subtle nosings (InstancedMesh for ultra-clean look & zero draw-call bloat)
+        let totalTreads = 0;
+        let totalNosings = 0;
         for (const fl of lifeLayout.stairFlights) {
           const steps = Math.max(4, fl.treadCount);
-          for (let s = 0; s < steps; s++) {
-            const frac = (s + 0.5) / steps;
-            const tx = fl.startX + (fl.endX - fl.startX) * frac;
-            const ty = fl.startY + (fl.endY - fl.startY) * frac;
-            const tz = fl.startZ + (fl.endZ - fl.startZ) * frac;
-            const tread = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.62), stairBaseMat);
-            tread.position.set(tx, ty - 0.04, tz);
-            tread.rotation.y = fl.yaw;
-            stadiumGroup.add(tread);
+          totalTreads += steps;
+          totalNosings += Math.ceil(steps / 2);
+        }
+        if (totalTreads > 0) {
+          const treadGeo = new THREE.BoxGeometry(1.12, 0.14, 0.86);
+          const treadMat = makeToonMat('#94A3B8');
+          const treadInst = new THREE.InstancedMesh(treadGeo, treadMat, totalTreads);
+          const nosingGeo = new THREE.BoxGeometry(1.06, 0.04, 0.12);
+          const nosingMat = new THREE.MeshBasicMaterial({ color: '#E2E8F0' });
+          const nosingInst = new THREE.InstancedMesh(nosingGeo, nosingMat, Math.max(1, totalNosings));
 
-            if (s % 2 === 0) {
-              const strip = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.09), stairStripMat);
-              strip.position.set(tx, ty + 0.04, tz);
-              strip.rotation.y = fl.yaw;
-              stadiumGroup.add(strip);
+          let tIdx = 0;
+          let nIdx = 0;
+          for (const fl of lifeLayout.stairFlights) {
+            const steps = Math.max(4, fl.treadCount);
+            for (let s = 0; s < steps; s++) {
+              const frac = (s + 0.5) / steps;
+              const tx = fl.startX + (fl.endX - fl.startX) * frac;
+              const ty = fl.startY + (fl.endY - fl.startY) * frac;
+              const tz = fl.startZ + (fl.endZ - fl.startZ) * frac;
+
+              dummy.position.set(tx, ty + 0.01, tz);
+              dummy.rotation.set(0, fl.yaw, 0);
+              dummy.scale.set(1, 1, 1);
+              dummy.updateMatrix();
+              treadInst.setMatrixAt(tIdx++, dummy.matrix);
+
+              if (s % 2 === 0 && nIdx < totalNosings) {
+                dummy.position.set(tx, ty + 0.09, tz);
+                dummy.rotation.set(0, fl.yaw, 0);
+                dummy.scale.set(1, 1, 1);
+                dummy.updateMatrix();
+                nosingInst.setMatrixAt(nIdx++, dummy.matrix);
+              }
             }
           }
+          treadInst.instanceMatrix.needsUpdate = true;
+          treadInst.computeBoundingSphere();
+          nosingInst.instanceMatrix.needsUpdate = true;
+          nosingInst.computeBoundingSphere();
+          stadiumGroup.add(treadInst);
+          if (nIdx > 0) stadiumGroup.add(nosingInst);
         }
 
         // Exterior Under-Stand Concourse Pavilions sitting outside the outer stand walls on paved ground plazas
@@ -5164,6 +5630,186 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
           stadiumGroup.add(bg);
         }
+
+        // Architectural Exterior Arena Entrance Portals (Grand Canopies, Illuminated Glass Vestibules, Welcome Carpets & Turnstiles)
+        const gateStoneMat = makeToonMat('#E2E8F0');
+        const gatePierMat = makeToonMat('#1E293B');
+        const gateCanopyMat = makeToonMat('#0F172A');
+        const gateGlassMat = new THREE.MeshBasicMaterial({ color: '#FEF9C3' });
+        const gateMullionMat = makeToonMat('#334155');
+        const gateAccentMat = new THREE.MeshBasicMaterial({
+          color: isNeutralVenue ? '#F59E0B' : hostPrimary,
+        });
+        const gateCarpetMat = makeToonMat(isNeutralVenue ? '#1E3A8A' : hostPrimary);
+        const gateTurnstileMat = makeToonMat('#94A3B8');
+        const gateLedGreenMat = new THREE.MeshBasicMaterial({ color: '#34D399' });
+        const gateSoffitMat = new THREE.MeshBasicMaterial({ color: '#E0F2FE' });
+
+        for (const gate of lifeLayout.entranceGates) {
+          const gg = new THREE.Group();
+          gg.position.set(gate.x, gate.y, gate.z);
+          gg.rotation.y = gate.yaw;
+
+          const gW = gate.width;
+          const gH = gate.height;
+          const gD = gate.depth;
+          const apronW = gW + (gate.isGrand ? 3.2 : 2.2);
+          const apronD = gate.isGrand ? 5.2 : 4.4;
+
+          // 1. Wide Paved Arrival Plaza Apron flush on the outer concourse
+          const apron = new THREE.Mesh(new THREE.BoxGeometry(apronW, 0.16, apronD), gateStoneMat);
+          apron.position.set(0, -0.02, 1.35);
+          addInkEdges(apron, 26, '#090D16', 0.78);
+          gg.add(apron);
+
+          // 2. Club-Colored Arrival Welcome Carpet leading straight into the doors
+          const carpet = new THREE.Mesh(
+            new THREE.BoxGeometry(gW * 0.62, 0.04, apronD - 0.55),
+            gateCarpetMat
+          );
+          carpet.position.set(0, 0.08, 1.45);
+          gg.add(carpet);
+
+          // 3. Structural Vestibule Housing anchored cleanly back into the arena facade
+          const vestibule = new THREE.Mesh(
+            new THREE.BoxGeometry(gW, gH, gD),
+            gatePierMat
+          );
+          vestibule.position.set(0, gH * 0.5, -gD * 0.35);
+          addInkEdges(vestibule, 26, '#090D16', 0.85);
+          gg.add(vestibule);
+
+          // 4. Illuminated Glass Atrium Entry Doors + crisp dark architectural mullions
+          const glassW = gW - 1.25;
+          const glassH = gH - 0.75;
+          const glassFrontZ = -gD * 0.35 + gD * 0.5 + 0.04;
+          const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(glassW, glassH), gateGlassMat);
+          glassPane.position.set(0, glassH * 0.5 + 0.08, glassFrontZ);
+          gg.add(glassPane);
+
+          const doorBays = gate.isGrand ? 4 : 3;
+          for (let m = 0; m <= doorBays; m++) {
+            const mx = -glassW * 0.5 + (m / doorBays) * glassW;
+            const mullion = new THREE.Mesh(
+              new THREE.BoxGeometry(0.12, glassH, 0.12),
+              gateMullionMat
+            );
+            mullion.position.set(mx, glassH * 0.5 + 0.08, glassFrontZ + 0.03);
+            gg.add(mullion);
+          }
+          // Transom horizontal crossbar above door height
+          const transom = new THREE.Mesh(
+            new THREE.BoxGeometry(glassW + 0.1, 0.14, 0.12),
+            gateMullionMat
+          );
+          transom.position.set(0, glassH * 0.68, glassFrontZ + 0.03);
+          gg.add(transom);
+
+          // 5. Flanking Architectural Gate Columns supporting the cantilevered canopy
+          const canopyD = gate.isGrand ? 3.2 : 2.6;
+          const canopyW = gW + (gate.isGrand ? 1.8 : 1.2);
+          const canopyFrontZ = glassFrontZ + canopyD - 0.35;
+          for (const side of [-1, 1]) {
+            const colX = side * (gW * 0.5 + 0.25);
+            const pillar = new THREE.Mesh(
+              new THREE.BoxGeometry(0.46, gH + 0.15, 0.46),
+              gateMullionMat
+            );
+            pillar.position.set(colX, (gH + 0.15) * 0.5, canopyFrontZ - 0.35);
+            addInkEdges(pillar, 26, '#090D16', 0.8);
+            gg.add(pillar);
+
+            // Arrival plaza wayfinding beacon bollard at the outer corners
+            const beacon = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.14, 0.17, 0.92, 8),
+              gatePierMat
+            );
+            beacon.position.set(side * (apronW * 0.44), 0.46, 1.35 + apronD * 0.43);
+            addInkEdges(beacon, 28, '#090D16', 0.7);
+            gg.add(beacon);
+
+            const beaconCap = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.14, 0.14, 0.14, 8),
+              gateAccentMat
+            );
+            beaconCap.position.set(side * (apronW * 0.44), 0.96, 1.35 + apronD * 0.43);
+            gg.add(beaconCap);
+          }
+
+          // 6. Cantilevered Architectural Entrance Canopy + Glowing Club Accent Fascia + Soffit Light
+          const canopyH = gate.isGrand ? 0.52 : 0.42;
+          const canopy = new THREE.Mesh(
+            new THREE.BoxGeometry(canopyW, canopyH, canopyD),
+            gateCanopyMat
+          );
+          canopy.position.set(0, gH + canopyH * 0.45, glassFrontZ + canopyD * 0.5 - 0.35);
+          addInkEdges(canopy, 26, '#090D16', 0.85);
+          gg.add(canopy);
+
+          const canopyTrim = new THREE.Mesh(
+            new THREE.BoxGeometry(canopyW + 0.08, 0.16, canopyD + 0.08),
+            gateAccentMat
+          );
+          canopyTrim.position.set(0, gH + canopyH * 0.45, glassFrontZ + canopyD * 0.5 - 0.35);
+          gg.add(canopyTrim);
+
+          const soffitStrip = new THREE.Mesh(
+            new THREE.BoxGeometry(gW - 0.6, 0.05, canopyD * 0.55),
+            gateSoffitMat
+          );
+          soffitStrip.position.set(0, gH + 0.02, glassFrontZ + canopyD * 0.42 - 0.25);
+          gg.add(soffitStrip);
+
+          // 7. Illuminated Gate Marquee Sign ("GATE A · MAIN ENTRANCE", "GATE B · EAST GATE", etc.)
+          const gateSignTex = createEntranceGateSignTexture(
+            gate.gateCode,
+            gate.label,
+            isNeutralVenue ? '#F59E0B' : hostPrimary
+          );
+          const signW = Math.min(canopyW - 0.3, gate.isGrand ? 6.8 : 5.4);
+          const signH = gate.isGrand ? 1.02 : 0.88;
+          const gateSign = new THREE.Mesh(
+            new THREE.BoxGeometry(signW, signH, 0.24),
+            [
+              gateCanopyMat,
+              gateCanopyMat,
+              gateCanopyMat,
+              gateCanopyMat,
+              new THREE.MeshBasicMaterial({ map: gateSignTex }),
+              new THREE.MeshBasicMaterial({ map: gateSignTex }),
+            ]
+          );
+          gateSign.position.set(0, gH + canopyH + signH * 0.45, canopyFrontZ - 0.12);
+          addInkEdges(gateSign, 26, '#090D16', 0.85);
+          gg.add(gateSign);
+
+          // 8. Row of Metallic Ticket Turnstile Stanchions with Emerald Access LEDs
+          const tCount = Math.max(2, gate.turnstileCount);
+          const tSpan = gW - 1.3;
+          for (let ti = 0; ti < tCount; ti++) {
+            const tx =
+              tCount > 1 ? -tSpan * 0.5 + (ti / (tCount - 1)) * tSpan : 0;
+            const stanchion = new THREE.Mesh(
+              new THREE.BoxGeometry(0.24, 0.82, 0.54),
+              gateTurnstileMat
+            );
+            stanchion.position.set(tx, 0.45, glassFrontZ + 1.25);
+            addInkEdges(stanchion, 26, '#090D16', 0.65);
+            gg.add(stanchion);
+
+            const ledDot = new THREE.Mesh(
+              new THREE.BoxGeometry(0.14, 0.08, 0.14),
+              gateLedGreenMat
+            );
+            ledDot.position.set(tx, 0.89, glassFrontZ + 1.42);
+            gg.add(ledDot);
+          }
+
+          stadiumGroup.add(gg);
+        }
+
+        renderer.domElement.dataset.concessionsCount = String(lifeLayout.concessionBooths.length);
+        renderer.domElement.dataset.entrancesCount = String(lifeLayout.entranceGates.length);
 
         // Mid-Tier Concourse Sponsor Fascia Boards (signed sponsors + kit maker clearly visible around bowl)
         const bannerFrameMat = makeToonMat('#0D1320');
@@ -5324,13 +5970,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       playersGroup.clear();
       hostRigs = [];
       visitorRigs = [];
+      refereeRigs = [];
+      sprintingKeeperRig = null;
+      mopperRigs = [];
       hostOutfieldMatRef = null;
       hostGkMatRef = null;
       ballMesh = null;
       ballTrailMeshes = [];
 
       const p = propsRef.current;
-      if (p.isEmptyInfrastructure) return;
+      if (p.isEmptyInfrastructure) {
+        renderer.domElement.dataset.refereesCount = '0';
+        return;
+      }
 
       const hostTorsoTex = createKitTorsoTexture(p.hostKit);
       const visTorsoTex = createKitTorsoTexture(p.visitorKit);
@@ -5374,6 +6026,72 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         );
         playersGroup.add(rig.root);
         visitorRigs.push(rig);
+      }
+
+      // Authentic Handball Two-Referee Pair (Court Referee + Goal-Line Referee in high-vis yellow/black)
+      const refTorsoMat = makeToonMat('#FACC15');
+      const refShortsMat = makeToonMat('#0F172A');
+      const refSockMat = makeToonMat('#0F172A');
+      for (let r = 0; r < 2; r++) {
+        const refRig = buildCompositePlayer(
+          refTorsoMat,
+          refShortsMat,
+          refSockMat,
+          SKIN_TONES[(r + 1) % SKIN_TONES.length],
+          '#111827',
+          toonGradient,
+          false
+        );
+        refRig.root.scale.setScalar(0.96);
+        playersGroup.add(refRig.root);
+        refereeRigs.push(refRig);
+      }
+      renderer.domElement.dataset.refereesCount = String(refereeRigs.length);
+
+      // Sprinting Goalkeeper Rig (visible sprinting off to bench during 7v6 empty-net substitution!)
+      sprintingKeeperRig = buildCompositePlayer(
+        hostGkMat,
+        hostShortsMat,
+        hostSockMat,
+        SKIN_TONES[0],
+        '#FFFFFF',
+        toonGradient,
+        true
+      );
+      sprintingKeeperRig.root.visible = false;
+      playersGroup.add(sprintingKeeperRig.root);
+
+      // Two Courtside Floor Moppers (Wischer) who dart onto both 6m zones during Team Timeouts!
+      const mopperShirtMat = makeToonMat('#0EA5E9');
+      const mopperPantsMat = makeToonMat('#1E293B');
+      const mopStickMat = makeToonMat('#CBD5E1');
+      const mopPadMat = makeToonMat('#F8FAFC');
+      for (let m = 0; m < 2; m++) {
+        const mRoot = new THREE.Group();
+        const mBody = new THREE.Group();
+        mRoot.add(mBody);
+        const mLegs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.24), mopperPantsMat);
+        mLegs.position.y = 0.28;
+        mBody.add(mLegs);
+        const mTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.54, 0.28), mopperShirtMat);
+        mTorso.position.y = 0.82;
+        mBody.add(mTorso);
+        const mHead = new THREE.Mesh(new THREE.SphereGeometry(0.175, 8, 7), makeToonMat(SKIN_TONES[(m + 3) % SKIN_TONES.length]));
+        mHead.position.y = 1.26;
+        mBody.add(mHead);
+        const mopPivot = new THREE.Group();
+        mopPivot.position.set(0, 0.84, 0.24);
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6), mopStickMat);
+        stick.rotation.x = 0.62;
+        stick.position.set(0, -0.35, 0.42);
+        mopPivot.add(stick);
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, 0.28), mopPadMat);
+        pad.position.set(0, -0.78, 0.78);
+        mopPivot.add(pad);
+        mBody.add(mopPivot);
+        mRoot.visible = false;
+        playersGroup.add(mRoot);
+        mopperRigs.push({ root: mRoot, body: mBody, mopPivot });
       }
 
       ballMesh = new THREE.Mesh(
@@ -5458,9 +6176,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         rig.leftLeg.rotation.x = strideAng;
         rig.rightLeg.rotation.x = -strideAng;
 
-        // Swap home GK jersey to outfield kit when running 7-on-6 empty-net overload!
+        // Swap home GK jersey to fluorescent 7v6 Leibchen bib when running 7-on-6 empty-net overload!
         if (isHostGkSlot && hostOutfieldMatRef && hostGkMatRef) {
           rig.torsoMesh.material = pose.isEmptyNetAttacker ? hostOutfieldMatRef : hostGkMatRef;
+          if (rig.neonBibMesh) {
+            rig.neonBibMesh.visible = Boolean(pose.isEmptyNetAttacker);
+          }
         }
       };
 
@@ -5471,6 +6192,74 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (frame.away[i] && visitorRigs[i]) {
           applyRigPose(visitorRigs[i], frame.away[i], false);
         }
+      }
+
+      // Animate Two-Referee Tandem (Court Referee + Goal-Line Referee with live passive-play / 2-min / timeout signals!)
+      if (frame.referees && refereeRigs.length >= 2) {
+        for (let r = 0; r < 2; r++) {
+          const rp = frame.referees[r];
+          const rig = refereeRigs[r];
+          const rx = mapU(rp.u);
+          const rz = mapV(rp.v);
+          rig.root.position.set(rx, 0, rz);
+          rig.root.rotation.y = rp.yaw;
+          rig.body.position.y = 0;
+          rig.rightArm.rotation.x = -rp.armRaise * 2.55;
+          rig.leftArm.rotation.x = -rp.leftArmRaise * 2.45;
+          rig.rightArm.rotation.z = rp.signal === 'timeout' ? -0.35 : 0;
+          rig.leftArm.rotation.z = rp.signal === 'timeout' ? 0.35 : 0;
+          rig.leftLeg.rotation.x = rp.legStride * 0.55;
+          rig.rightLeg.rotation.x = -rp.legStride * 0.55;
+        }
+      }
+
+      // Animate Sprinting Goalkeeper racing to the bench during early 7v6 transition
+      if (sprintingKeeperRig) {
+        if (frame.sprintingKeeper) {
+          sprintingKeeperRig.root.visible = true;
+          applyRigPose(sprintingKeeperRig, frame.sprintingKeeper, false);
+        } else {
+          sprintingKeeperRig.root.visible = false;
+        }
+      }
+
+      // Animate Courtside Floor Moppers (Wischer) wiping sweat & resin off the 6m zone during Team Timeouts
+      if (frame.moppers && mopperRigs.length >= 2) {
+        for (let m = 0; m < 2; m++) {
+          const mp = frame.moppers[m];
+          const mr = mopperRigs[m];
+          mr.root.visible = mp.active;
+          if (mp.active) {
+            mr.root.position.set(mapU(mp.u), 0, mapV(mp.v));
+            mr.root.rotation.y = mp.yaw;
+            mr.mopPivot.rotation.y = mp.sweepPhase * 0.35;
+          }
+        }
+      }
+
+      // Live Scorer's Table Timeout Green "T" Card, Buzzer Glow, 2:00 Penalty LEDs & Player Tunnel Pyro!
+      if (timeoutCardMeshRef) {
+        timeoutCardMeshRef.visible = frame.isTimeout;
+        if (frame.isTimeout) {
+          timeoutCardMeshRef.position.y = 1.18 + Math.abs(Math.sin(elapsedSec * 5)) * 0.14;
+        }
+      }
+      if (timeoutBuzzerMatRef) {
+        timeoutBuzzerMatRef.color.set(frame.isTimeout ? '#22C55E' : '#EF4444');
+      }
+      if (twoMinHomeLedMatRef && twoMinAwayLedMatRef) {
+        const pen = frame.twoMinSuspension;
+        const blink = Math.sin(elapsedSec * 9) > 0;
+        twoMinHomeLedMatRef.color.set(
+          pen?.active && pen.side === -1 ? (blink ? '#F97316' : '#EF4444') : '#334155'
+        );
+        twoMinAwayLedMatRef.color.set(
+          pen?.active && pen.side === 1 ? (blink ? '#F97316' : '#EF4444') : '#334155'
+        );
+      }
+      if (tunnelPyroMatRef) {
+        const pyroGlow = Math.max(frame.goalImpactIntensity * 0.72, frame.isTimeout ? 0.35 : 0);
+        tunnelPyroMatRef.opacity = pyroGlow;
       }
 
       if (ballMesh) {
@@ -5742,9 +6531,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       animateScarfSet(scarfInst, scarfAnchors);
       animateScarfSet(awayScarfInst, awayScarfAnchors);
 
-      // Twirling rally towels & handball clappers track their owning fan's jump offset
+      // Twirling rally towels & handball Klatschpappen clappers scaled by Matchday Rituals!
       if (clapperInst && clapperAnchors.length > 0) {
-        const clapperLift = Math.max(0, Math.min(1, (excite - 0.6) / 0.55));
+        const ritualClapperMult = evaluateMatchdayRituals(
+          p.matchdayRituals,
+          p.arenaModel.capacity,
+          1,
+          p.hostCountry || 'GER'
+        ).clapperIntensity;
+        const clapperLift = Math.max(0, Math.min(1.2, ((excite - 0.52) / 0.55) * ritualClapperMult));
         for (let i = 0; i < clapperAnchors.length; i++) {
           const a = clapperAnchors[i];
           if (clapperLift <= 0.02) {
@@ -6230,6 +7025,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   const rafterBannerSig = Array.isArray(props.rafterBanners)
     ? props.rafterBanners.map((b) => `${b.tier}:${b.yearLabel}`).join('|')
     : 'default';
+  const retiredLegendSig = Array.isArray(props.retiredLegends)
+    ? props.retiredLegends.map((l) => `${l.number}:${l.name}`).join('|')
+    : 'default';
+  const final4ColorsSig = Array.isArray(props.final4ClubColors)
+    ? props.final4ClubColors.join('|')
+    : '';
   useEffect(() => {
     rebuildStadiumRef.current?.();
   }, [
@@ -6279,6 +7080,10 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.kitMakerLabel,
     sponsorSig,
     rafterBannerSig,
+    retiredLegendSig,
+    props.isDerby,
+    props.isFinal4Weekend,
+    final4ColorsSig,
   ]);
 
   // Fast <0.2ms in-place Canvas2D jumbotron score repaint (never rebuilds 3D stadium geometry)

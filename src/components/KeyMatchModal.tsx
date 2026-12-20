@@ -43,6 +43,11 @@ import {
   playTimeoutBuzzer,
   playTrophyFanfare,
 } from '../utils/handballAudio';
+import {
+  evaluateHandballLabsEffect,
+  resolveFinal4WeekendContext,
+  resolveMatchdayRituals,
+} from '../utils/handballCulture';
 
 interface KeyMatchModalProps {
   matchData: any;
@@ -215,9 +220,9 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         } else if (nextCue === 'seven_meter') {
           playRefereeWhistle();
         } else if (nextCue === 'kempa') {
-          playGoalHorn(1.0);
+          playGoalHorn(1.0, resolveMatchdayRituals(clubState?.matchdayRituals).goalSongStyle);
         } else if (nextCue === 'goal_home' || (nextCue === 'fast_break' && latestEvent.team === 'player')) {
-          playGoalHorn(0.75);
+          playGoalHorn(0.75, resolveMatchdayRituals(clubState?.matchdayRituals).goalSongStyle);
         }
       }
     }
@@ -290,6 +295,24 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     }
     return null;
   }, [matchData, clubState?.medicalLevel]);
+
+  const final4Weekend = useMemo(
+    () =>
+      resolveFinal4WeekendContext({
+        simPhase: matchData.type,
+        matchTitle: `${matchData.title || ''} ${matchData.subtitle || ''} ${matchData.cupName || ''}`,
+        matchType: matchData.type,
+        country: clubCountry,
+        homeColor: clubState?.color,
+        awayColor: matchData.opponentColor,
+      }),
+    [matchData, clubCountry, clubState?.color]
+  );
+
+  const handballLabsEffect = useMemo(
+    () => evaluateHandballLabsEffect(clubState?.handballLabs),
+    [clubState?.handballLabs]
+  );
 
   const safeBaseWinProb = useMemo(() => {
     const isHomeVenue = matchData.isAway === undefined ? true : !matchData.isAway;
@@ -2440,6 +2463,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     : undefined
                 }
                 rafterBanners={keyMatchVenue.venueMode === 'home' ? keyMatchRafterBanners : undefined}
+                retiredLegends={keyMatchVenue.venueMode === 'home' ? playerClub?.retiredLegends : undefined}
+                matchdayRituals={keyMatchVenue.venueMode === 'home' ? playerClub?.matchdayRituals : undefined}
+                isFinal4Weekend={final4Weekend.isFinal4Weekend && keyMatchVenue.venueMode === 'neutral'}
+                final4ClubColors={final4Weekend.fourClubColors}
                 matchdayCall={matchdayCall}
                 isDerby={Boolean(derbyInfo?.isDerby)}
                 opponentPlaystyleId={opponentPlaystyle.id}
@@ -2451,22 +2478,31 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               {stage === 'clutch_7m' ? (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">
                   <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                  <span>7M DECIDER · {keyMatchVenue.venueLabel}</span>
+                  <span>
+                    7M DECIDER · {keyMatchVenue.venueLabel}
+                    {handballLabsEffect.keyMatchSaveBonusPct > 0 ? ` · GK Lab +${handballLabsEffect.keyMatchSaveBonusPct}%` : ''}
+                  </span>
                 </div>
               ) : (
                 <>
-                  {/* Top-left Venue Pill */}
-                  <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-bold text-[#14161D] shadow-md">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: brandTheme.primaryHex }}
-                    />
-                    <span className="uppercase tracking-wider text-[#14161D]">{keyMatchVenue.venueLabel}</span>
-                    <span className="text-[#8A8F9D]">·</span>
-                    <span className="truncate max-w-[140px] sm:max-w-[210px] text-[#525866] font-semibold">
-                      {keyMatchVenue.arenaName}
-                    </span>
-                  </div>
+                  {/* Top-left Venue / Final4 Pill */}
+                  {final4Weekend.isFinal4Weekend && keyMatchVenue.venueMode === 'neutral' ? (
+                    <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-amber-400/95 border border-amber-300 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-[#14161D] shadow-md">
+                      <span>{final4Weekend.stageBadge} · {final4Weekend.arenaLabel}</span>
+                    </div>
+                  ) : (
+                    <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-black/[0.08] px-2.5 py-1 text-[10px] font-bold text-[#14161D] shadow-md">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: brandTheme.primaryHex }}
+                      />
+                      <span className="uppercase tracking-wider text-[#14161D]">{keyMatchVenue.venueLabel}</span>
+                      <span className="text-[#8A8F9D]">·</span>
+                      <span className="truncate max-w-[140px] sm:max-w-[210px] text-[#525866] font-semibold">
+                        {keyMatchVenue.arenaName}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Bottom-left Compact Camera Switcher */}
                   <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-full bg-white/95 border border-black/[0.08] p-1 shadow-md">
@@ -2846,6 +2882,10 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                   broadcastAccentHex={brandTheme.arenaJumbotronAccentHex}
                   clubLogoUrl={keyMatchVenue.venueMode === 'home' ? playerClub?.logo : undefined}
                   rafterBanners={keyMatchVenue.venueMode === 'home' ? keyMatchRafterBanners : undefined}
+                  retiredLegends={keyMatchVenue.venueMode === 'home' ? playerClub?.retiredLegends : undefined}
+                  matchdayRituals={keyMatchVenue.venueMode === 'home' ? playerClub?.matchdayRituals : undefined}
+                  isFinal4Weekend={final4Weekend.isFinal4Weekend && keyMatchVenue.venueMode === 'neutral'}
+                  final4ClubColors={final4Weekend.fourClubColors}
                   matchdayCall={matchdayCall}
                   isDerby={Boolean(derbyInfo?.isDerby)}
                   opponentPlaystyleId={opponentPlaystyle.id}

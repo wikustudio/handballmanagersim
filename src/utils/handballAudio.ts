@@ -88,39 +88,108 @@ function createNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer 
 }
 
 /**
- * Indoor handball arena brass goal horn + filtered crowd roar swell.
+ * Indoor handball arena goal horn / custom goal song + filtered crowd roar swell.
  */
-export function playGoalHorn(intensity = 0.65): void {
+export function playGoalHorn(
+  intensity = 0.65,
+  songStyle: 'brass_horn' | 'euro_anthem' | 'rock_riff' | 'nordic_chant' = 'brass_horn'
+): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
     const now = ctx.currentTime;
     const vol = Math.max(0.05, Math.min(0.28, intensity * 0.22));
 
-    // Dual detuned sawtooth brass horn (F3 + C4 power fifth)
-    const freqs = [174.61, 176.2, 261.63];
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(920, now);
-    filter.frequency.exponentialRampToValueAtTime(520, now + 0.65);
+    if (songStyle === 'euro_anthem') {
+      // Bright Champions League upbeat synth-brass arpeggio hook (C4 -> E4 -> G4 -> C5)
+      const notes = [261.63, 329.63, 392.0, 523.25];
+      notes.forEach((f, idx) => {
+        const t0 = now + idx * 0.11;
+        const osc = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t0);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(1600, t0);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(vol * 0.62, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+        osc.connect(flt);
+        flt.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.28);
+      });
+    } else if (songStyle === 'rock_riff') {
+      // Punchy cauldron power-chord stabs (E3 -> G3 -> A3)
+      const stabs = [
+        { t: 0, f: 164.81 },
+        { t: 0.16, f: 196.0 },
+        { t: 0.34, f: 220.0 },
+      ];
+      stabs.forEach(({ t, f }) => {
+        const t0 = now + t;
+        [f, f * 1.498].forEach((hz) => {
+          const osc = ctx.createOscillator();
+          const flt = ctx.createBiquadFilter();
+          const g = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(hz, t0);
+          flt.type = 'lowpass';
+          flt.frequency.setValueAtTime(1150, t0);
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(vol * 0.44, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19);
+          osc.connect(flt);
+          flt.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t0);
+          osc.stop(t0 + 0.21);
+        });
+      });
+    } else if (songStyle === 'nordic_chant') {
+      // Deep Viking bass-drum stomp + rhythmic horn call
+      [0, 0.2, 0.42].forEach((offset, idx) => {
+        const t0 = now + offset;
+        const kick = ctx.createOscillator();
+        const kg = ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(idx === 2 ? 125 : 95, t0);
+        kick.frequency.exponentialRampToValueAtTime(42, t0 + 0.16);
+        kg.gain.setValueAtTime(vol * 0.95, t0);
+        kg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+        kick.connect(kg);
+        kg.connect(ctx.destination);
+        kick.start(t0);
+        kick.stop(t0 + 0.19);
+      });
+    } else {
+      // Classic HBL Dual detuned sawtooth brass horn (F3 + C4 power fifth)
+      const freqs = [174.61, 176.2, 261.63];
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(920, now);
+      filter.frequency.exponentialRampToValueAtTime(520, now + 0.65);
 
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.001, now);
-    masterGain.gain.linearRampToValueAtTime(vol, now + 0.035);
-    masterGain.gain.setValueAtTime(vol * 0.85, now + 0.42);
-    masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.001, now);
+      masterGain.gain.linearRampToValueAtTime(vol, now + 0.035);
+      masterGain.gain.setValueAtTime(vol * 0.85, now + 0.42);
+      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
 
-    filter.connect(masterGain);
-    masterGain.connect(ctx.destination);
+      filter.connect(masterGain);
+      masterGain.connect(ctx.destination);
 
-    freqs.forEach((f) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      osc.connect(filter);
-      osc.start(now);
-      osc.stop(now + 0.74);
-    });
+      freqs.forEach((f) => {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now);
+        osc.connect(filter);
+        osc.start(now);
+        osc.stop(now + 0.74);
+      });
+    }
 
     // Brief crowd roar swell
     const noise = ctx.createBufferSource();
@@ -140,6 +209,34 @@ export function playGoalHorn(intensity = 0.65): void {
     noise.stop(now + 0.9);
   } catch {
     // Never crash UI on Web Audio restrictions
+  }
+}
+
+/**
+ * Rhythmic fan-section bass drum double-thump for defense stands & derby calls.
+ */
+export function playDefenseDrumPulse(intensity = 0.6): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const vol = Math.max(0.04, Math.min(0.22, intensity * 0.18));
+    [0, 0.18, 0.36].forEach((offset) => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(108, t0);
+      osc.frequency.exponentialRampToValueAtTime(44, t0 + 0.14);
+      gain.gain.setValueAtTime(vol, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.17);
+    });
+  } catch {
+    // Ignore audio error
   }
 }
 

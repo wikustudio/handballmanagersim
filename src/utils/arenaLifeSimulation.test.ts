@@ -6,6 +6,7 @@ import {
   resolveArenaLifeTrafficCounts,
   resolveArenaSponsorSignage,
   resolveConcessionScaleProfile,
+  resolveEntranceScaleProfile,
   resolveOrbitInteractiveState,
   resolveStableOrthoFrustumHeight,
   shouldApplyCameraTargetUpdate,
@@ -228,12 +229,14 @@ describe('arenaLifeSimulation', () => {
     const bundesliga = resolveConcessionScaleProfile(9200, 'bundesliga_cauldron');
     const palace = resolveConcessionScaleProfile(13500, 'champions_palace');
     const dome = resolveConcessionScaleProfile(19500, 'pinnacle_dome');
+    const cathedral = resolveConcessionScaleProfile(26000, 'pinnacle_dome');
 
-    assert.equal(small.count, 1);
-    assert.equal(municipal.count, 2);
-    assert.equal(bundesliga.count, 3);
-    assert.equal(palace.count, 4);
-    assert.equal(dome.count, 6);
+    assert.equal(small.count, 2);
+    assert.equal(municipal.count, 4);
+    assert.equal(bundesliga.count, 6);
+    assert.equal(palace.count, 8);
+    assert.equal(dome.count, 10);
+    assert.equal(cathedral.count, 12);
     assert.ok(small.width < municipal.width && municipal.width < bundesliga.width && bundesliga.width < dome.width);
 
     // Elliptical oval bowl: booths must sit strictly outside crownRx / crownRz at ground concourse level
@@ -252,7 +255,7 @@ describe('arenaLifeSimulation', () => {
       occupancyRatio: 0.8,
       seed: 101,
     });
-    assert.equal(ovalLayout.concessionBooths.length, 4);
+    assert.equal(ovalLayout.concessionBooths.length, 8);
     for (const booth of ovalLayout.concessionBooths) {
       assert.equal(booth.placement, 'exterior_concourse');
       assert.ok(booth.y <= 0.1, `Exterior concourse booth must sit at ground level (y=${booth.y})`);
@@ -276,7 +279,7 @@ describe('arenaLifeSimulation', () => {
       occupancyRatio: 0.8,
       seed: 202,
     });
-    assert.equal(smallOrtho.concessionBooths.length, 1);
+    assert.equal(smallOrtho.concessionBooths.length, 2);
     assert.ok(smallOrtho.concessionBooths[0].z > 21.0, 'Small ortho booth must sit outside south stand wall');
 
     const megaOrtho = buildArenaLifeLayout({
@@ -295,7 +298,7 @@ describe('arenaLifeSimulation', () => {
       occupancyRatio: 0.8,
       seed: 303,
     });
-    assert.equal(megaOrtho.concessionBooths.length, 6);
+    assert.equal(megaOrtho.concessionBooths.length, 10);
     assert.ok(
       megaOrtho.concessionBooths.every(
         (b) =>
@@ -488,6 +491,113 @@ describe('arenaLifeSimulation', () => {
     );
     assert.ok(maxStep > 1.0, `Concession walker should walk visibly along path (moved ${maxStep.toFixed(2)}m)`);
   });
+
+  it('generates aligned upper-deck radial stair flights across oval, octagon, and orthogonal bowls when upperRows > 0', () => {
+    const cases: Array<{ bowlGeometry: ArenaBowlGeometryStyle; expectedMinUpper: number }> = [
+      { bowlGeometry: 'multi_purpose_bowl', expectedMinUpper: 8 },
+      { bowlGeometry: 'halo_dome', expectedMinUpper: 8 },
+      { bowlGeometry: 'euro_cauldron', expectedMinUpper: 4 },
+    ];
+
+    for (const c of cases) {
+      const layout = buildArenaLifeLayout({
+        bowlGeometry: c.bowlGeometry,
+        capacity: 15500,
+        scaleTierId: 'pinnacle_dome',
+        lowerRows: 9,
+        endLowerRows: 9,
+        upperRows: 8,
+        rowStepH: 0.42,
+        upperRowStepH: 0.48,
+        rowStepD: 1.12,
+        concourseDepth: 2.55,
+        concourseRise: 1.65,
+        upperStartRx: 41.2,
+        upperStartRz: 31.2,
+        upperStartY: 5.55,
+        occupancyRatio: 0.9,
+        seed: 512,
+      });
+
+      const lowerFlights = layout.stairFlights.filter((f) => f.tier !== 'upper');
+      const upperFlights = layout.stairFlights.filter((f) => f.tier === 'upper');
+
+      assert.ok(lowerFlights.length >= 4, `${c.bowlGeometry}: expected lower stair flights`);
+      assert.ok(
+        upperFlights.length >= c.expectedMinUpper,
+        `${c.bowlGeometry}: expected >= ${c.expectedMinUpper} upper-deck radial stair flights, got ${upperFlights.length}`
+      );
+      for (const flight of upperFlights) {
+        assert.ok(flight.startY >= 3.5, `${flight.id} should begin above lower bowl (startY=${flight.startY})`);
+        assert.ok(flight.endY > flight.startY, `${flight.id} should ascend upward`);
+        assert.ok(flight.treadCount >= 4, `${flight.id} should have multi-tread steps (got ${flight.treadCount})`);
+      }
+    }
+  });
+
+  it('scales arena entrance gates by capacity, animates gate walkers, and keeps all gates clear of concessions', () => {
+    assert.equal(resolveEntranceScaleProfile(1800, 'sportshalle').count, 1);
+    assert.equal(resolveEntranceScaleProfile(4800, 'municipal_bowl').count, 2);
+    assert.equal(resolveEntranceScaleProfile(9200, 'bundesliga_cauldron').count, 3);
+    assert.equal(resolveEntranceScaleProfile(13500, 'champions_palace').count, 4);
+    assert.equal(resolveEntranceScaleProfile(18500, 'pinnacle_dome').count, 4);
+    assert.equal(resolveEntranceScaleProfile(26000, 'pinnacle_dome').count, 6);
+
+    const geometries: ArenaBowlGeometryStyle[] = ['multi_purpose_bowl', 'halo_dome', 'euro_cauldron'];
+    const caps = [1800, 13200, 18500, 26000];
+
+    for (const bowlGeometry of geometries) {
+      for (const capacity of caps) {
+        const isMega = capacity >= 16000;
+        const layout = buildArenaLifeLayout({
+          bowlGeometry,
+          capacity,
+          lowerRows: isMega ? 10 : 6,
+          endLowerRows: isMega ? 10 : 6,
+          upperRows: isMega ? 8 : 4,
+          rowStepH: 0.42,
+          rowStepD: 1.12,
+          crownRx: isMega ? 54 : 42,
+          crownRz: isMega ? 44 : 32,
+          southCrownDist: isMega ? 34 : 24,
+          northCrownDist: isMega ? 34 : 24,
+          eastCrownDist: isMega ? 44 : 34,
+          westCrownDist: isMega ? 44 : 34,
+          occupancyRatio: 0.85,
+          seed: 901,
+        });
+
+        assert.ok(layout.entranceGates.length >= 1, `${bowlGeometry} @ ${capacity}: must have entrance gates`);
+        assert.ok(
+          layout.agents.some((a) => a.role === 'gate_walker'),
+          `${bowlGeometry} @ ${capacity}: should spawn gate_walker fans`
+        );
+
+        // Verify zero overlap between every entrance gate plaza and every concession patio deck
+        for (const gate of layout.entranceGates) {
+          for (const booth of layout.concessionBooths) {
+            const dist = Math.hypot(gate.x - booth.x, gate.z - booth.z);
+            const minClearance = (gate.width + 2.4) * 0.45 + booth.deckWidth * 0.45;
+            assert.ok(
+              dist >= minClearance,
+              `${bowlGeometry} @ ${capacity}: ${gate.id} and ${booth.id} overlap (dist=${dist.toFixed(2)}m < ${minClearance.toFixed(2)}m)`
+            );
+          }
+        }
+
+        // Verify zero overlap between adjacent concession patio decks
+        for (let i = 0; i < layout.concessionBooths.length; i++) {
+          for (let j = i + 1; j < layout.concessionBooths.length; j++) {
+            const a = layout.concessionBooths[i];
+            const b = layout.concessionBooths[j];
+            const dist = Math.hypot(a.x - b.x, a.z - b.z);
+            assert.ok(
+              dist >= a.deckWidth * 0.85,
+              `${bowlGeometry} @ ${capacity}: ${a.id} and ${b.id} decks crowd (dist=${dist.toFixed(2)}m < ${(a.deckWidth * 0.85).toFixed(2)}m)`
+            );
+          }
+        }
+      }
+    }
+  });
 });
-
-

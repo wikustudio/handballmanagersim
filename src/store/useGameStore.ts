@@ -8,7 +8,15 @@ import { generateLeagueTable, reconcileSeasonStatsWithLeagueTable } from '../uti
 import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
 import { saveHighscore, calculateLiveScore } from '../utils/leaderboard';
-import { GameState, Club, SeasonHistory, StadiumNamingDeal, ClubKitsConfig, KitMakerDeal, getAcademySlotLimit } from '../types';
+import { GameState, Club, SeasonHistory, StadiumNamingDeal, ClubKitsConfig, KitMakerDeal, MatchdayRitualsConfig, HandballSpecializationKey, RetiredJerseyLegend, getAcademySlotLimit } from '../types';
+import {
+    createNextRetiredLegend,
+    evaluateMatchdayRituals,
+    getHandballSpecializationSpecs,
+    resolveClubRetiredLegends,
+    resolveHandballLabs,
+    resolveMatchdayRituals,
+} from '../utils/handballCulture';
 import { trackEvent, setAnalyticsUserProperties } from '../utils/analytics';
 import { generateBoardRoadmap, evaluateRoadmapProgress, getOrGenerateRoadmap, isEuropeanPowerhouseClub } from '../utils/roadmapManager';
 import { createClubLoan, getBaseLoanPrincipal, calculateEarlyPayoffQuote, calculateConsolidatedArenaLoan } from '../utils/loanManager';
@@ -302,6 +310,9 @@ interface GameStore extends GameState {
         totalRepayment: number
     ) => void;
     setFanStrategy: (strategy: 'ultras' | 'community' | 'corporate' | 'balanced') => void;
+    setMatchdayRituals: (patch: Partial<MatchdayRitualsConfig>) => void;
+    upgradeHandballLab: (labKey: HandballSpecializationKey) => { success: boolean; message: string };
+    retireClubLegend: () => { success: boolean; legend?: RetiredJerseyLegend; message: string };
     teamBonding: (cost: number) => void;
     recruitYouth: (cost: number, customProspect?: any) => { success: boolean; message: string; prospect?: any };
     protectYouth: (id: string, cost: number) => void;
@@ -1508,6 +1519,124 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
             }]
         };
     }),
+    setMatchdayRituals: (patch: Partial<MatchdayRitualsConfig>) => set((o) => {
+        const nextRituals = resolveMatchdayRituals({ ...(o.club.matchdayRituals || {}), ...patch });
+        const impact = evaluateMatchdayRituals(nextRituals, o.club.stadium || 3000, o.club.tier || 1, o.club.country || 'GER');
+        const updatedClub = { ...o.club, matchdayRituals: nextRituals };
+        const updatedWorldClubs = {
+            ...(o.worldClubs || {}),
+            [o.club.id]: {
+                ...(o.worldClubs?.[o.club.id] || o.club),
+                matchdayRituals: nextRituals,
+            },
+        };
+        return {
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            notifications: [
+                ...(o.notifications || []),
+                {
+                    id: Math.random().toString(36).substring(7),
+                    type: 'info',
+                    message: `Matchday Rituals updated: ${impact.summaryTag} (+${impact.ovrBonus.toFixed(2)} Home OVR · +${impact.crowdNoiseBoostPct}% Noise)`,
+                    read: false,
+                },
+            ],
+        };
+    }),
+    upgradeHandballLab: (labKey: HandballSpecializationKey) => {
+        const state = get();
+        const labs = resolveHandballLabs(state.club.handballLabs);
+        const specs = getHandballSpecializationSpecs(labs, state.club.tier || 1, state.club.country || 'GER');
+        const spec = specs.find((s) => s.key === labKey);
+        if (!spec) return { success: false, message: 'Unknown facility specialization.' };
+        if (spec.currentLevel >= spec.maxLevel) {
+            return { success: false, message: `${spec.title} is already maxed (Lv ${spec.maxLevel}/${spec.maxLevel}).` };
+        }
+        const creditLimit = getCreditLimit(state.club.tier || 1, state.club.country || 'GER');
+        if (state.budget + creditLimit < spec.upgradeCost) {
+            return { success: false, message: `Insufficient funds for ${spec.title} (${formatMoney(spec.upgradeCost, state.club.country || 'GER')}).` };
+        }
+        const nextLevel = spec.currentLevel + 1;
+        const nextLabs = { ...labs, [labKey]: nextLevel };
+        const nextBudget = state.budget - spec.upgradeCost;
+        const ovrLift = labKey === 'goalkeeperLab' ? 0.45 : labKey === 'shoulderPhysio' ? 0.3 : 0.15;
+        const nextBaseOvr = Math.min(99, Math.round(((state.club.baseOvr || 75) + ovrLift) * 10) / 10);
+        const updatedClub = {
+            ...state.club,
+            handballLabs: nextLabs,
+            baseOvr: nextBaseOvr,
+            currentBudget: nextBudget,
+        };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                handballLabs: nextLabs,
+                baseOvr: nextBaseOvr,
+            },
+        };
+        const msg = `${spec.title} upgraded to Lv ${nextLevel}/${spec.maxLevel} (-${formatMoney(spec.upgradeCost, state.club.country || 'GER')}).`;
+        set({
+            budget: nextBudget,
+            otherCapexSpend: ((state as any).otherCapexSpend || 0) + spec.upgradeCost,
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            notifications: [
+                {
+                    id: Math.random().toString(36).substring(7),
+                    type: 'success',
+                    title: `${spec.title} Lv ${nextLevel}`,
+                    message: msg,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, message: msg };
+    },
+    retireClubLegend: () => {
+        const state = get();
+        const current = resolveClubRetiredLegends(
+            state.club.name,
+            state.club.country || 'GER',
+            state.club.retiredLegends
+        );
+        if (current.length >= 4) {
+            return { success: false, message: 'Rafter Legend ring is full (4 retired jerseys).' };
+        }
+        const nextLegend = createNextRetiredLegend(
+            state.club.name,
+            state.club.country || 'GER',
+            state.year || 2026,
+            current
+        );
+        const nextLegends = [...current, nextLegend];
+        const updatedClub = { ...state.club, retiredLegends: nextLegends };
+        const updatedWorldClubs = {
+            ...(state.worldClubs || {}),
+            [state.club.id]: {
+                ...(state.worldClubs?.[state.club.id] || state.club),
+                retiredLegends: nextLegends,
+            },
+        };
+        const msg = `#${nextLegend.number} ${nextLegend.name} (${nextLegend.role}) retired to the arena rafters!`;
+        set({
+            club: updatedClub,
+            worldClubs: updatedWorldClubs,
+            notifications: [
+                {
+                    id: Math.random().toString(36).substring(7),
+                    type: 'success',
+                    title: `Jersey #${nextLegend.number} Retired`,
+                    message: msg,
+                    read: false,
+                },
+                ...(state.notifications || []),
+            ],
+        });
+        return { success: true, legend: nextLegend, message: msg };
+    },
     teamBonding: (n) => set((r) => {
         if ((r.teamBondingThisSeason || 0) >= 1) return r;
         const creditLimit = getCreditLimit(r.club.tier || 1, r.club.country || 'GER');

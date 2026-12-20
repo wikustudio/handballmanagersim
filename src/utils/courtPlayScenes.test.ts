@@ -145,3 +145,45 @@ test('Arena Hype Huddle brings both teams into center-half motivational huddles 
   }
 });
 
+test('two-referee pair tracks play with handball signals and floor moppers work during timeouts', () => {
+  const timeoutIdx = HANDBALL_PLAY_ROTATION.indexOf('team_timeout');
+  const timeoutFrame = computeRichHandballFrame('Balanced 6-0', 3.2, {
+    forcedPlayIndex: timeoutIdx,
+    attendanceRatio: 0.85,
+  });
+  assert.equal(timeoutFrame.referees?.length, 2, 'must spawn both court and goal-line referees');
+  assert.equal(timeoutFrame.referees?.[0].role, 'court');
+  assert.equal(timeoutFrame.referees?.[1].role, 'goal_line');
+  assert.equal(timeoutFrame.referees?.[0].signal, 'timeout', 'court referee signals timeout');
+  assert.equal(timeoutFrame.moppers?.length, 2, 'must spawn two floor moppers');
+  assert.ok(timeoutFrame.moppers?.every((m) => m.active), 'both floor moppers must be active on court during timeout');
+
+  const sevenMeterIdx = HANDBALL_PLAY_ROTATION.indexOf('seven_meter_penalty');
+  const suspensionFrame = computeRichHandballFrame('Balanced 6-0', 1.8, {
+    forcedPlayIndex: sevenMeterIdx,
+    attendanceRatio: 0.9,
+  });
+  assert.equal(suspensionFrame.referees?.[0].signal, 'two_min_suspension', 'early 7m foul triggers 2-minute suspension signal');
+  assert.equal(suspensionFrame.twoMinSuspension?.active, true, '2-minute penalty clock activates on suspension');
+  assert.equal(suspensionFrame.moppers?.every((m) => !m.active), true, 'floor moppers stay off court during live play');
+
+  const penaltyFrame = computeRichHandballFrame('Balanced 6-0', 3.6, {
+    forcedPlayIndex: sevenMeterIdx,
+    attendanceRatio: 0.9,
+  });
+  assert.equal(penaltyFrame.referees?.[0].signal, 'seven_meter', 'court referee points to 7-meter line during windup');
+});
+
+test('7v6 empty-net overload animates sprinting goalkeeper to bench and marks 7th attacker with neon bib', () => {
+  const idx = HANDBALL_PLAY_ROTATION.indexOf('seven_on_six_overload');
+  const earlySub = computeRichHandballFrame('Balanced 6-0', 0.8, {
+    forcedPlayIndex: idx,
+    attendanceRatio: 0.9,
+  });
+  assert.equal(earlySub.playType, 'seven_on_six_overload');
+  assert.equal(earlySub.home[0].isEmptyNetAttacker, true, 'home[0] must wear 7v6 attacker bib');
+  assert.ok(earlySub.sprintingKeeper, 'sprinting goalkeeper pose should be present during early 7v6 sub');
+  assert.ok(earlySub.sprintingKeeper.v < -0.1, 'sprinting goalkeeper heads toward substitution bench sideline');
+});
+
+

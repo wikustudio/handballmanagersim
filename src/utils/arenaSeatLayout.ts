@@ -78,9 +78,11 @@ export function sampleUniformEllipseSeats(params: {
   };
 
   const seats: ArcSampledSeatPoint[] = [];
+  const leftSkip = aisleGapSeats >= 2 ? Math.ceil(aisleGapSeats / 2) : aisleGapSeats;
+  const rightSkip = aisleGapSeats >= 2 ? Math.floor(aisleGapSeats / 2) : 0;
   for (let c = 0; c < totalSlots; c++) {
     const slotInSection = c % slotsPerSection;
-    if (slotInSection < aisleGapSeats) continue;
+    if (slotInSection < leftSkip || slotInSection >= slotsPerSection - rightSkip) continue;
 
     const arcDist = ((c + 0.5) / totalSlots) * totalPerimeter;
     const angle = angleAtArc(arcDist);
@@ -102,6 +104,49 @@ export function sampleUniformEllipseSeats(params: {
   }
 
   return seats;
+}
+
+/**
+ * Returns the exact parametric ellipse angles at each uniform arc-length section boundary
+ * matching sampleUniformEllipseSeats so radial stair aisles sit dead-center in seat gaps.
+ */
+export function computeEllipseSectionBoundaryAngles(
+  rx: number,
+  rz: number,
+  sectionCount = 8
+): number[] {
+  if (rx <= 0.5 || rz <= 0.5 || sectionCount <= 0) return [];
+  const LUT_STEPS = 720;
+  const cumLen = new Float64Array(LUT_STEPS + 1);
+  let prevX = rx;
+  let prevZ = 0;
+  cumLen[0] = 0;
+
+  for (let i = 1; i <= LUT_STEPS; i++) {
+    const theta = (i / LUT_STEPS) * Math.PI * 2;
+    const x = Math.cos(theta) * rx;
+    const z = Math.sin(theta) * rz;
+    cumLen[i] = cumLen[i - 1] + Math.hypot(x - prevX, z - prevZ);
+    prevX = x;
+    prevZ = z;
+  }
+
+  const totalPerimeter = cumLen[LUT_STEPS];
+  const angles: number[] = [];
+  for (let i = 0; i < sectionCount; i++) {
+    const targetS = (i / sectionCount) * totalPerimeter;
+    let lo = 0;
+    let hi = LUT_STEPS;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (cumLen[mid] <= targetS) lo = mid;
+      else hi = mid;
+    }
+    const segLen = Math.max(1e-6, cumLen[hi] - cumLen[lo]);
+    const frac = (targetS - cumLen[lo]) / segLen;
+    angles.push(((lo + frac) / LUT_STEPS) * Math.PI * 2);
+  }
+  return angles;
 }
 
 /**

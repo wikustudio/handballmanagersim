@@ -73,6 +73,38 @@ export interface Club {
   arenaCustom?: ArenaVenueCustomConfig;
   kits?: ClubKitsConfig;
   customArenaName?: string;
+  matchdayRituals?: MatchdayRitualsConfig;
+  retiredLegends?: RetiredJerseyLegend[];
+  handballLabs?: HandballSpecializations;
+}
+
+export type AnnouncerStyleId = 'cauldron_roar' | 'classic_host' | 'nordic_calm';
+export type GoalSongStyleId = 'brass_horn' | 'euro_anthem' | 'rock_riff' | 'nordic_chant';
+export type KlatschpappenModeId = 'sponsored' | 'club_colors' | 'none';
+export type DrumSectionModeId = 'brass_drums' | 'ultras_drums' | 'none';
+
+export interface MatchdayRitualsConfig {
+  announcerStyle: AnnouncerStyleId;
+  goalSongStyle: GoalSongStyleId;
+  klatschpappenMode: KlatschpappenModeId;
+  drumSection: DrumSectionModeId;
+}
+
+export interface RetiredJerseyLegend {
+  id: string;
+  number: number;
+  name: string;
+  role: 'GK' | 'LW' | 'LB' | 'CB' | 'RB' | 'RW' | 'LP';
+  era: string;
+  accolade: string;
+}
+
+export type HandballSpecializationKey = 'goalkeeperLab' | 'resinFreeHall' | 'shoulderPhysio';
+
+export interface HandballSpecializations {
+  goalkeeperLab: number; // 0..3
+  resinFreeHall: number; // 0..3
+  shoulderPhysio: number; // 0..3
 }
 
 export type ArenaLightingPresetId =

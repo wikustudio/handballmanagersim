@@ -1,4 +1,5 @@
 import { ArenaBowlGeometryStyle, ArenaScaleTierId } from './arenaArchitecture';
+import { computeEllipseSectionBoundaryAngles } from './arenaSeatLayout';
 import { ActiveSponsorBrand, formatSponsorBoardText } from './sponsorBranding';
 
 export interface ArenaSponsorPanel {
@@ -18,6 +19,7 @@ export interface ArenaStairFlight {
   endZ: number;
   yaw: number;
   treadCount: number;
+  tier?: 'lower' | 'upper';
 }
 
 export type ConcessionKind = 'snacks' | 'drinks' | 'merch' | 'grill';
@@ -39,6 +41,22 @@ export interface ArenaConcessionBooth {
   bistroCount: number;
 }
 
+export interface ArenaEntranceGate {
+  id: string;
+  label: string;
+  gateCode: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  width: number;
+  height: number;
+  depth: number;
+  turnstileCount: number;
+  isGrand: boolean;
+  isPrimary: boolean;
+}
+
 export interface ArenaConcourseBanner {
   id: string;
   x: number;
@@ -54,7 +72,8 @@ export type ArenaLifeAgentRole =
   | 'stair_walker'
   | 'concourse_stroller'
   | 'concession_walker'
-  | 'concession_patron';
+  | 'concession_patron'
+  | 'gate_walker';
 
 export interface ArenaLifeAgent {
   id: number;
@@ -101,10 +120,11 @@ export interface ArenaLifeTrafficCounts {
   concessionWalkersPerBooth: number;
   exteriorPromenadeWalkers: number;
   concessionPatronsPerBooth: number;
+  gateWalkersPerGate: number;
 }
 
 /**
- * Scales indoor aisle walkers, concourse strollers, and concession foot traffic
+ * Scales indoor aisle walkers, concourse strollers, entrance gate streams, and concession foot traffic
  * smoothly in proportion to both occupancyRatio (attendance fill %) and arena capacity.
  */
 export function resolveArenaLifeTrafficCounts(params: {
@@ -112,6 +132,7 @@ export function resolveArenaLifeTrafficCounts(params: {
   capacity?: number;
   stairFlightCount: number;
   boothCount: number;
+  gateCount?: number;
 }): ArenaLifeTrafficCounts {
   const occ = Math.max(0, Math.min(1, params.occupancyRatio));
   if (occ <= 0.02) {
@@ -121,6 +142,7 @@ export function resolveArenaLifeTrafficCounts(params: {
       concessionWalkersPerBooth: 0,
       exteriorPromenadeWalkers: 0,
       concessionPatronsPerBooth: 0,
+      gateWalkersPerGate: 0,
     };
   }
 
@@ -136,15 +158,19 @@ export function resolveArenaLifeTrafficCounts(params: {
   const indoorStrollers = Math.max(4, Math.min(40, Math.round(3 + intensity * 20)));
   const concessionWalkersPerBooth =
     params.boothCount > 0
-      ? Math.max(1, Math.min(5, Math.round(0.7 + intensity * 2.5)))
+      ? Math.max(1, Math.min(4, Math.round(0.65 + intensity * 2.1)))
       : 0;
   const exteriorPromenadeWalkers =
     params.boothCount > 0
-      ? Math.max(2, Math.min(26, Math.round(1.5 + intensity * 12)))
+      ? Math.max(2, Math.min(28, Math.round(1.5 + intensity * 13)))
       : 0;
   const concessionPatronsPerBooth =
     params.boothCount > 0
-      ? Math.max(1, Math.min(6, Math.round(0.8 + intensity * 3.1)))
+      ? Math.max(1, Math.min(5, Math.round(0.75 + intensity * 2.7)))
+      : 0;
+  const gateWalkersPerGate =
+    (params.gateCount ?? 0) > 0
+      ? Math.max(1, Math.min(5, Math.round(0.8 + intensity * 2.6)))
       : 0;
 
   return {
@@ -153,6 +179,7 @@ export function resolveArenaLifeTrafficCounts(params: {
     concessionWalkersPerBooth,
     exteriorPromenadeWalkers,
     concessionPatronsPerBooth,
+    gateWalkersPerGate,
   };
 }
 
@@ -161,8 +188,10 @@ export interface ArenaLifeLayoutParams {
   capacity?: number;
   scaleTierId?: ArenaScaleTierId;
   lowerRows: number;
+  upperRows?: number;
   endLowerRows: number;
   rowStepH: number;
+  upperRowStepH?: number;
   rowStepD: number;
   pitElevOffset?: number;
   baseRx?: number;
@@ -170,6 +199,11 @@ export interface ArenaLifeLayoutParams {
   stepDr?: number;
   concRx?: number;
   concRz?: number;
+  upperStartRx?: number;
+  upperStartRz?: number;
+  upperStartY?: number;
+  concourseDepth?: number;
+  concourseRise?: number;
   crownRx?: number;
   crownRz?: number;
   crownY?: number;
@@ -194,6 +228,7 @@ export interface ArenaLifeLayoutParams {
 export interface ArenaLifeLayout {
   stairFlights: ArenaStairFlight[];
   concessionBooths: ArenaConcessionBooth[];
+  entranceGates: ArenaEntranceGate[];
   concourseBanners: ArenaConcourseBanner[];
   agents: ArenaLifeAgent[];
 }
@@ -368,9 +403,13 @@ const CONCESSION_CATALOG: readonly {
   { kind: 'grill', title: 'PRETZEL & GRILL', accentHex: '#F59E0B' },
   { kind: 'drinks', title: 'ARENA DRINKS', accentHex: '#38BDF8' },
   { kind: 'merch', title: 'CLUB FAN SHOP', accentHex: '#EF4444' },
-  { kind: 'snacks', title: 'SNACK BAR', accentHex: '#10B981' },
+  { kind: 'grill', title: 'BRATWURST HUT', accentHex: '#FB923C' },
   { kind: 'drinks', title: 'BIERGARTEN', accentHex: '#F97316' },
-  { kind: 'merch', title: 'FAN PLAZA', accentHex: '#8B5CF6' },
+  { kind: 'snacks', title: 'SNACK BAR', accentHex: '#10B981' },
+  { kind: 'merch', title: 'JERSEY STORE', accentHex: '#8B5CF6' },
+  { kind: 'snacks', title: 'COFFEE & BAKERY', accentHex: '#D97706' },
+  { kind: 'drinks', title: 'CRAFT TAPROOM', accentHex: '#06B6D4' },
+  { kind: 'merch', title: 'FAN PLAZA', accentHex: '#EC4899' },
 ];
 
 export interface ConcessionScaleProfile {
@@ -383,15 +422,21 @@ export interface ConcessionScaleProfile {
   bistroCount: number;
 }
 
-/**
- * Scales exterior under-stand concession count, pavilion size, and patio seating
- * smoothly from small regional Sportshallen (1 modest kiosk) up to 16k+ Super-Domes (6 pavilions).
- */
-export function resolveConcessionScaleProfile(
+export interface ArenaEntranceScaleProfile {
+  tierId: ArenaScaleTierId;
+  count: number;
+  width: number;
+  height: number;
+  depth: number;
+  turnstileCount: number;
+  isGrand: boolean;
+}
+
+function resolveEffectiveExteriorTier(
   capacity?: number,
   scaleTierId?: ArenaScaleTierId
-): ConcessionScaleProfile {
-  const effectiveTier: ArenaScaleTierId =
+): ArenaScaleTierId {
+  return (
     scaleTierId ??
     (typeof capacity === 'number'
       ? capacity < 3000
@@ -403,59 +448,138 @@ export function resolveConcessionScaleProfile(
         : capacity < 16000
         ? 'champions_palace'
         : 'pinnacle_dome'
-      : 'bundesliga_cauldron');
+      : 'bundesliga_cauldron')
+  );
+}
+
+/**
+ * Scales exterior under-stand concession count, pavilion size, and patio seating
+ * smoothly from small regional Sportshallen (2 kiosks) up to 16k+ Super-Domes (10–12 pavilions).
+ */
+export function resolveConcessionScaleProfile(
+  capacity?: number,
+  scaleTierId?: ArenaScaleTierId
+): ConcessionScaleProfile {
+  const effectiveTier = resolveEffectiveExteriorTier(capacity, scaleTierId);
+  const isMegaCathedral = typeof capacity === 'number' && capacity >= 22000;
 
   switch (effectiveTier) {
     case 'sportshalle':
       return {
         tierId: 'sportshalle',
-        count: 1,
-        width: 4.2,
-        depth: 1.75,
-        deckWidth: 6.2,
-        deckDepth: 3.8,
+        count: 2,
+        width: 4.1,
+        depth: 1.7,
+        deckWidth: 5.8,
+        deckDepth: 3.6,
         bistroCount: 1,
       };
     case 'municipal_bowl':
       return {
         tierId: 'municipal_bowl',
-        count: 2,
-        width: 4.8,
-        depth: 1.85,
-        deckWidth: 6.8,
-        deckDepth: 4.0,
+        count: 4,
+        width: 4.6,
+        depth: 1.8,
+        deckWidth: 6.4,
+        deckDepth: 3.8,
         bistroCount: 1,
       };
     case 'bundesliga_cauldron':
       return {
         tierId: 'bundesliga_cauldron',
-        count: 3,
-        width: 5.3,
-        depth: 1.95,
-        deckWidth: 7.4,
-        deckDepth: 4.2,
+        count: 6,
+        width: 5.0,
+        depth: 1.9,
+        deckWidth: 7.0,
+        deckDepth: 4.0,
         bistroCount: 2,
       };
     case 'champions_palace':
       return {
         tierId: 'champions_palace',
-        count: 4,
-        width: 5.7,
-        depth: 2.05,
-        deckWidth: 8.0,
-        deckDepth: 4.4,
+        count: 8,
+        width: 5.4,
+        depth: 2.0,
+        deckWidth: 7.5,
+        deckDepth: 4.2,
         bistroCount: 2,
       };
     case 'pinnacle_dome':
     default:
       return {
         tierId: 'pinnacle_dome',
-        count: 6,
-        width: 6.1,
-        depth: 2.15,
-        deckWidth: 8.6,
-        deckDepth: 4.6,
+        count: isMegaCathedral ? 12 : 10,
+        width: 5.8,
+        depth: 2.05,
+        deckWidth: 8.0,
+        deckDepth: 4.4,
         bistroCount: 3,
+      };
+  }
+}
+
+/**
+ * Scales architectural exterior arena entrance gates, canopy scale, and turnstile lanes
+ * smoothly from 1 cozy Main Gate (Sportshalle) up to 4–6 Grand Plaza Entrances (Super-Dome).
+ */
+export function resolveEntranceScaleProfile(
+  capacity?: number,
+  scaleTierId?: ArenaScaleTierId
+): ArenaEntranceScaleProfile {
+  const effectiveTier = resolveEffectiveExteriorTier(capacity, scaleTierId);
+  const isMegaCathedral = typeof capacity === 'number' && capacity >= 22000;
+
+  switch (effectiveTier) {
+    case 'sportshalle':
+      return {
+        tierId: 'sportshalle',
+        count: 1,
+        width: 5.8,
+        height: 3.25,
+        depth: 2.2,
+        turnstileCount: 2,
+        isGrand: false,
+      };
+    case 'municipal_bowl':
+      return {
+        tierId: 'municipal_bowl',
+        count: 2,
+        width: 6.4,
+        height: 3.5,
+        depth: 2.35,
+        turnstileCount: 3,
+        isGrand: false,
+      };
+    case 'bundesliga_cauldron':
+      return {
+        tierId: 'bundesliga_cauldron',
+        count: 3,
+        width: 7.2,
+        height: 3.8,
+        depth: 2.55,
+        turnstileCount: 4,
+        isGrand: false,
+      };
+    case 'champions_palace':
+      return {
+        tierId: 'champions_palace',
+        count: 4,
+        width: 8.0,
+        height: 4.1,
+        depth: 2.75,
+        turnstileCount: 5,
+        isGrand: true,
+      };
+    case 'pinnacle_dome':
+    default:
+      return {
+        tierId: 'pinnacle_dome',
+        count: isMegaCathedral ? 6 : 4,
+        width: 8.8,
+        height: 4.4,
+        depth: 2.95,
+        turnstileCount: 6,
+        isGrand: true,
       };
   }
 }
@@ -495,8 +619,10 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
     capacity,
     scaleTierId,
     lowerRows,
+    upperRows = 0,
     endLowerRows,
     rowStepH,
+    upperRowStepH = rowStepH * 1.14,
     rowStepD,
     pitElevOffset = 0,
     occupancyRatio,
@@ -505,8 +631,10 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
 
   const stairFlights: ArenaStairFlight[] = [];
   const concessionBooths: ArenaConcessionBooth[] = [];
+  const entranceGates: ArenaEntranceGate[] = [];
   const concourseBanners: ArenaConcourseBanner[] = [];
   const concessionScale = resolveConcessionScaleProfile(capacity, scaleTierId);
+  const entranceScale = resolveEntranceScaleProfile(capacity, scaleTierId);
   const exteriorGroundY = -0.14;
 
   const isElliptical =
@@ -521,9 +649,12 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
     const concRz = params.concRz ?? baseRz + lowerRows * stepDr;
     const lowerTopY = pitElevOffset + lowerRows * rowStepH;
 
-    // 8 radial aisle staircases matching the bowl seat aisle gaps
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
+    // 8 radial aisle staircases aligned dead-center with the uniform arc-length bowl seat aisle gaps
+    const lowerMidRx = (baseRx + concRx) * 0.5;
+    const lowerMidRz = (baseRz + concRz) * 0.5;
+    const lowerAisleAngles = computeEllipseSectionBoundaryAngles(lowerMidRx, lowerMidRz, 8);
+    for (let i = 0; i < lowerAisleAngles.length; i++) {
+      const ang = lowerAisleAngles[i];
       const sx = Math.cos(ang) * (baseRx + 0.45);
       const sz = Math.sin(ang) * (baseRz + 0.45);
       const ex = Math.cos(ang) * (concRx - 0.15);
@@ -534,26 +665,98 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
         startY: pitElevOffset + rowStepH * 0.55,
         startZ: sz,
         endX: ex,
-        endY: lowerTopY + 0.15,
+        endY: lowerTopY + 0.12,
         endZ: ez,
         yaw: Math.atan2(-sx, -sz),
         treadCount: Math.max(4, lowerRows),
+        tier: 'lower',
       });
     }
 
-    // Exterior Under-Stand Concourse Pavilions sitting cleanly OUTSIDE the bowl wall on the outer plaza
-    // Ordered so default ISO (+X, +Z) immediately showcases the exterior concessions!
+    // Matching 8 radial aisle staircases slicing cleanly through the upper bowl
+    if (upperRows > 0 && params.upperStartRx && params.upperStartRz && params.upperStartY !== undefined) {
+      const uStartRx = params.upperStartRx;
+      const uStartRz = params.upperStartRz;
+      const uEndRx = uStartRx + upperRows * stepDr;
+      const uEndRz = uStartRz + upperRows * stepDr;
+      const uStartY = params.upperStartY;
+      const uTopY = uStartY + upperRows * upperRowStepH;
+      const upperAisleAngles = computeEllipseSectionBoundaryAngles(
+        (uStartRx + uEndRx) * 0.5,
+        (uStartRz + uEndRz) * 0.5,
+        8
+      );
+      for (let i = 0; i < upperAisleAngles.length; i++) {
+        const ang = upperAisleAngles[i];
+        const sx = Math.cos(ang) * (uStartRx + 0.35);
+        const sz = Math.sin(ang) * (uStartRz + 0.35);
+        const ex = Math.cos(ang) * (uEndRx - 0.15);
+        const ez = Math.sin(ang) * (uEndRz - 0.15);
+        stairFlights.push({
+          id: `oval_upper_stair_${i}`,
+          startX: sx,
+          startY: uStartY + upperRowStepH * 0.55,
+          startZ: sz,
+          endX: ex,
+          endY: uTopY + 0.12,
+          endZ: ez,
+          yaw: Math.atan2(-sx, -sz),
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+      }
+    }
+
+    // Exterior Arena Entrance Gates anchored flush on the primary cardinal axes
     const crownRx = params.crownRx ?? concRx + 5.8;
     const crownRz = params.crownRz ?? concRz + 5.8;
+    const gateRx = crownRx + 2.35;
+    const gateRz = crownRz + 2.35;
+    const ovalGateSpecs: { ang: number; label: string; gateCode: string; isPrimary: boolean }[] = [
+      { ang: Math.PI * 0.5, label: 'MAIN ENTRANCE', gateCode: 'GATE A', isPrimary: true },
+      { ang: 0, label: 'EAST GATE', gateCode: 'GATE B', isPrimary: false },
+      { ang: Math.PI, label: 'WEST GATE', gateCode: 'GATE C', isPrimary: false },
+      { ang: -Math.PI * 0.5, label: 'NORTH GATE', gateCode: 'GATE D', isPrimary: false },
+      { ang: Math.PI * 0.25, label: 'VIP ENTRANCE', gateCode: 'VIP E', isPrimary: false },
+      { ang: -Math.PI * 0.75, label: 'CLUB ENTRANCE', gateCode: 'VIP F', isPrimary: false },
+    ];
+    ovalGateSpecs.slice(0, entranceScale.count).forEach((gs, idx) => {
+      const gx = Math.cos(gs.ang) * gateRx;
+      const gz = Math.sin(gs.ang) * gateRz;
+      entranceGates.push({
+        id: `oval_gate_${idx}`,
+        label: gs.label,
+        gateCode: gs.gateCode,
+        x: gx,
+        y: exteriorGroundY,
+        z: gz,
+        yaw: Math.atan2(gx, gz),
+        width: gs.isPrimary ? entranceScale.width + 0.6 : entranceScale.width,
+        height: gs.isPrimary ? entranceScale.height + 0.25 : entranceScale.height,
+        depth: entranceScale.depth,
+        turnstileCount: entranceScale.turnstileCount,
+        isGrand: entranceScale.isGrand || gs.isPrimary,
+        isPrimary: gs.isPrimary,
+      });
+    });
+
+    // Exterior Under-Stand Concourse Pavilions sitting cleanly OUTSIDE the bowl wall between entrance gates
+    // Ordered so default ISO (+X, +Z) immediately showcases the front promenade concessions!
     const extRx = crownRx + 3.25;
     const extRz = crownRz + 3.25;
     const boothAngles = [
-      Math.PI * 0.42,  // South-East front-right (prime ISO view)
-      Math.PI * 0.08,  // East-South-East right flank (prime ISO view)
-      Math.PI * 0.64,  // South-West front-left (visible in ISO)
-      -Math.PI * 0.14, // North-East right-rear flank (visible in ISO)
-      Math.PI * 0.88,  // West-South-West left flank
-      -Math.PI * 0.54, // North rear promenade
+      Math.PI * 0.37,  // 1. South-East front-right (prime ISO)
+      Math.PI * 0.13,  // 2. East-South-East right flank (prime ISO)
+      Math.PI * 0.63,  // 3. South-West front-left (prime ISO)
+      -Math.PI * 0.13, // 4. East-North-East right-rear (visible ISO)
+      Math.PI * 0.87,  // 5. West-South-West left flank
+      -Math.PI * 0.37, // 6. North-East rear-right
+      Math.PI * 0.75,  // 7. South-West corner plaza
+      -Math.PI * 0.25, // 8. North-East corner plaza
+      -Math.PI * 0.63, // 9. North-West rear-left
+      -Math.PI * 0.87, // 10. West-North-West left-rear
+      Math.PI * 0.58,  // 11. South-South-West mega promenade (22k+)
+      -Math.PI * 0.42, // 12. North-North-East mega promenade (22k+)
     ].slice(0, concessionScale.count);
 
     boothAngles.forEach((ang, idx) => {
@@ -620,29 +823,100 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
         startY: rowStepH * 0.55,
         startZ: p0.z,
         endX: p1.x,
-        endY: lowerTopY + 0.15,
+        endY: lowerTopY + 0.12,
         endZ: p1.z,
         yaw: Math.atan2(-p0.x, -p0.z),
         treadCount: Math.max(4, lowerRows),
+        tier: 'lower',
       });
     }
 
-    // Exterior Under-Stand Concourse Pavilions outside the octagonal base walls
+    // Matching 8 octagonal upper-deck staircases aligned directly above the lower aisles
+    if (upperRows > 0 && params.upperStartRx && params.upperStartRz && params.upperStartY !== undefined) {
+      const uStartRx = params.upperStartRx;
+      const uStartRz = params.upperStartRz;
+      const uEndRx = uStartRx + upperRows * stepDr;
+      const uEndRz = uStartRz + upperRows * stepDr;
+      const uStartY = params.upperStartY;
+      const uTopY = uStartY + upperRows * upperRowStepH;
+      for (let i = 0; i < 8; i++) {
+        const t = (i + 0.02) / 8;
+        const p0 = sampleOctagonPoint(uStartRx + 0.35, uStartRz + 0.35, t);
+        const p1 = sampleOctagonPoint(uEndRx - 0.15, uEndRz - 0.15, t);
+        stairFlights.push({
+          id: `oct_upper_stair_${i}`,
+          startX: p0.x,
+          startY: uStartY + upperRowStepH * 0.52,
+          startZ: p0.z,
+          endX: p1.x,
+          endY: uTopY + 0.08,
+          endZ: p1.z,
+          yaw: Math.atan2(-p0.x, -p0.z),
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+      }
+    }
+
+    // Exterior Arena Entrance Gates anchored flush on octagonal cardinal & VIP chamfer facets
     const crownRx = params.crownRx ?? concRx + 5.6;
     const crownRz = params.crownRz ?? concRz + 5.6;
+    const gateRx = crownRx + 2.35;
+    const gateRz = crownRz + 2.35;
+    const octGateSpecs: { t: number; yaw: number; label: string; gateCode: string; isPrimary: boolean }[] = [
+      { t: 0.5625, yaw: 0, label: 'MAIN ENTRANCE', gateCode: 'GATE A', isPrimary: true },
+      { t: 0.3125, yaw: Math.PI / 2, label: 'EAST GATE', gateCode: 'GATE B', isPrimary: false },
+      { t: 0.8125, yaw: -Math.PI / 2, label: 'WEST GATE', gateCode: 'GATE C', isPrimary: false },
+      { t: 0.0625, yaw: Math.PI, label: 'NORTH GATE', gateCode: 'GATE D', isPrimary: false },
+      { t: 0.4375, yaw: Math.PI * 0.25, label: 'VIP ENTRANCE', gateCode: 'VIP E', isPrimary: false },
+      { t: 0.9375, yaw: -Math.PI * 0.75, label: 'CLUB ENTRANCE', gateCode: 'VIP F', isPrimary: false },
+    ];
+    octGateSpecs.slice(0, entranceScale.count).forEach((gs, idx) => {
+      const pt = sampleOctagonPoint(gateRx, gateRz, gs.t);
+      entranceGates.push({
+        id: `oct_gate_${idx}`,
+        label: gs.label,
+        gateCode: gs.gateCode,
+        x: pt.x,
+        y: exteriorGroundY,
+        z: pt.z,
+        yaw: gs.yaw,
+        width: gs.isPrimary ? entranceScale.width + 0.6 : entranceScale.width,
+        height: gs.isPrimary ? entranceScale.height + 0.25 : entranceScale.height,
+        depth: entranceScale.depth,
+        turnstileCount: entranceScale.turnstileCount,
+        isGrand: entranceScale.isGrand || gs.isPrimary,
+        isPrimary: gs.isPrimary,
+      });
+    });
+
+    // Exterior Under-Stand Concourse Pavilions outside the octagonal base walls flanking entrance gates
     const extRx = crownRx + 3.25;
     const extRz = crownRz + 3.25;
-    // Prioritize South, SE, East, SW, NE, and North exterior facets for instant ISO readability
-    const boothTs = [0.54, 0.34, 0.62, 0.24, 0.79, 0.06].slice(0, concessionScale.count);
-    boothTs.forEach((t, idx) => {
-      const pt = sampleOctagonPoint(extRx, extRz, t);
+    // Prioritize South, East, SW, NE flanks for instant ISO readability, zero gate overlap
+    const octBoothSlots: { t: number; yaw?: number }[] = [
+      { t: 0.525, yaw: 0 },            // 1. South-East inner flank (prime ISO)
+      { t: 0.355, yaw: Math.PI / 2 },  // 2. East-South flank (prime ISO)
+      { t: 0.60, yaw: 0 },             // 3. South-West inner flank (prime ISO)
+      { t: 0.27, yaw: Math.PI / 2 },   // 4. East-North flank (prime ISO)
+      { t: 0.6875 },                   // 5. SW chamfer plaza (visible ISO)
+      { t: 0.1875 },                   // 6. NE chamfer plaza (visible ISO)
+      { t: 0.77, yaw: -Math.PI / 2 },  // 7. West-South flank
+      { t: 0.10, yaw: Math.PI },       // 8. North-East flank
+      { t: 0.855, yaw: -Math.PI / 2 }, // 9. West-North flank
+      { t: 0.025, yaw: Math.PI },      // 10. North-West flank
+      { t: 0.506, yaw: 0 },            // 11. South-East outer flank (22k+)
+      { t: 0.619, yaw: 0 },            // 12. South-West outer flank (22k+)
+    ];
+    octBoothSlots.slice(0, concessionScale.count).forEach((slot, idx) => {
+      const pt = sampleOctagonPoint(extRx, extRz, slot.t);
       const spec = CONCESSION_CATALOG[idx % CONCESSION_CATALOG.length];
       concessionBooths.push({
         id: `oct_booth_${idx}`,
         x: pt.x,
         y: exteriorGroundY,
         z: pt.z,
-        yaw: Math.atan2(pt.x, pt.z),
+        yaw: slot.yaw ?? Math.atan2(pt.x, pt.z),
         width: concessionScale.width,
         depth: concessionScale.depth,
         kind: spec.kind,
@@ -738,29 +1012,153 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
         endZ: az,
         yaw: Math.PI / 2,
         treadCount: Math.max(4, symEndRows),
+        tier: 'lower',
       });
     });
 
-    // Exterior Under-Stand Concourse Pavilions placed strictly OUTSIDE the outer arena walls
-    // (under the stand overhangs, facing outward onto the exterior promenade plaza)
+    // Matching upper-deck orthogonal aisle staircases aligned directly above lower aisles
+    if (upperRows > 0) {
+      const cDepth = params.concourseDepth ?? 1.15;
+      const cRise = params.concourseRise ?? 0.72;
+      const northUpperStart = northEndD + cDepth;
+      const northUpperEnd = northUpperStart + upperRows * rowStepD;
+      const southUpperStart = southEndD + cDepth;
+      const southUpperEnd = southUpperStart + upperRows * rowStepD;
+      const endUpperStart = endDist + cDepth;
+      const endUpperEnd = endUpperStart + upperRows * rowStepD;
+      const uBaseY = lowerTopY + cRise;
+      const uTopY = uBaseY + upperRows * upperRowStepH;
+
+      sidelineAisleXs.forEach((ax, idx) => {
+        stairFlights.push({
+          id: `ortho_north_upper_stair_${idx}`,
+          startX: ax,
+          startY: uBaseY + upperRowStepH * 0.52,
+          startZ: -(northUpperStart + 0.35),
+          endX: ax,
+          endY: uTopY + 0.08,
+          endZ: -(northUpperEnd - 0.15),
+          yaw: 0,
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+        stairFlights.push({
+          id: `ortho_south_upper_stair_${idx}`,
+          startX: ax,
+          startY: uBaseY + upperRowStepH * 0.52,
+          startZ: southUpperStart + 0.35,
+          endX: ax,
+          endY: uTopY + 0.08,
+          endZ: southUpperEnd - 0.15,
+          yaw: Math.PI,
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+      });
+
+      endAisleZs.forEach((az, idx) => {
+        stairFlights.push({
+          id: `ortho_east_upper_stair_${idx}`,
+          startX: endUpperStart + 0.35,
+          startY: uBaseY + upperRowStepH * 0.52,
+          startZ: az,
+          endX: endUpperEnd - 0.15,
+          endY: uTopY + 0.08,
+          endZ: az,
+          yaw: -Math.PI / 2,
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+        stairFlights.push({
+          id: `ortho_west_upper_stair_${idx}`,
+          startX: -(endUpperStart + 0.35),
+          startY: uBaseY + upperRowStepH * 0.52,
+          startZ: az,
+          endX: -(endUpperEnd - 0.15),
+          endY: uTopY + 0.08,
+          endZ: az,
+          yaw: Math.PI / 2,
+          treadCount: Math.max(4, upperRows),
+          tier: 'upper',
+        });
+      });
+    }
+
+    // Exterior Arena Entrance Gates anchored dead-center on each outer stand facade
     const northCrownD = params.northCrownDist ?? northEndD + 2.2;
     const southCrownD = params.southCrownDist ?? northCrownD;
     const westCrownD = params.westCrownDist ?? endDist + 2.2;
     const eastCrownD = params.eastCrownDist ?? westCrownD;
 
+    const orthoGateSpecs: { x: number; z: number; yaw: number; label: string; gateCode: string; isPrimary: boolean }[] = [
+      { x: 0, z: southCrownD + 2.2, yaw: 0, label: 'MAIN ENTRANCE', gateCode: 'GATE A', isPrimary: true },
+      { x: eastCrownD + 2.2, z: 0, yaw: Math.PI / 2, label: 'EAST GATE', gateCode: 'GATE B', isPrimary: false },
+      { x: -(westCrownD + 2.2), z: 0, yaw: -Math.PI / 2, label: 'WEST GATE', gateCode: 'GATE C', isPrimary: false },
+      { x: 0, z: -(northCrownD + 2.2), yaw: Math.PI, label: 'NORTH GATE', gateCode: 'GATE D', isPrimary: false },
+      { x: eastCrownD + 2.2, z: southCrownD + 1.4, yaw: Math.PI / 4, label: 'VIP ENTRANCE', gateCode: 'VIP E', isPrimary: false },
+      { x: -(westCrownD + 2.2), z: -(northCrownD + 1.4), yaw: -Math.PI * 0.75, label: 'CLUB ENTRANCE', gateCode: 'VIP F', isPrimary: false },
+    ];
+    orthoGateSpecs.slice(0, entranceScale.count).forEach((gs, idx) => {
+      entranceGates.push({
+        id: `ortho_gate_${idx}`,
+        label: gs.label,
+        gateCode: gs.gateCode,
+        x: gs.x,
+        y: exteriorGroundY,
+        z: gs.z,
+        yaw: gs.yaw,
+        width: gs.isPrimary ? entranceScale.width + 0.6 : entranceScale.width,
+        height: gs.isPrimary ? entranceScale.height + 0.25 : entranceScale.height,
+        depth: entranceScale.depth,
+        turnstileCount: entranceScale.turnstileCount,
+        isGrand: entranceScale.isGrand || gs.isPrimary,
+        isPrimary: gs.isPrimary,
+      });
+    });
+
+    // Exterior Under-Stand Concourse Pavilions placed strictly OUTSIDE the outer arena walls
+    // flanking the cardinal entrance gates with generous walkway clearance on all 4 promenades
+    const primaryGateApronHalf = (entranceScale.width + 0.6 + 2.4) * 0.5;
+    const flankGateApronHalf = (entranceScale.width + 2.4) * 0.5;
+    const boothDeckHalf = concessionScale.deckWidth * 0.5;
+    const innerSideX = Math.max(
+      sidelineSpan * 0.27,
+      primaryGateApronHalf + boothDeckHalf + 2.6
+    );
+    const maxSafeSideX = Math.max(innerSideX + concessionScale.deckWidth + 2.2, eastCrownD - boothDeckHalf - 2.4);
+    const outerSideX = Math.min(
+      maxSafeSideX,
+      innerSideX + concessionScale.deckWidth + 3.0
+    );
+    const endFlankZ = Math.max(
+      endzoneSpan * 0.44,
+      flankGateApronHalf + boothDeckHalf + 2.5
+    );
     const allOrthoExteriorSlots: { x: number; z: number; yaw: number }[] = [
-      // 1. South-East exterior promenade (directly facing default ISO camera!)
-      { x: 11.2, z: southCrownD + 2.55, yaw: 0 },
-      // 2. East exterior flank (directly facing default ISO camera!)
-      { x: eastCrownD + 2.55, z: 3.2, yaw: Math.PI / 2 },
-      // 3. South-West exterior promenade (directly visible in ISO!)
-      { x: -11.2, z: southCrownD + 2.55, yaw: 0 },
-      // 4. East-North exterior flank (visible on right edge of ISO!)
-      { x: eastCrownD + 2.55, z: -7.6, yaw: Math.PI / 2 },
-      // 5. West exterior flank (visible on orbit)
-      { x: -(westCrownD + 2.55), z: 2.8, yaw: -Math.PI / 2 },
-      // 6. North exterior rear plaza (visible on orbit)
-      { x: 0, z: -(northCrownD + 2.55), yaw: Math.PI },
+      // 1. South-East inner promenade (prime ISO)
+      { x: innerSideX, z: southCrownD + 2.65, yaw: 0 },
+      // 2. East-South flank (prime ISO)
+      { x: eastCrownD + 2.65, z: endFlankZ, yaw: Math.PI / 2 },
+      // 3. South-West inner promenade (prime ISO)
+      { x: -innerSideX, z: southCrownD + 2.65, yaw: 0 },
+      // 4. East-North flank (prime ISO)
+      { x: eastCrownD + 2.65, z: -endFlankZ, yaw: Math.PI / 2 },
+      // 5. South-East outer promenade (prime ISO)
+      { x: outerSideX, z: southCrownD + 2.65, yaw: 0 },
+      // 6. South-West outer promenade (visible ISO)
+      { x: -outerSideX, z: southCrownD + 2.65, yaw: 0 },
+      // 7. West-South flank
+      { x: -(westCrownD + 2.65), z: endFlankZ, yaw: -Math.PI / 2 },
+      // 8. North-East inner promenade
+      { x: innerSideX, z: -(northCrownD + 2.65), yaw: Math.PI },
+      // 9. West-North flank
+      { x: -(westCrownD + 2.65), z: -endFlankZ, yaw: -Math.PI / 2 },
+      // 10. North-West inner promenade
+      { x: -innerSideX, z: -(northCrownD + 2.65), yaw: Math.PI },
+      // 11. North-East outer promenade (22k+)
+      { x: outerSideX, z: -(northCrownD + 2.65), yaw: Math.PI },
+      // 12. North-West outer promenade (22k+)
+      { x: -outerSideX, z: -(northCrownD + 2.65), yaw: Math.PI },
     ];
 
     allOrthoExteriorSlots.slice(0, concessionScale.count).forEach((pos, idx) => {
@@ -816,11 +1214,16 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
       capacity,
       stairFlightCount: stairFlights.length,
       boothCount: concessionBooths.length,
+      gateCount: entranceGates.length,
     });
 
     // 1. Stair walkers briskly climbing & descending every indoor aisle flight
     stairFlights.forEach((flight, fIdx) => {
-      for (let w = 0; w < traffic.stairWalkersPerFlight; w++) {
+      const walkersForFlight =
+        flight.tier === 'upper'
+          ? Math.max(1, Math.floor(traffic.stairWalkersPerFlight * 0.6))
+          : traffic.stairWalkersPerFlight;
+      for (let w = 0; w < walkersForFlight; w++) {
         const u1 = seededUnit(seed + 11, nextId);
         const u2 = seededUnit(seed + 29, nextId);
         const u3 = seededUnit(seed + 47, nextId);
@@ -934,6 +1337,51 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
           jerseyVariant: Math.floor(u2 * 5),
           skinVariant: Math.floor(u3 * 6),
           heightScale: 0.94 + u1 * 0.14,
+        });
+      }
+    });
+
+    // 2c. Fans streaming in & out through every Arena Entrance Gate turnstile lane
+    entranceGates.forEach((gate, gIdx) => {
+      const fwdX = Math.sin(gate.yaw);
+      const fwdZ = Math.cos(gate.yaw);
+      const rightX = Math.cos(gate.yaw);
+      const rightZ = -Math.sin(gate.yaw);
+
+      for (let w = 0; w < traffic.gateWalkersPerGate; w++) {
+        const u1 = seededUnit(seed + 149, nextId);
+        const u2 = seededUnit(seed + 163, nextId);
+        const u3 = seededUnit(seed + 179, nextId);
+        const laneFrac =
+          traffic.gateWalkersPerGate > 1
+            ? w / (traffic.gateWalkersPerGate - 1) - 0.5
+            : 0;
+        const lateral = laneFrac * (gate.width * 0.54) + (u1 - 0.5) * 0.25;
+        // Walk smoothly from inside the glass vestibule doors out across the welcome carpet onto the arrival plaza
+        const innerFwd = -0.35;
+        const outerFwd = 2.85 + u2 * 1.15;
+        const sx = gate.x + fwdX * innerFwd + rightX * lateral;
+        const sz = gate.z + fwdZ * innerFwd + rightZ * lateral;
+        const ex = gate.x + fwdX * outerFwd + rightX * (lateral * 1.15);
+        const ez = gate.z + fwdZ * outerFwd + rightZ * (lateral * 1.15);
+
+        agents.push({
+          id: nextId++,
+          role: 'gate_walker',
+          startX: sx,
+          startY: gate.y + 0.14,
+          startZ: sz,
+          endX: ex,
+          endY: gate.y + 0.14,
+          endZ: ez,
+          baseYaw: gate.yaw,
+          speed: 0.16 + u1 * 0.08,
+          phase: (gIdx * 0.31 + w * 0.43 + u3 * 0.3) % 2,
+          holdingCup: u3 > 0.65,
+          isAwayFan: gIdx === 1 && w === 0,
+          jerseyVariant: Math.floor(u2 * 5),
+          skinVariant: Math.floor(u3 * 6),
+          heightScale: 0.94 + u1 * 0.15,
         });
       }
     });
@@ -1162,6 +1610,7 @@ export function buildArenaLifeLayout(params: ArenaLifeLayoutParams): ArenaLifeLa
   return {
     stairFlights,
     concessionBooths,
+    entranceGates,
     concourseBanners,
     agents,
   };

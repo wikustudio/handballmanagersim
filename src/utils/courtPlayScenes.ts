@@ -29,6 +29,39 @@ export interface CourtPlayerPose {
   isEmptyNetAttacker?: boolean;
 }
 
+export type CourtRefereeSignal =
+  | 'none'
+  | 'passive_play'
+  | 'two_min_suspension'
+  | 'seven_meter'
+  | 'timeout'
+  | 'goal_confirmed';
+
+export interface CourtRefereePose {
+  role: 'court' | 'goal_line';
+  u: number;
+  v: number;
+  yaw: number;
+  signal: CourtRefereeSignal;
+  armRaise: number;
+  leftArmRaise: number;
+  legStride: number;
+}
+
+export interface CourtMopperPose {
+  u: number;
+  v: number;
+  yaw: number;
+  active: boolean;
+  sweepPhase: number;
+}
+
+export interface TwoMinSuspensionState {
+  active: boolean;
+  side: -1 | 0 | 1; // -1 home suspended, +1 away suspended, 0 none
+  secondsLeft: number; // 0..120
+}
+
 export interface CourtPlayFrame {
   scene: CourtSceneType;
   playType: HandballPlayType;
@@ -45,6 +78,10 @@ export interface CourtPlayFrame {
   isTimeout: boolean;
   coachGesturePhase: number; // 0..1 animated clipboard gesturing during timeouts / live play
   showSpotlightIntensity?: number; // 0..1 sweeping arena show spotlights during goals & huddles
+  referees?: [CourtRefereePose, CourtRefereePose];
+  moppers?: [CourtMopperPose, CourtMopperPose];
+  twoMinSuspension?: TwoMinSuspensionState;
+  sprintingKeeper?: CourtPlayerPose | null;
 }
 
 export type LiveArenaEventCue =
@@ -1438,12 +1475,139 @@ export function computeRichHandballFrame(
     1
   );
 
+  // Compute authentic Handball Two-Referee Pair (Court Referee at 9m trail + Goal-Line Referee near corner)
+  const ballU = frame.ballPos[0];
+  const ballV = frame.ballPos[1];
+  const attackDir = ballU >= 0 ? 1 : -1;
+  const isGoalConfirm = frame.goalImpactIntensity > 0.1 || frame.scene === 'goal_celebration';
+  const isSevenMeter = playType === 'seven_meter_penalty' && !isGoalConfirm;
+  const isPassiveWarning =
+    (playType === 'backcourt_rocket' || playType === 'pivot_screen_spin') &&
+    localT > 0.24 &&
+    localT < 0.56 &&
+    !frame.isTimeout;
+  const isTwoMinPlay =
+    (playType === 'seven_meter_penalty' && localT < 0.35) ||
+    (playType === 'pivot_screen_spin' && localT > 0.62 && localT < 0.92);
+
+  let refSignal: CourtRefereeSignal = 'none';
+  if (frame.isTimeout) refSignal = 'timeout';
+  else if (isTwoMinPlay) refSignal = 'two_min_suspension';
+  else if (isSevenMeter) refSignal = 'seven_meter';
+  else if (isPassiveWarning) refSignal = 'passive_play';
+  else if (isGoalConfirm) refSignal = 'goal_confirmed';
+
+  // Court referee trails behind the backcourt near the far/bench opposite side
+  const courtRefU = frame.isTimeout
+    ? -0.06
+    : clamp(ballU - attackDir * 0.42, -0.58, 0.58);
+  const courtRefV = frame.isTimeout
+    ? -0.78
+    : clamp(ballV * 0.28 + 0.68, 0.42, 0.88);
+  const courtRefYaw = Math.atan2(ballU - courtRefU, ballV - courtRefV);
+
+  // Goal-line referee glides along the active goal line near the corner crease
+  const goalRefU = frame.isTimeout ? 0.14 : attackDir * 0.94;
+  const goalRefV = frame.isTimeout ? -0.78 : clamp(ballV * 0.32 - 0.66, -0.88, -0.44);
+  const goalRefYaw = Math.atan2(ballU - goalRefU, ballV - goalRefV);
+
+  const signalRightArm =
+    refSignal === 'passive_play'
+      ? 0.95
+      : refSignal === 'two_min_suspension'
+        ? 0.92
+        : refSignal === 'seven_meter'
+          ? 0.82
+          : refSignal === 'timeout'
+            ? 0.85
+            : refSignal === 'goal_confirmed'
+              ? 0.78
+              : 0.14;
+  const signalLeftArm =
+    refSignal === 'timeout' ? 0.85 : refSignal === 'goal_confirmed' ? 0.3 : 0.1;
+
+  const referees: [CourtRefereePose, CourtRefereePose] = [
+    {
+      role: 'court',
+      u: courtRefU,
+      v: courtRefV,
+      yaw: courtRefYaw,
+      signal: refSignal,
+      armRaise: signalRightArm,
+      leftArmRaise: signalLeftArm,
+      legStride: frame.isTimeout ? 0 : stride(localT, 3.2, 0.2, 0.45),
+    },
+    {
+      role: 'goal_line',
+      u: goalRefU,
+      v: goalRefV,
+      yaw: goalRefYaw,
+      signal: refSignal,
+      armRaise: refSignal === 'goal_confirmed' || refSignal === 'two_min_suspension' ? 0.9 : signalRightArm * 0.7,
+      leftArmRaise: signalLeftArm,
+      legStride: frame.isTimeout ? 0 : stride(localT, 2.4, 1.4, 0.32),
+    },
+  ];
+
+  // Floor Moppers (Wischer) dart onto the 6m zones during Team Timeouts to wipe sweat & Harz resin!
+  const mopActive = frame.isTimeout && playType === 'team_timeout';
+  const mopBlend = mopActive ? Math.sin(clamp((localT - 0.12) / 0.76, 0, 1) * Math.PI) : 0;
+  const mopSweep = Math.sin(localT * Math.PI * 10);
+  const moppers: [CourtMopperPose, CourtMopperPose] = [
+    {
+      u: lerp(-0.88, -0.68 + mopSweep * 0.08, mopBlend),
+      v: lerp(0.98, 0.14 + mopSweep * 0.26, mopBlend),
+      yaw: mopActive ? Math.atan2(0.08, mopSweep >= 0 ? 1 : -1) : Math.PI,
+      active: mopActive && mopBlend > 0.05,
+      sweepPhase: mopSweep,
+    },
+    {
+      u: lerp(0.88, 0.68 - mopSweep * 0.08, mopBlend),
+      v: lerp(0.98, -0.14 - mopSweep * 0.26, mopBlend),
+      yaw: mopActive ? Math.atan2(-0.08, mopSweep >= 0 ? -1 : 1) : Math.PI,
+      active: mopActive && mopBlend > 0.05,
+      sweepPhase: -mopSweep,
+    },
+  ];
+
+  // Live 2-Minute Penalty Countdown State (illuminates scorer's table LEDs & 2-min ref signal)
+  const twoMinActive =
+    isTwoMinPlay ||
+    playType === 'seven_on_six_overload' ||
+    (playType === 'seven_meter_penalty' && localT < 0.72);
+  const twoMinSuspension: TwoMinSuspensionState = {
+    active: twoMinActive,
+    side: twoMinActive ? (playType === 'seven_on_six_overload' ? -1 : 1) : 0,
+    secondsLeft: twoMinActive ? Math.max(8, Math.round(120 - ((safeElapsed * 4.5) % 108))) : 0,
+  };
+
+  // Sprinting Goalkeeper visibly running off to the bench substitution zone during early 7v6 transition
+  let sprintingKeeper: CourtPlayerPose | null = null;
+  if (playType === 'seven_on_six_overload' && localT < 0.34) {
+    const gkSubT = smoothstep(clamp(localT / 0.30, 0, 1));
+    sprintingKeeper = pose(
+      lerp(-0.88, -0.22, gkSubT),
+      lerp(0.0, -0.95, gkSubT),
+      0,
+      0.32,
+      {
+        bodyPitch: 0.26,
+        legStride: stride(localT, 7, 0.1, 0.95),
+        yaw: Math.atan2(0.66, -0.95),
+      }
+    );
+  }
+
   return {
     ...frame,
     away: adjustedAway,
     celebrationIntensity: isTrophyWin ? Math.max(frame.celebrationIntensity, 0.95) : frame.celebrationIntensity,
     crowdExcitement: clamp(frame.crowdExcitement * attendanceScale + extraCrowd, 0.1, 1.5),
     showSpotlightIntensity: derivedShowSpotlight,
+    referees,
+    moppers,
+    twoMinSuspension,
+    sprintingKeeper,
   };
 }
 

@@ -604,6 +604,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             scoreVisitor={0}
             clubLogoUrl={club?.logo || analytics.clubLogo}
             rafterBanners={rafterBanners}
+            retiredLegends={club?.retiredLegends}
+            matchdayRituals={club?.matchdayRituals}
             stakesBoost={0.12}
             paused={paused}
           />
@@ -965,6 +967,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               : undefined
           }
           rafterBanners={effectiveVenueMode === 'home' ? rafterBanners : undefined}
+          retiredLegends={effectiveVenueMode === 'home' ? club?.retiredLegends : undefined}
+          matchdayRituals={effectiveVenueMode === 'home' ? club?.matchdayRituals : undefined}
           matchdayCall={activeCallSpec.id}
           isDerby={Boolean(featuredDerby?.isDerby || stakesContext.isDerby)}
           opponentPlaystyleId={featuredOppPlaystyle.id}
