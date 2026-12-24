@@ -101,3 +101,25 @@ export function readBrowserDioramaViewportProfile(isSoftwareGl: boolean): Dioram
     isSoftwareGl,
   });
 }
+
+/**
+ * On mobile / coarse-pointer viewports, vertical thumb scrolling over full-width
+ * 3D canvases should scroll the page fluidly by default until the user opts in to orbit.
+ */
+export function shouldLockTouchOrbitByDefault(
+  viewportWidth: number,
+  isCoarsePointer: boolean
+): boolean {
+  const safeWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1024;
+  return safeWidth < 640 || isCoarsePointer;
+}
+
+export function readTouchOrbitLockedDefault(): boolean {
+  if (typeof window === 'undefined') return false;
+  const isCoarsePointer =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false;
+  return shouldLockTouchOrbitByDefault(window.innerWidth || 1024, isCoarsePointer);
+}
+

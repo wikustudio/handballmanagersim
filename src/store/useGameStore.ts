@@ -115,6 +115,11 @@ export const defaultFallbackClub: Club = (ALL_CLUBS && ALL_CLUBS[0]) ? ALL_CLUBS
 
 export const POSTSEASON_CHECKPOINT_KEY = 'handball-postseason-checkpoint';
 
+let flushGameStorageImpl: (() => void) | null = null;
+export const flushGameStorage = (): void => {
+    flushGameStorageImpl?.();
+};
+
 export const pruneCareerHistoryForStorage = (history: SeasonHistory[]): SeasonHistory[] => {
     if (!Array.isArray(history)) return [];
     const len = history.length;
@@ -6876,8 +6881,65 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
     name: 'handball-manager-storage',
     storage: createJSONStorage(() => {
         const memoryFallback = new Map<string, string>();
+        const pendingWrites = new Map<string, string>();
+        let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const commitWrite = (key: string, value: string): void => {
+            try {
+                if (typeof window !== 'undefined' && window.localStorage) {
+                    window.localStorage.setItem(key, value);
+                }
+            } catch {
+                try {
+                    // On QuotaExceededError, compact historic divisionTables & retry
+                    const parsed = JSON.parse(value);
+                    if (parsed?.state) {
+                        if (Array.isArray(parsed.state.history)) {
+                            parsed.state.history = parsed.state.history.map((h: any, idx: number, arr: any[]) =>
+                                idx < arr.length - 3 ? { ...h, divisionTables: undefined, finalTable: undefined } : h
+                            );
+                        }
+                        if (Array.isArray(parsed.state.universeMovements) && parsed.state.universeMovements.length > 100) {
+                            parsed.state.universeMovements = parsed.state.universeMovements.slice(0, 100);
+                        }
+                        window.localStorage.setItem(key, JSON.stringify(parsed));
+                    }
+                } catch {
+                    // Keep running smoothly from memoryFallback
+                }
+            }
+        };
+
+        const flushPendingWrites = (): void => {
+            if (flushTimer !== null) {
+                clearTimeout(flushTimer);
+                flushTimer = null;
+            }
+            if (pendingWrites.size === 0) return;
+            const entries = Array.from(pendingWrites.entries());
+            pendingWrites.clear();
+            for (const [k, v] of entries) {
+                commitWrite(k, v);
+            }
+        };
+
+        flushGameStorageImpl = flushPendingWrites;
+
+        if (typeof window !== 'undefined') {
+            window.addEventListener('pagehide', flushPendingWrites);
+            window.addEventListener('beforeunload', flushPendingWrites);
+            if (typeof document !== 'undefined') {
+                document.addEventListener('visibilitychange', () => {
+                    if (document.hidden) flushPendingWrites();
+                });
+            }
+        }
+
         const safeStorage: StateStorage = {
             getItem: (key: string): string | null => {
+                if (memoryFallback.has(key)) {
+                    return memoryFallback.get(key) ?? null;
+                }
                 try {
                     if (typeof window !== 'undefined' && window.localStorage) {
                         return window.localStorage.getItem(key);
@@ -6885,36 +6947,20 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
                 } catch {
                     // Fallback to in-memory store when iframe blocks storage
                 }
-                return memoryFallback.get(key) ?? null;
+                return null;
             },
             setItem: (key: string, value: string): void => {
                 memoryFallback.set(key, value);
-                try {
-                    if (typeof window !== 'undefined' && window.localStorage) {
-                        window.localStorage.setItem(key, value);
-                    }
-                } catch {
-                    try {
-                        // On QuotaExceededError, compact historic divisionTables & retry
-                        const parsed = JSON.parse(value);
-                        if (parsed?.state) {
-                            if (Array.isArray(parsed.state.history)) {
-                                parsed.state.history = parsed.state.history.map((h: any, idx: number, arr: any[]) =>
-                                    idx < arr.length - 3 ? { ...h, divisionTables: undefined, finalTable: undefined } : h
-                                );
-                            }
-                            if (Array.isArray(parsed.state.universeMovements) && parsed.state.universeMovements.length > 100) {
-                                parsed.state.universeMovements = parsed.state.universeMovements.slice(0, 100);
-                            }
-                            window.localStorage.setItem(key, JSON.stringify(parsed));
-                        }
-                    } catch {
-                        // Keep running smoothly from memoryFallback
-                    }
+                if (typeof window === 'undefined' || !window.localStorage) return;
+                pendingWrites.set(key, value);
+                if (flushTimer !== null) {
+                    clearTimeout(flushTimer);
                 }
+                flushTimer = setTimeout(flushPendingWrites, 600);
             },
             removeItem: (key: string): void => {
                 memoryFallback.delete(key);
+                pendingWrites.delete(key);
                 try {
                     if (typeof window !== 'undefined' && window.localStorage) {
                         window.localStorage.removeItem(key);

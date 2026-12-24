@@ -364,6 +364,7 @@ export const ClubLogo: React.FC<ClubLogoProps & { club?: any; clubName?: string;
         aria-hidden={alt === '' ? true : undefined}
       >
         <img
+          key={currentSrc}
           src={currentSrc}
           alt={alt}
           aria-hidden={alt === '' ? true : undefined}

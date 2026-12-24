@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { GameState, Language } from '../types';
 import { getReconciledTrophies } from '../utils/leaderboard';
 import { useModalDismiss } from '../utils/modalUtils';
-import { useGameStore, POSTSEASON_CHECKPOINT_KEY } from '../store/useGameStore';
+import { useGameStore, POSTSEASON_CHECKPOINT_KEY, flushGameStorage } from '../store/useGameStore';
 
 interface SaveBackupModalProps {
   isOpen: boolean;
@@ -28,6 +28,7 @@ export const SaveBackupModal: React.FC<SaveBackupModalProps> = ({
 
   const getSavePayload = (): string => {
     try {
+      flushGameStorage();
       const raw = localStorage.getItem('handball-manager-storage');
       if (raw) return raw;
       return JSON.stringify({ state, version: 1 });

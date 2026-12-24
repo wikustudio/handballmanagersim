@@ -151,7 +151,7 @@ export const Header: React.FC<HeaderProps> = ({
       <header
         className={
           isCourtside
-            ? 'fixed top-0 inset-x-0 z-40 bg-[#ECEAE4]/96 border-b border-black/[0.05]'
+            ? 'fixed top-0 inset-x-0 z-40 bg-[#ECEAE4] border-b border-black/[0.06]'
             : 'fixed top-0 inset-x-0 z-40 border-b border-white/[0.06] bg-[#090a0f]/92'
         }
       >

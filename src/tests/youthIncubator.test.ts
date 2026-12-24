@@ -174,7 +174,7 @@ console.log('--- RUNNING YOUTH INCUBATOR & TALENT SYSTEM TEST SUITE ---');
     console.log(`✓ Test 6 Passed: SC Magdeburg/German wonderkid transfer fee rebalanced to realistic €${(sellResult.fee/1000).toFixed(0)}K`);
 }
 
-// TEST 7: Anti-Poaching Legal Protection Scaling (45% + 10% * academyLevel)
+// TEST 7: Anti-Poaching Legal Protection Scaling (48% + 10% * academyLevel, capped at 98%)
 {
     console.log('Test 7: Legal protection defense chance calculation...');
     const testClubLvl3 = { ...ALL_CLUBS[0], academyLevel: 3 };
@@ -197,9 +197,9 @@ console.log('--- RUNNING YOUTH INCUBATOR & TALENT SYSTEM TEST SUITE ---');
     useGameStore.getState().protectYouth('p-def', 25000);
     const protectedProspect = useGameStore.getState().youthPipeline.find(p => p.id === 'p-def');
     assert(protectedProspect?.isProtected, 'Prospect should be protected');
-    // Level 3 defense: 45 + 10 * 3 = 75%
-    assert.strictEqual(protectedProspect?.protectionDefenseChance, 75, `Level 3 defense chance should be 75%, got ${protectedProspect?.protectionDefenseChance}`);
-    console.log('✓ Test 7 Passed: Legal shield defense rate calculated accurately (75% at Lvl 3)');
+    // Level 3 defense: min(98, 48 + 10 * 3) = 78%
+    assert.strictEqual(protectedProspect?.protectionDefenseChance, 78, `Level 3 defense chance should be 78%, got ${protectedProspect?.protectionDefenseChance}`);
+    console.log('✓ Test 7 Passed: Legal shield defense rate calculated accurately (78% at Lvl 3)');
 }
 
 // TEST 8: Level 2 Academy (8 slots), Credit Facility Support, and Enrollment Result Verification

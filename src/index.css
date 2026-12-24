@@ -481,11 +481,8 @@ html.courtside-theme .fixed.inset-0:not([data-broadcast-dark]) :is(
   animation: shimmer 2s infinite;
 }
 
-/* 1. Root Rem-Based Proportional Scaling (screens under 640px) */
+/* 1. Mobile card radius refinement (keep 100% root font-size for crisp mobile readability) */
 @media (max-width: 640px) {
-  html {
-    font-size: 94%;
-  }
   .courtside-card {
     border-radius: 20px;
   }

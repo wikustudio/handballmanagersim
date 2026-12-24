@@ -62,7 +62,7 @@ export const TvCupTieModal: React.FC<TvCupTieModalProps> = ({
   );
 
   return (
-    <div data-broadcast-dark="true" className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-5 bg-[#05060a]/90 animate-in fade-in duration-200">
+    <div data-broadcast-dark="true" className="fixed inset-0 z-[10050] flex items-center justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-xl animate-in fade-in duration-200">
       <motion.div
         initial={{ scale: 0.92, opacity: 0, y: 15 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}

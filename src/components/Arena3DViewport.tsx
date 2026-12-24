@@ -44,6 +44,12 @@ import {
   computeResponsiveOrthoFrustumHeight,
   readBrowserDioramaViewportProfile,
 } from '../utils/mobilePerfProfile';
+import {
+  buildArenaGeometryCacheKey,
+  computeVisibleCrowdCounts,
+  detectSoftwareWebGL,
+  orderFansForDynamicFill,
+} from '../utils/celDioramaHelpers';
 
 export type ArenaCameraMode = 'isometric' | 'broadcast' | 'court' | 'sky' | 'topdown' | 'endzone';
 
@@ -134,25 +140,6 @@ function normalizeHexColor(hex?: string | null, fallback = '#2563EB'): string {
     return `#${clean}`;
   }
   return fallback;
-}
-
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const rendererStr = ext
-      ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '')
-      : String(gl.getParameter(gl.RENDERER) || '');
-    const isSw = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
-    const loseExt = gl.getExtension('WEBGL_lose_context');
-    loseExt?.loseContext();
-    return isSw;
-  } catch {
-    return false;
-  }
 }
 
 const CROWD_SKIN_TONES = [
@@ -246,20 +233,20 @@ function createRafterBannerTexture(entry: RafterBannerEntry): THREE.CanvasTextur
 /**
  * Painted court apron texture with bold white broadcast typography along baselines & sidelines.
  */
-function createApronTexture(params: {
-  apronHex: string;
-  accentHex: string;
-  venueName: string;
-  hostClubName: string;
-  primarySponsor?: string;
-  kitMakerLabel?: string;
-  isNeutralVenue?: boolean;
-}): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+function drawApronCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    apronHex: string;
+    accentHex: string;
+    venueName: string;
+    hostClubName: string;
+    primarySponsor?: string;
+    kitMakerLabel?: string;
+    isNeutralVenue?: boolean;
+  }
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = params.apronHex;
@@ -343,12 +330,26 @@ function createApronTexture(params: {
   ctx.rotate(Math.PI / 2);
   ctx.fillText(params.isNeutralVenue ? 'EUROPEAN HANDBALL' : sponsorText || clubLabel, 0, 0);
   ctx.restore();
+}
 
+function createApronTexture(params: {
+  apronHex: string;
+  accentHex: string;
+  venueName: string;
+  hostClubName: string;
+  primarySponsor?: string;
+  kitMakerLabel?: string;
+  isNeutralVenue?: boolean;
+}): { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  drawApronCanvas(canvas, params);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  return tex;
+  return { tex, canvas };
 }
 
 /**
@@ -465,159 +466,45 @@ function createBrickWallTexture(): THREE.CanvasTexture {
 /**
  * Procedurally paints all 8 authentic 40x20m handball court styles onto a crisp canvas texture.
  */
-function createCourtSurfaceTexture(params: {
-  arenaModel: ArenaArchitectureModel;
-  hostClubCode: string;
-  hostClubName: string;
-  logoImage?: HTMLImageElement | null;
-  sponsorLabels?: string[];
-  centerBadgeText?: string;
-}): THREE.CanvasTexture {
+const baseCourtFloorCache = new Map<string, HTMLCanvasElement>();
+
+function drawCourtSurfaceCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    arenaModel: ArenaArchitectureModel;
+    hostClubCode: string;
+    hostClubName: string;
+    logoImage?: HTMLImageElement | null;
+    sponsorLabels?: string[];
+    centerBadgeText?: string;
+  }
+): void {
   const { arenaModel, hostClubCode, hostClubName, logoImage, sponsorLabels = [], centerBadgeText } = params;
   const { design, resolvedCreaseHex, resolvedCenterCircleHex } = arenaModel;
-  const w = 1024;
-  const h = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  const w = canvas.width;
+  const h = canvas.height;
   const ctx = canvas.getContext('2d')!;
 
-  // Base floor fill
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, design.floorStops[0]);
-  grad.addColorStop(0.5, design.floorStops[1]);
-  grad.addColorStop(1, design.floorStops[2]);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  if (design.id === 'chevron_parquet' || design.id === 'championship_gold') {
-    // Herringbone / chevron oak parquet (standard or gilded championship gold)
-    const isGold = design.id === 'championship_gold';
-    const colW = 32;
-    const plankH = 14;
-    const chevSlope = 18;
-    const tonePalette = isGold
-      ? [
-          'rgba(255, 244, 200, 0.18)',
-          'rgba(196, 138, 34, 0.14)',
-          'rgba(255, 250, 224, 0.10)',
-          'rgba(156, 102, 22, 0.14)',
-        ]
-      : [
-          'rgba(255, 240, 214, 0.14)',
-          'rgba(180, 122, 64, 0.10)',
-          'rgba(255, 250, 240, 0.08)',
-          'rgba(148, 96, 44, 0.12)',
-        ];
-    for (let col = -1; col < Math.ceil(w / colW) + 2; col++) {
-      const x0 = col * colW;
-      const dir = col % 2 === 0 ? 1 : -1;
-      for (let row = -2; row < Math.ceil(h / plankH) + 3; row++) {
-        const y0 = row * plankH;
-        ctx.beginPath();
-        if (dir > 0) {
-          ctx.moveTo(x0, y0);
-          ctx.lineTo(x0 + colW, y0 + chevSlope);
-          ctx.lineTo(x0 + colW, y0 + chevSlope + plankH);
-          ctx.lineTo(x0, y0 + plankH);
-        } else {
-          ctx.moveTo(x0, y0 + chevSlope);
-          ctx.lineTo(x0 + colW, y0);
-          ctx.lineTo(x0 + colW, y0 + plankH);
-          ctx.lineTo(x0, y0 + chevSlope + plankH);
-        }
-        ctx.closePath();
-        ctx.fillStyle = tonePalette[Math.abs(col * 7 + row * 13) % tonePalette.length];
-        ctx.fill();
-        ctx.strokeStyle = design.plankStroke;
-        ctx.lineWidth = 0.85;
-        ctx.stroke();
-      }
-    }
-    if (isGold) {
-      // Championship inner gilded border frame
-      ctx.strokeStyle = '#D99B26';
-      ctx.lineWidth = 14;
-      ctx.strokeRect(10, 10, w - 20, h - 20);
-    }
-  } else if (design.id === 'terracotta_courtside') {
-    // Traditional Basketweave Parquet (alternating horizontal & vertical wood tile blocks)
-    const tile = 32;
-    for (let ty = 0; ty < h; ty += tile) {
-      for (let tx = 0; tx < w; tx += tile) {
-        const horiz = ((tx / tile) + (ty / tile)) % 2 === 0;
-        ctx.fillStyle = horiz ? 'rgba(255, 244, 224, 0.08)' : 'rgba(120, 68, 22, 0.08)';
-        ctx.fillRect(tx, ty, tile, tile);
-        ctx.strokeStyle = design.plankStroke;
-        ctx.lineWidth = 0.85;
-        for (let s = 1; s < 4; s++) {
-          ctx.beginPath();
-          if (horiz) {
-            ctx.moveTo(tx, ty + s * (tile / 4));
-            ctx.lineTo(tx + tile, ty + s * (tile / 4));
-          } else {
-            ctx.moveTo(tx + s * (tile / 4), ty);
-            ctx.lineTo(tx + s * (tile / 4), ty + tile);
-          }
-          ctx.stroke();
-        }
-        ctx.strokeRect(tx, ty, tile, tile);
-      }
-    }
-  } else if (
-    design.id === 'club_heritage' ||
-    design.id === 'nordic_birch' ||
-    design.id === 'classic_walnut' ||
-    design.id === 'obsidian_pro'
-  ) {
-    // Longitudinal hardwood strips (Maple, Nordic Birch, Heritage Walnut, City Dark)
-    const rows = 36;
-    const rowH = h / rows;
-    ctx.strokeStyle = design.plankStroke;
-    ctx.lineWidth = 1;
-    for (let i = 0; i < rows; i++) {
-      const y = i * rowH;
-      const darkBoost = design.id === 'obsidian_pro' || design.id === 'classic_walnut';
-      ctx.fillStyle =
-        i % 2 === 0
-          ? darkBoost
-            ? 'rgba(255,255,255,0.03)'
-            : 'rgba(255,255,255,0.045)'
-          : darkBoost
-          ? 'rgba(0,0,0,0.06)'
-          : 'rgba(0,0,0,0.035)';
-      ctx.fillRect(0, y, w, rowH);
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-      // Subtle staggered butt joints
-      const jointX = ((i * 197 + 83) % (w - 120)) + 60;
-      ctx.beginPath();
-      ctx.moveTo(jointX, y);
-      ctx.lineTo(jointX, y + rowH);
-      ctx.stroke();
-    }
-  } else {
-    // Pro Handball Taraflex Vinyl Roll Panels (EHF Blue, Bundesliga Navy, Scandinavian Mint)
-    const panelW = 56;
-    for (let x = 0; x < w; x += panelW) {
-      ctx.fillStyle = (x / panelW) % 2 === 0 ? 'rgba(255,255,255,0.036)' : 'rgba(0,0,0,0.03)';
-      ctx.fillRect(x, 0, panelW, h);
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    // Subtle matte sports-vinyl overhead arena sheen
-    const sheen = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.55);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.085)');
-    sheen.addColorStop(1, 'rgba(0, 0, 0, 0.05)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(0, 0, w, h);
+  let baseCanvas = baseCourtFloorCache.get(design.id);
+  if (!baseCanvas) {
+    baseCanvas = document.createElement('canvas');
+    baseCanvas.width = w;
+    baseCanvas.height = h;
+    const bCtx = baseCanvas.getContext('2d')!;
+    const grad = bCtx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, design.floorStops[0]);
+    grad.addColorStop(0.5, design.floorStops[1]);
+    grad.addColorStop(1, design.floorStops[2]);
+    bCtx.fillStyle = grad;
+    bCtx.fillRect(0, 0, w, h);
+    baseCourtFloorCache.set(design.id, baseCanvas);
+    // Draw parquet/taraflex pattern once into cached baseCanvas
+    drawCourtBasePattern(bCtx, w, h, design);
   }
+  ctx.drawImage(baseCanvas, 0, 0);
+
+  // Court base wood/taraflex pattern is cached once per design.id in drawCourtBasePattern()
+  // so mid-simulation arena switches only blit the cached canvas in <0.1ms!
 
   // Scale helper: 40m -> w, 20m -> h
   const sx = w / COURT_LENGTH;
@@ -787,12 +674,154 @@ function createCourtSurfaceTexture(params: {
   ctx.fillText(hostClubName.toUpperCase(), cx, 26);
   ctx.fillText(hostClubName.toUpperCase(), cx, h - 18);
   ctx.restore();
+}
 
+function drawCourtBasePattern(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  design: ArenaArchitectureModel['design']
+): void {
+  if (design.id === 'chevron_parquet' || design.id === 'championship_gold') {
+    const isGold = design.id === 'championship_gold';
+    const colW = 32;
+    const plankH = 14;
+    const chevSlope = 18;
+    const tonePalette = isGold
+      ? [
+          'rgba(255, 244, 200, 0.18)',
+          'rgba(196, 138, 34, 0.14)',
+          'rgba(255, 250, 224, 0.10)',
+          'rgba(156, 102, 22, 0.14)',
+        ]
+      : [
+          'rgba(255, 240, 214, 0.14)',
+          'rgba(180, 122, 64, 0.10)',
+          'rgba(255, 250, 240, 0.08)',
+          'rgba(148, 96, 44, 0.12)',
+        ];
+    for (let col = -1; col < Math.ceil(w / colW) + 2; col++) {
+      const x0 = col * colW;
+      const dir = col % 2 === 0 ? 1 : -1;
+      for (let row = -2; row < Math.ceil(h / plankH) + 3; row++) {
+        const y0 = row * plankH;
+        ctx.beginPath();
+        if (dir > 0) {
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 + colW, y0 + chevSlope);
+          ctx.lineTo(x0 + colW, y0 + chevSlope + plankH);
+          ctx.lineTo(x0, y0 + plankH);
+        } else {
+          ctx.moveTo(x0, y0 + chevSlope);
+          ctx.lineTo(x0 + colW, y0);
+          ctx.lineTo(x0 + colW, y0 + plankH);
+          ctx.lineTo(x0, y0 + chevSlope + plankH);
+        }
+        ctx.closePath();
+        ctx.fillStyle = tonePalette[Math.abs(col * 7 + row * 13) % tonePalette.length];
+        ctx.fill();
+        ctx.strokeStyle = design.plankStroke;
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    }
+    if (isGold) {
+      ctx.strokeStyle = '#D99B26';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+    }
+  } else if (design.id === 'terracotta_courtside') {
+    const tile = 32;
+    for (let ty = 0; ty < h; ty += tile) {
+      for (let tx = 0; tx < w; tx += tile) {
+        const horiz = (tx / tile + ty / tile) % 2 === 0;
+        ctx.fillStyle = horiz ? 'rgba(255, 244, 224, 0.08)' : 'rgba(120, 68, 22, 0.08)';
+        ctx.fillRect(tx, ty, tile, tile);
+        ctx.strokeStyle = design.plankStroke;
+        ctx.lineWidth = 0.85;
+        for (let s = 1; s < 4; s++) {
+          ctx.beginPath();
+          if (horiz) {
+            ctx.moveTo(tx, ty + s * (tile / 4));
+            ctx.lineTo(tx + tile, ty + s * (tile / 4));
+          } else {
+            ctx.moveTo(tx + s * (tile / 4), ty);
+            ctx.lineTo(tx + s * (tile / 4), ty + tile);
+          }
+          ctx.stroke();
+        }
+        ctx.strokeRect(tx, ty, tile, tile);
+      }
+    }
+  } else if (
+    design.id === 'club_heritage' ||
+    design.id === 'nordic_birch' ||
+    design.id === 'classic_walnut' ||
+    design.id === 'obsidian_pro'
+  ) {
+    const rows = 36;
+    const rowH = h / rows;
+    ctx.strokeStyle = design.plankStroke;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < rows; i++) {
+      const y = i * rowH;
+      const darkBoost = design.id === 'obsidian_pro' || design.id === 'classic_walnut';
+      ctx.fillStyle =
+        i % 2 === 0
+          ? darkBoost
+            ? 'rgba(255,255,255,0.03)'
+            : 'rgba(255,255,255,0.045)'
+          : darkBoost
+          ? 'rgba(0,0,0,0.06)'
+          : 'rgba(0,0,0,0.035)';
+      ctx.fillRect(0, y, w, rowH);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+      const jointX = ((i * 197 + 83) % (w - 120)) + 60;
+      ctx.beginPath();
+      ctx.moveTo(jointX, y);
+      ctx.lineTo(jointX, y + rowH);
+      ctx.stroke();
+    }
+  } else {
+    const panelW = 56;
+    for (let x = 0; x < w; x += panelW) {
+      ctx.fillStyle = (x / panelW) % 2 === 0 ? 'rgba(255,255,255,0.036)' : 'rgba(0,0,0,0.03)';
+      ctx.fillRect(x, 0, panelW, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    const sheen = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.55);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.085)');
+    sheen.addColorStop(1, 'rgba(0, 0, 0, 0.05)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function createCourtSurfaceTexture(params: {
+  arenaModel: ArenaArchitectureModel;
+  hostClubCode: string;
+  hostClubName: string;
+  logoImage?: HTMLImageElement | null;
+  sponsorLabels?: string[];
+  centerBadgeText?: string;
+}): { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  drawCourtSurfaceCanvas(canvas, params);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
-  return tex;
+  return { tex, canvas };
 }
 
 function createLedRibbonTexture(params: {
@@ -1202,12 +1231,8 @@ function pickContrastingGkHex(outfieldA: string, outfieldB: string, slot: 0 | 1)
   return best;
 }
 
-function createKitTorsoTexture(kit: ClubKitDesign): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+function drawKitTorsoCanvas(canvas: HTMLCanvasElement, kit: ClubKitDesign): void {
   const ctx = canvas.getContext('2d')!;
-
   ctx.fillStyle = normalizeHexColor(kit.primary, '#2563EB');
   ctx.fillRect(0, 0, 128, 128);
 
@@ -1247,15 +1272,20 @@ function createKitTorsoTexture(kit: ClubKitDesign): THREE.CanvasTexture {
     ctx.fillRect(101, 0, 5, 128);
   }
 
-  // Collar & hem trim
   ctx.fillStyle = normalizeHexColor(kit.accent, '#FACC15');
   ctx.fillRect(0, 0, 128, 12);
   ctx.fillRect(0, 118, 128, 10);
+}
 
+function createKitTorsoTexture(kit: ClubKitDesign): { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  drawKitTorsoCanvas(canvas, kit);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
-  return tex;
+  return { tex, canvas };
 }
 
 function createOvalRingGeometry(
@@ -1429,21 +1459,14 @@ function buildCompositePlayer(
   return { root, body, leftLeg, rightLeg, leftArm, rightArm, shadow, torsoMesh: torso, neonBibMesh };
 }
 
-function createStripedFlagTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 84;
+function drawStripedFlagCanvas(c: HTMLCanvasElement, primaryHex: string, secondaryHex: string): void {
   const ctx = c.getContext('2d')!;
   const pri = normalizeHexColor(primaryHex, '#C8102E');
   const sec = normalizeHexColor(secondaryHex, '#F8FAFC');
-
-  // 3-band horizontal supporter flag (Primary / Secondary / Primary)
   ctx.fillStyle = pri;
   ctx.fillRect(0, 0, 128, 84);
   ctx.fillStyle = sec;
   ctx.fillRect(0, 26, 128, 32);
-
-  // Subtle vertical cloth ripple shading
   const waveGrad = ctx.createLinearGradient(0, 0, 128, 0);
   waveGrad.addColorStop(0, 'rgba(0,0,0,0.16)');
   waveGrad.addColorStop(0.28, 'rgba(255,255,255,0.14)');
@@ -1452,60 +1475,62 @@ function createStripedFlagTexture(primaryHex: string, secondaryHex: string): THR
   waveGrad.addColorStop(1, 'rgba(0,0,0,0.14)');
   ctx.fillStyle = waveGrad;
   ctx.fillRect(0, 0, 128, 84);
-
-  // Crisp cel border
   ctx.strokeStyle = 'rgba(10,14,24,0.82)';
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, 124, 80);
+}
 
+function createStripedFlagTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 84;
+  drawStripedFlagCanvas(c, primaryHex, secondaryHex);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+function drawStripedScarfCanvas(c: HTMLCanvasElement, primaryHex: string, secondaryHex: string): void {
+  const ctx = c.getContext('2d')!;
+  const pri = normalizeHexColor(primaryHex, '#C8102E');
+  const sec = normalizeHexColor(secondaryHex, '#F8FAFC');
+  ctx.fillStyle = pri;
+  ctx.fillRect(0, 0, 160, 40);
+  const stripeW = 16;
+  for (let x = 12; x < 148; x += stripeW * 2) {
+    ctx.fillStyle = sec;
+    ctx.fillRect(x, 0, stripeW, 40);
+  }
+  ctx.fillStyle = sec;
+  ctx.fillRect(10, 3, 140, 3);
+  ctx.fillRect(10, 34, 140, 3);
+  ctx.fillStyle = '#F8FAFC';
+  for (let y = 2; y < 38; y += 6) {
+    ctx.fillRect(0, y, 10, 3);
+    ctx.fillRect(150, y, 10, 3);
+  }
+  ctx.strokeStyle = 'rgba(10,14,24,0.78)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, 157, 37);
 }
 
 function createStripedScarfTexture(primaryHex: string, secondaryHex: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 160;
   c.height = 40;
-  const ctx = c.getContext('2d')!;
-  const pri = normalizeHexColor(primaryHex, '#C8102E');
-  const sec = normalizeHexColor(secondaryHex, '#F8FAFC');
-
-  // Authentic knitted alternating club bar scarf with crisp white fringes at both tips
-  ctx.fillStyle = pri;
-  ctx.fillRect(0, 0, 160, 40);
-
-  const stripeW = 16;
-  for (let x = 12; x < 148; x += stripeW * 2) {
-    ctx.fillStyle = sec;
-    ctx.fillRect(x, 0, stripeW, 40);
-  }
-
-  // Thin horizontal accent trim lines along top & bottom edges of scarf
-  ctx.fillStyle = sec;
-  ctx.fillRect(10, 3, 140, 3);
-  ctx.fillRect(10, 34, 140, 3);
-
-  // Fringe tassels on left and right ends
-  ctx.fillStyle = '#F8FAFC';
-  for (let y = 2; y < 38; y += 6) {
-    ctx.fillRect(0, y, 10, 3);
-    ctx.fillRect(150, y, 10, 3);
-  }
-
-  // Subtle fabric contour shading + ink edge
-  ctx.strokeStyle = 'rgba(10,14,24,0.78)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1.5, 1.5, 157, 37);
-
+  drawStripedScarfCanvas(c, primaryHex, secondaryHex);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-function disposeObjectTree(obj: THREE.Object3D, protectedTextures?: Set<THREE.Texture>) {
+function disposeObjectTree(
+  obj: THREE.Object3D,
+  protectedTextures?: Set<THREE.Texture>,
+  protectedMaterials?: Set<THREE.Material>
+) {
   obj.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (mesh.geometry) {
@@ -1513,6 +1538,7 @@ function disposeObjectTree(obj: THREE.Object3D, protectedTextures?: Set<THREE.Te
     }
     const mat = mesh.material;
     const disposeSingle = (m: THREE.Material) => {
+      if (protectedMaterials?.has(m)) return;
       const anyM = m as unknown as {
         map?: THREE.Texture | null;
         emissiveMap?: THREE.Texture | null;
@@ -1642,6 +1668,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   const rebuildStadiumRef = useRef<(() => void) | null>(null);
   const rebuildPlayersRef = useRef<(() => void) | null>(null);
   const updateJumbotronScoreRef = useRef<(() => void) | null>(null);
+  const applyLiveArenaSkinRef = useRef<(() => void) | null>(null);
+  const applyLiveCrowdFillRef = useRef<(() => void) | null>(null);
+  const repaintCourtLogoRef = useRef<(() => void) | null>(null);
   const syncPausedStateRef = useRef<((paused: boolean) => void) | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
   const setCameraTargetRef = useRef<
@@ -1657,31 +1686,78 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     isSimulatingLive: props.isSimulatingLive,
   });
   const logoImageRef = useRef<HTMLImageElement | null>(null);
+  const logoCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const didMountStadiumRef = useRef(false);
+  const didMountPlayersRef = useRef(false);
+  const didMountSkinRef = useRef(false);
+  const pendingStadiumRebuildAfterSimRef = useRef(false);
+  const pendingPlayersRebuildAfterSimRef = useRef(false);
 
   useEffect(() => {
     const url = props.clubLogoUrl;
     if (!url || typeof Image === 'undefined') {
       const hadLogo = logoImageRef.current !== null;
       logoImageRef.current = null;
-      if (hadLogo) {
-        rebuildStadiumRef.current?.();
+      const p = propsRef.current;
+      const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
+      if (hadLogo && !isNeutral) {
+        if (p.isSimulatingLive) {
+          repaintCourtLogoRef.current?.();
+        } else {
+          rebuildStadiumRef.current?.();
+        }
       }
       return;
     }
+    const cached = logoCacheRef.current.get(url);
+    if (cached) {
+      logoImageRef.current = cached;
+      const p = propsRef.current;
+      const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
+      if (!isNeutral) {
+        if (p.isSimulatingLive) {
+          repaintCourtLogoRef.current?.();
+        } else {
+          rebuildStadiumRef.current?.();
+        }
+      }
+      return;
+    }
+    const hadLogo = logoImageRef.current !== null;
     logoImageRef.current = null;
+    if (propsRef.current.isSimulatingLive) {
+      repaintCourtLogoRef.current?.();
+    }
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      logoCacheRef.current.set(url, img);
       if (!cancelled) {
         logoImageRef.current = img;
-        rebuildStadiumRef.current?.();
+        const p = propsRef.current;
+        const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
+        if (!isNeutral) {
+          if (p.isSimulatingLive) {
+            repaintCourtLogoRef.current?.();
+          } else {
+            rebuildStadiumRef.current?.();
+          }
+        }
       }
     };
     img.onerror = () => {
       if (!cancelled) {
         logoImageRef.current = null;
-        rebuildStadiumRef.current?.();
+        const p = propsRef.current;
+        const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
+        if (hadLogo && !isNeutral) {
+          if (p.isSimulatingLive) {
+            repaintCourtLogoRef.current?.();
+          } else {
+            rebuildStadiumRef.current?.();
+          }
+        }
       }
     };
     img.src = url;
@@ -1769,6 +1845,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         ...(opts?.map ? { map: opts.map } : {}),
       });
 
+    const sharedInkMatCache = new Map<string, THREE.LineBasicMaterial>();
+    const protectedMaterials = new Set<THREE.Material>();
     const addInkEdges = (
       mesh: THREE.Mesh,
       thresholdAngle = 24,
@@ -1776,11 +1854,17 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       opacity = 0.78
     ) => {
       const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
-      const lineMat = new THREE.LineBasicMaterial({
-        color,
-        transparent: opacity < 1,
-        opacity,
-      });
+      const matKey = `${color}|${opacity}`;
+      let lineMat = sharedInkMatCache.get(matKey);
+      if (!lineMat) {
+        lineMat = new THREE.LineBasicMaterial({
+          color,
+          transparent: opacity < 1,
+          opacity,
+        });
+        sharedInkMatCache.set(matKey, lineMat);
+        protectedMaterials.add(lineMat);
+      }
       const outline = new THREE.LineSegments(edges, lineMat);
       outline.renderOrder = 1;
       mesh.add(outline);
@@ -1849,6 +1933,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     controls.enableRotate = initialCanOrbit;
     controls.enableZoom = initialCanOrbit;
     controls.enableDamping = !isSoftwareGl && initialCanOrbit;
+    renderer.domElement.style.touchAction = initialCanOrbit ? 'none' : 'pan-y';
     renderer.domElement.dataset.orbit = initialCanOrbit ? 'active' : 'locked';
     renderer.domElement.dataset.simCameraLocked = propsRef.current.isSimulatingLive ? 'true' : 'false';
     renderer.domElement.dataset.camPos = `${activeCamera.position.x.toFixed(2)},${activeCamera.position.y.toFixed(2)},${activeCamera.position.z.toFixed(2)}`;
@@ -1871,7 +1956,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     courtSpot.position.set(0, 24, 0);
     scene.add(courtSpot);
 
-    const stadiumGroup = new THREE.Group();
+    let stadiumGroup = new THREE.Group();
     scene.add(stadiumGroup);
 
     const playersGroup = new THREE.Group();
@@ -1911,6 +1996,40 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     let fanHeadInst: THREE.InstancedMesh | null = null;
     let ultrasTorsoInst: THREE.InstancedMesh | null = null;
     let ultrasHeadInst: THREE.InstancedMesh | null = null;
+    let seatInstRef: THREE.InstancedMesh | null = null;
+    let seatIsVipRef = new Uint8Array(0);
+    // Compact role tags for instant live arena skinning:
+    // 0=casual/vip/white/untouched, 1=hostPri, 2=hostDeep, 3=hostLight, 4=hostSec, 5=visPri, 6=visDeep, 7=visSec
+    let fanTorsoRoles = new Uint8Array(0);
+    let ultrasTorsoRoles = new Uint8Array(0);
+    let apronCanvasRef: HTMLCanvasElement | null = null;
+    let apronTextureRef: THREE.CanvasTexture | null = null;
+    let apronSideMatRef: THREE.MeshToonMaterial | null = null;
+    let jumbotronAccentMatRef: THREE.MeshBasicMaterial | null = null;
+    let lastAppliedSkinSig = '';
+    let lastSharedKitSig = '';
+    let needsImmediateSkinRender = false;
+    let courtCanvasRef: HTMLCanvasElement | null = null;
+    let courtTextureRef: THREE.CanvasTexture | null = null;
+    let miniBannerCanvasRef: HTMLCanvasElement | null = null;
+    let miniBannerTexRef: THREE.CanvasTexture | null = null;
+    let hostFlagCanvasRef: HTMLCanvasElement | null = null;
+    let hostFlagTexRef: THREE.CanvasTexture | null = null;
+    let awayFlagCanvasRef: HTMLCanvasElement | null = null;
+    let awayFlagTexRef: THREE.CanvasTexture | null = null;
+    let hostScarfCanvasRef: HTMLCanvasElement | null = null;
+    let hostScarfTexRef: THREE.CanvasTexture | null = null;
+    let awayScarfCanvasRef: HTMLCanvasElement | null = null;
+    let awayScarfTexRef: THREE.CanvasTexture | null = null;
+    let hostTorsoCanvasRef: HTMLCanvasElement | null = null;
+    let hostTorsoTexRef: THREE.CanvasTexture | null = null;
+    let hostShortsMatRef: THREE.MeshToonMaterial | null = null;
+    let hostSockMatRef: THREE.MeshToonMaterial | null = null;
+    let visTorsoCanvasRef: HTMLCanvasElement | null = null;
+    let visTorsoTexRef: THREE.CanvasTexture | null = null;
+    let visShortsMatRef: THREE.MeshToonMaterial | null = null;
+    let visSockMatRef: THREE.MeshToonMaterial | null = null;
+    let visGkMatRef: THREE.MeshToonMaterial | null = null;
     let regularFanAnim: FanAnimState[] = [];
     let ultrasFanAnim: FanAnimState[] = [];
     let regYOffsets = new Float32Array(0);
@@ -2005,13 +2124,177 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
     const stepOr = (v: number) => Math.max(0.2, v);
 
-    const buildStadiumGeometry = () => {
-      disposeObjectTree(stadiumGroup, protectedTextures);
-      stadiumGroup.clear();
+    const MAX_CACHED_ARENAS = isSoftwareGl ? 10 : 20;
+    interface CachedStadiumEntry {
+      key: string;
+      group: THREE.Group;
+      fanTorsoInst: THREE.InstancedMesh | null;
+      fanHeadInst: THREE.InstancedMesh | null;
+      ultrasTorsoInst: THREE.InstancedMesh | null;
+      ultrasHeadInst: THREE.InstancedMesh | null;
+      seatInstRef: THREE.InstancedMesh | null;
+      seatIsVipRef: Uint8Array;
+      fanTorsoRoles: Uint8Array;
+      ultrasTorsoRoles: Uint8Array;
+      apronCanvasRef: HTMLCanvasElement | null;
+      apronTextureRef: THREE.CanvasTexture | null;
+      apronSideMatRef: THREE.MeshToonMaterial | null;
+      jumbotronAccentMatRef: THREE.MeshBasicMaterial | null;
+      courtCanvasRef: HTMLCanvasElement | null;
+      courtTextureRef: THREE.CanvasTexture | null;
+      miniBannerCanvasRef: HTMLCanvasElement | null;
+      miniBannerTexRef: THREE.CanvasTexture | null;
+      hostFlagCanvasRef: HTMLCanvasElement | null;
+      hostFlagTexRef: THREE.CanvasTexture | null;
+      awayFlagCanvasRef: HTMLCanvasElement | null;
+      awayFlagTexRef: THREE.CanvasTexture | null;
+      hostScarfCanvasRef: HTMLCanvasElement | null;
+      hostScarfTexRef: THREE.CanvasTexture | null;
+      awayScarfCanvasRef: HTMLCanvasElement | null;
+      awayScarfTexRef: THREE.CanvasTexture | null;
+      regularFanAnim: FanAnimState[];
+      ultrasFanAnim: FanAnimState[];
+      regYOffsets: Float32Array;
+      ultraYOffsets: Float32Array;
+      flagInst: THREE.InstancedMesh | null;
+      flagPoleInst: THREE.InstancedMesh | null;
+      flagAnchors: typeof flagAnchors;
+      awayFlagInst: THREE.InstancedMesh | null;
+      awayFlagPoleInst: THREE.InstancedMesh | null;
+      awayFlagAnchors: typeof awayFlagAnchors;
+      scarfInst: THREE.InstancedMesh | null;
+      scarfAnchors: typeof scarfAnchors;
+      awayScarfInst: THREE.InstancedMesh | null;
+      awayScarfAnchors: typeof awayScarfAnchors;
+      hostUltraEnergyMult: number;
+      clapperInst: THREE.InstancedMesh | null;
+      clapperAnchors: typeof clapperAnchors;
+      flashInstancedMesh: THREE.InstancedMesh | null;
+      flashAnchors: typeof flashAnchors;
+      ribbonGlowMatRef: THREE.MeshBasicMaterial | null;
+      ribbonBaseHex: string;
+      showSpotlightRigs: ShowSpotlightRig[];
+      confettiInst: THREE.InstancedMesh | null;
+      confettiParticles: ConfettiParticle[];
+      goalRigs: GoalDynamicRig[];
+      coachRigs: CoachDynamicRig[];
+      timeoutCardMeshRef: THREE.Mesh | null;
+      timeoutBuzzerMatRef: THREE.MeshBasicMaterial | null;
+      twoMinHomeLedMatRef: THREE.MeshBasicMaterial | null;
+      twoMinAwayLedMatRef: THREE.MeshBasicMaterial | null;
+      tunnelPyroMatRef: THREE.MeshBasicMaterial | null;
+      lifeTorsoInst: THREE.InstancedMesh | null;
+      lifeHeadInst: THREE.InstancedMesh | null;
+      lifeCupInst: THREE.InstancedMesh | null;
+      lifeAgents: ArenaLifeAgent[];
+      lifeCupIndices: number[];
+      stageBgHex: string;
+      lightingPreset: ArenaLightingPresetId;
+      interiorId: string;
+      hostPrimaryHex: string;
+      lastAppliedSkinSig: string;
+      builtOccupancyRatio: number;
+      datasetRafterCount: string;
+      datasetRetiredLegendsCount: string;
+      datasetVenueName: string;
+    }
+    const stadiumCache = new Map<string, CachedStadiumEntry>();
+    let activeStadiumCacheKey = '';
+    let builtOccupancyRatio = 1;
+    let visibleRegularCount = 0;
+    let visibleUltrasCount = 0;
+
+    const getCurrentStadiumCacheKey = () => {
+      const p = propsRef.current;
+      const model = p.arenaModel;
+      const effectiveVenueMode: 'home' | 'away' | 'neutral' =
+        p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
+      const liveShowCrowd = p.showCrowd !== undefined ? p.showCrowd : !p.isEmptyInfrastructure;
+      const hasZeroCrowd = !liveShowCrowd || model.occupancyRatio <= 0.001;
+      return buildArenaGeometryCacheKey({
+        designId: model.design.id,
+        interiorId: model.interior.id,
+        filledCorners: Boolean(model.features.filledCorners),
+        vipSuites: Boolean(model.features.vipSuites),
+        pressSeats: Boolean(model.features.pressSeats),
+        centerJumbotron: Boolean(model.features.centerJumbotron),
+        standingTerrace: Boolean(model.features.standingTerrace),
+        showBroadcastCrew: Boolean(model.showBroadcastCrew),
+        showRafterBanners: Boolean(model.showRafterBanners),
+        showCrowdFlags: Boolean(model.showCrowdFlags),
+        showTierRibbons: Boolean(model.showTierRibbons),
+        effectiveRoofStyle: model.effectiveRoofStyle,
+        effectiveLightingPreset: model.effectiveLightingPreset,
+        effectiveBoardStyle: model.effectiveBoardStyle,
+        capacity: model.capacity,
+        tierId: model.tier.id,
+        lowerRows: model.tier.lowerRows,
+        upperRows: model.tier.upperRows,
+        fanStrategy: model.fanStrategy,
+        isEmptyInfrastructure: Boolean(p.isEmptyInfrastructure),
+        showCrowd: liveShowCrowd,
+        isFinal4Weekend: Boolean(p.isFinal4Weekend),
+        final4ColorsSig: Array.isArray(p.final4ClubColors) ? p.final4ClubColors.join('|') : '',
+        effectiveVenueMode,
+        venueName: p.venueName || '',
+        hostClubName: p.hostClubName,
+        sponsorSig: p.sponsors.map((s) => s.name).join('|'),
+        rafterBannerSig: Array.isArray(p.rafterBanners)
+          ? p.rafterBanners.map((b) => `${b.tier}:${b.yearLabel}`).join('|')
+          : 'default',
+        retiredLegendSig: Array.isArray(p.retiredLegends)
+          ? p.retiredLegends.map((l) => `${l.number}:${l.name}`).join('|')
+          : 'default',
+        hasZeroCrowd,
+      });
+    };
+
+    const applyLiveCrowdFill = () => {
+      const p = propsRef.current;
+      const showCrowd = p.showCrowd !== undefined ? p.showCrowd : !p.isEmptyInfrastructure;
+      const targetRatio = showCrowd ? p.arenaModel.occupancyRatio : 0;
+      const counts = computeVisibleCrowdCounts({
+        maxRegular: regularFanAnim.length,
+        maxUltras: ultrasFanAnim.length,
+        builtOccupancyRatio,
+        targetOccupancyRatio: targetRatio,
+        showCrowd,
+      });
+      visibleRegularCount = counts.regularCount;
+      visibleUltrasCount = counts.ultrasCount;
+      if (fanTorsoInst) fanTorsoInst.count = visibleRegularCount;
+      if (fanHeadInst) fanHeadInst.count = visibleRegularCount;
+      if (ultrasTorsoInst) ultrasTorsoInst.count = visibleUltrasCount;
+      if (ultrasHeadInst) ultrasHeadInst.count = visibleUltrasCount;
+      renderer.domElement.dataset.visibleFans = String(visibleRegularCount + visibleUltrasCount);
+    };
+
+    const clearCurrentStadiumRefs = () => {
       fanTorsoInst = null;
       fanHeadInst = null;
       ultrasTorsoInst = null;
       ultrasHeadInst = null;
+      seatInstRef = null;
+      seatIsVipRef = new Uint8Array(0);
+      fanTorsoRoles = new Uint8Array(0);
+      ultrasTorsoRoles = new Uint8Array(0);
+      apronCanvasRef = null;
+      apronTextureRef = null;
+      apronSideMatRef = null;
+      jumbotronAccentMatRef = null;
+      lastAppliedSkinSig = '';
+      courtCanvasRef = null;
+      courtTextureRef = null;
+      miniBannerCanvasRef = null;
+      miniBannerTexRef = null;
+      hostFlagCanvasRef = null;
+      hostFlagTexRef = null;
+      awayFlagCanvasRef = null;
+      awayFlagTexRef = null;
+      hostScarfCanvasRef = null;
+      hostScarfTexRef = null;
+      awayScarfCanvasRef = null;
+      awayScarfTexRef = null;
       regularFanAnim = [];
       ultrasFanAnim = [];
       regYOffsets = new Float32Array(0);
@@ -2047,9 +2330,215 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       lifeCupInst = null;
       lifeAgents = [];
       lifeCupIndices = [];
+      builtOccupancyRatio = 1;
+      visibleRegularCount = 0;
+      visibleUltrasCount = 0;
+    };
+
+    const restoreCachedStadium = (entry: CachedStadiumEntry) => {
+      stadiumGroup.visible = false;
+      stadiumGroup = entry.group;
+      stadiumGroup.visible = true;
+      fanTorsoInst = entry.fanTorsoInst;
+      fanHeadInst = entry.fanHeadInst;
+      ultrasTorsoInst = entry.ultrasTorsoInst;
+      ultrasHeadInst = entry.ultrasHeadInst;
+      seatInstRef = entry.seatInstRef;
+      seatIsVipRef = entry.seatIsVipRef;
+      fanTorsoRoles = entry.fanTorsoRoles;
+      ultrasTorsoRoles = entry.ultrasTorsoRoles;
+      apronCanvasRef = entry.apronCanvasRef;
+      apronTextureRef = entry.apronTextureRef;
+      apronSideMatRef = entry.apronSideMatRef;
+      jumbotronAccentMatRef = entry.jumbotronAccentMatRef;
+      courtCanvasRef = entry.courtCanvasRef;
+      courtTextureRef = entry.courtTextureRef;
+      miniBannerCanvasRef = entry.miniBannerCanvasRef;
+      miniBannerTexRef = entry.miniBannerTexRef;
+      hostFlagCanvasRef = entry.hostFlagCanvasRef;
+      hostFlagTexRef = entry.hostFlagTexRef;
+      awayFlagCanvasRef = entry.awayFlagCanvasRef;
+      awayFlagTexRef = entry.awayFlagTexRef;
+      hostScarfCanvasRef = entry.hostScarfCanvasRef;
+      hostScarfTexRef = entry.hostScarfTexRef;
+      awayScarfCanvasRef = entry.awayScarfCanvasRef;
+      awayScarfTexRef = entry.awayScarfTexRef;
+      regularFanAnim = entry.regularFanAnim;
+      ultrasFanAnim = entry.ultrasFanAnim;
+      regYOffsets = entry.regYOffsets;
+      ultraYOffsets = entry.ultraYOffsets;
+      flagInst = entry.flagInst;
+      flagPoleInst = entry.flagPoleInst;
+      flagAnchors = entry.flagAnchors;
+      awayFlagInst = entry.awayFlagInst;
+      awayFlagPoleInst = entry.awayFlagPoleInst;
+      awayFlagAnchors = entry.awayFlagAnchors;
+      scarfInst = entry.scarfInst;
+      scarfAnchors = entry.scarfAnchors;
+      awayScarfInst = entry.awayScarfInst;
+      awayScarfAnchors = entry.awayScarfAnchors;
+      hostUltraEnergyMult = entry.hostUltraEnergyMult;
+      clapperInst = entry.clapperInst;
+      clapperAnchors = entry.clapperAnchors;
+      flashInstancedMesh = entry.flashInstancedMesh;
+      flashAnchors = entry.flashAnchors;
+      ribbonGlowMatRef = entry.ribbonGlowMatRef;
+      ribbonBaseColor.set(entry.ribbonBaseHex);
+      showSpotlightRigs = entry.showSpotlightRigs;
+      confettiInst = entry.confettiInst;
+      confettiParticles = entry.confettiParticles;
+      goalRigs = entry.goalRigs;
+      coachRigs = entry.coachRigs;
+      timeoutCardMeshRef = entry.timeoutCardMeshRef;
+      timeoutBuzzerMatRef = entry.timeoutBuzzerMatRef;
+      twoMinHomeLedMatRef = entry.twoMinHomeLedMatRef;
+      twoMinAwayLedMatRef = entry.twoMinAwayLedMatRef;
+      tunnelPyroMatRef = entry.tunnelPyroMatRef;
+      lifeTorsoInst = entry.lifeTorsoInst;
+      lifeHeadInst = entry.lifeHeadInst;
+      lifeCupInst = entry.lifeCupInst;
+      lifeAgents = entry.lifeAgents;
+      lifeCupIndices = entry.lifeCupIndices;
+      lastAppliedSkinSig = entry.lastAppliedSkinSig;
+      builtOccupancyRatio = entry.builtOccupancyRatio;
+      scene.background = new THREE.Color(entry.stageBgHex);
+      applyLightingPreset(entry.lightingPreset, entry.interiorId, entry.hostPrimaryHex, {
+        hemi: hemiLight,
+        key: keyLight,
+        rim: rimLight,
+        spot: courtSpot,
+      });
+      renderer.domElement.dataset.rafterCount = entry.datasetRafterCount;
+      renderer.domElement.dataset.retiredLegendsCount = entry.datasetRetiredLegendsCount;
+      renderer.domElement.dataset.venueName = entry.datasetVenueName;
+      renderer.domElement.dataset.arenaCacheHit = 'true';
+      renderer.domElement.dataset.arenaCacheSize = String(stadiumCache.size);
+      activeStadiumCacheKey = entry.key;
+      applyLiveCrowdFill();
+      applyLiveArenaSkinRef.current?.();
+      entry.lastAppliedSkinSig = lastAppliedSkinSig;
+      needsImmediateSkinRender = true;
+    };
+
+    const snapshotActiveStadiumToCache = (cacheKey: string, stageBgHex: string) => {
+      const p = propsRef.current;
+      const model = p.arenaModel;
+      const entry: CachedStadiumEntry = {
+        key: cacheKey,
+        group: stadiumGroup,
+        fanTorsoInst,
+        fanHeadInst,
+        ultrasTorsoInst,
+        ultrasHeadInst,
+        seatInstRef,
+        seatIsVipRef,
+        fanTorsoRoles,
+        ultrasTorsoRoles,
+        apronCanvasRef,
+        apronTextureRef,
+        apronSideMatRef,
+        jumbotronAccentMatRef,
+        courtCanvasRef,
+        courtTextureRef,
+        miniBannerCanvasRef,
+        miniBannerTexRef,
+        hostFlagCanvasRef,
+        hostFlagTexRef,
+        awayFlagCanvasRef,
+        awayFlagTexRef,
+        hostScarfCanvasRef,
+        hostScarfTexRef,
+        awayScarfCanvasRef,
+        awayScarfTexRef,
+        regularFanAnim,
+        ultrasFanAnim,
+        regYOffsets,
+        ultraYOffsets,
+        flagInst,
+        flagPoleInst,
+        flagAnchors,
+        awayFlagInst,
+        awayFlagPoleInst,
+        awayFlagAnchors,
+        scarfInst,
+        scarfAnchors,
+        awayScarfInst,
+        awayScarfAnchors,
+        hostUltraEnergyMult,
+        clapperInst,
+        clapperAnchors,
+        flashInstancedMesh,
+        flashAnchors,
+        ribbonGlowMatRef,
+        ribbonBaseHex: `#${ribbonBaseColor.getHexString()}`,
+        showSpotlightRigs,
+        confettiInst,
+        confettiParticles,
+        goalRigs,
+        coachRigs,
+        timeoutCardMeshRef,
+        timeoutBuzzerMatRef,
+        twoMinHomeLedMatRef,
+        twoMinAwayLedMatRef,
+        tunnelPyroMatRef,
+        lifeTorsoInst,
+        lifeHeadInst,
+        lifeCupInst,
+        lifeAgents,
+        lifeCupIndices,
+        stageBgHex,
+        lightingPreset: model.effectiveLightingPreset,
+        interiorId: model.interior.id,
+        hostPrimaryHex: normalizeHexColor(p.hostPrimaryHex, '#DF642A'),
+        lastAppliedSkinSig,
+        builtOccupancyRatio,
+        datasetRafterCount: renderer.domElement.dataset.rafterCount || '0',
+        datasetRetiredLegendsCount: renderer.domElement.dataset.retiredLegendsCount || '0',
+        datasetVenueName: p.venueName || '',
+      };
+      stadiumCache.set(cacheKey, entry);
+      activeStadiumCacheKey = cacheKey;
+      // LRU eviction only when cache exceeds cap
+      while (stadiumCache.size > MAX_CACHED_ARENAS) {
+        const oldestKey = stadiumCache.keys().next().value;
+        if (!oldestKey || oldestKey === activeStadiumCacheKey) break;
+        const oldest = stadiumCache.get(oldestKey);
+        stadiumCache.delete(oldestKey);
+        if (oldest) {
+          scene.remove(oldest.group);
+          disposeObjectTree(oldest.group, protectedTextures, protectedMaterials);
+        }
+      }
+      renderer.domElement.dataset.arenaCacheHit = 'false';
+      renderer.domElement.dataset.arenaCacheSize = String(stadiumCache.size);
+    };
+
+    const buildStadiumGeometry = () => {
+      const cacheKey = getCurrentStadiumCacheKey();
+      const cached = stadiumCache.get(cacheKey);
+      if (cached) {
+        // Refresh LRU position (move to end)
+        stadiumCache.delete(cacheKey);
+        stadiumCache.set(cacheKey, cached);
+        restoreCachedStadium(cached);
+        return;
+      }
+
+      // Cache miss: hide previous cached arena group and build the authentic new arena into a fresh Group
+      if (activeStadiumCacheKey && stadiumCache.has(activeStadiumCacheKey)) {
+        stadiumGroup.visible = false;
+      } else {
+        scene.remove(stadiumGroup);
+        disposeObjectTree(stadiumGroup, protectedTextures, protectedMaterials);
+      }
+      stadiumGroup = new THREE.Group();
+      scene.add(stadiumGroup);
+      clearCurrentStadiumRefs();
+      needsImmediateSkinRender = true;
 
       const p = propsRef.current;
       const model = p.arenaModel;
+      renderer.domElement.dataset.venueName = p.venueName || '';
       const {
         interior,
         tier,
@@ -2110,7 +2599,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       // 1. Painted Court Apron (with bold broadcast baseline/sideline typography & sponsor decals) & 40x20m Handball Court
       const apronHex = normalizeHexColor(model.resolvedApronHex, '#1E293B');
-      const apronTex = createApronTexture({
+      const { tex: apronTex, canvas: apronCanvas } = createApronTexture({
         apronHex,
         accentHex: isNeutralVenue ? '#F59E0B' : hostPrimary,
         venueName: p.venueName,
@@ -2120,6 +2609,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         isNeutralVenue,
       });
       const apronSideMat = makeToonMat(apronHex);
+      apronCanvasRef = apronCanvas;
+      apronTextureRef = apronTex;
+      apronSideMatRef = apronSideMat;
       const apronTopMat = new THREE.MeshBasicMaterial({ map: apronTex });
       const apronMesh = new THREE.Mesh(
         new THREE.BoxGeometry(APRON_LENGTH, 0.24, APRON_WIDTH),
@@ -2129,7 +2621,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       addInkEdges(apronMesh, 30, '#090D16', 0.85);
       stadiumGroup.add(apronMesh);
 
-      const courtTex = createCourtSurfaceTexture({
+      const { tex: courtTex, canvas: courtCanvas } = createCourtSurfaceTexture({
         arenaModel: model,
         hostClubCode: p.hostClubCode,
         hostClubName: p.hostClubName,
@@ -2137,6 +2629,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         sponsorLabels: sponsorPanels.map((sp) => sp.label),
         centerBadgeText: p.isFinal4Weekend && isNeutralVenue ? 'FINAL4' : isNeutralVenue ? 'FINAL' : undefined,
       });
+      courtCanvasRef = courtCanvas;
+      courtTextureRef = courtTex;
       // Use MeshBasicMaterial on the court texture so crisp court lines & hardwood colors stay 100% legible at all dashboard sizes
       const courtMesh = new THREE.Mesh(
         new THREE.PlaneGeometry(COURT_LENGTH, COURT_WIDTH),
@@ -4414,6 +4908,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const screenMat = new THREE.MeshBasicMaterial({ map: jumbotronTexture });
       const frameMat = makeToonMat('#111827');
 
+      const jumbotronAccentMat = new THREE.MeshBasicMaterial({ color: resolvedJumbotronAccent });
+      jumbotronAccentMatRef = jumbotronAccentMat;
       const fixtureScale = 0.74 + sizeRatio * 0.44;
       if (effectiveBoardStyle === 'jumbotron_cube') {
         const jGroup = new THREE.Group();
@@ -4430,10 +4926,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         addInkEdges(cube, 25, '#090D16', 0.9);
         jGroup.add(cube);
 
-        const jumbotronAccentHex = resolvedJumbotronAccent;
         const topAccent = new THREE.Mesh(
           new THREE.BoxGeometry(5.9, 0.22, 4.6),
-          new THREE.MeshBasicMaterial({ color: jumbotronAccentHex })
+          jumbotronAccentMat
         );
         topAccent.position.y = 1.32;
         addInkEdges(topAccent, 25, '#090D16', 0.8);
@@ -4441,7 +4936,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const trim = new THREE.Mesh(
           new THREE.BoxGeometry(5.9, 0.22, 4.6),
-          new THREE.MeshBasicMaterial({ color: jumbotronAccentHex })
+          jumbotronAccentMat
         );
         trim.position.y = -1.32;
         addInkEdges(trim, 25, '#090D16', 0.8);
@@ -4471,7 +4966,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
         const topLip = new THREE.Mesh(
           new THREE.TorusGeometry(haloR + 0.02, 0.12, 8, 36),
-          new THREE.MeshBasicMaterial({ color: resolvedJumbotronAccent })
+          jumbotronAccentMat
         );
         topLip.rotation.x = Math.PI / 2;
         topLip.position.y = haloY + haloH * 0.52;
@@ -4701,7 +5196,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
 
       // 9. Stage B Ranked Seat Population & 3-Part Cel-Shaded Crowd (Torsos + Skin-Toned Heads + Regional Mini-Ultra Flags & Scarves!)
       const shouldRenderCrowd = p.showCrowd !== undefined ? p.showCrowd : !p.isEmptyInfrastructure;
-      const effectiveOccupancy = shouldRenderCrowd ? model.occupancyRatio : 0;
+      const effectiveOccupancy = shouldRenderCrowd
+        ? p.isEmptyInfrastructure
+          ? model.occupancyRatio
+          : model.occupancyRatio > 0.001
+          ? Math.max(model.occupancyRatio, 0.96)
+          : 0
+        : 0;
+      builtOccupancyRatio = effectiveOccupancy;
 
       const isEuropeanCulture = hostUltraProfile.hasMiniUltraSection;
 
@@ -4791,20 +5293,21 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const seatGeo = new THREE.BoxGeometry(0.58, 0.30, 0.46);
         const seatMat = makeToonMat('#FFFFFF');
         const seatInst = new THREE.InstancedMesh(seatGeo, seatMat, allSeats.length);
+        seatIsVipRef = new Uint8Array(allSeats.length);
         for (let i = 0; i < allSeats.length; i++) {
           const sp = allSeats[i];
+          const isVipSeat = sp.seat.tier === 'club' || sp.seat.tier === 'courtside';
+          seatIsVipRef[i] = isVipSeat ? 1 : 0;
           dummy.position.set(sp.x, sp.y - 0.01, sp.z);
           dummy.rotation.set(0, sp.rotY, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           seatInst.setMatrixAt(i, dummy.matrix);
-          seatInst.setColorAt(
-            i,
-            sp.seat.tier === 'club' || sp.seat.tier === 'courtside' ? vipChairCol : baseChairCol
-          );
+          seatInst.setColorAt(i, isVipSeat ? vipChairCol : baseChairCol);
         }
         seatInst.instanceMatrix.needsUpdate = true;
         if (seatInst.instanceColor) seatInst.instanceColor.needsUpdate = true;
+        seatInstRef = seatInst;
         stadiumGroup.add(seatInst);
       }
 
@@ -4814,6 +5317,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         z: number;
         rotY: number;
         torsoColor: THREE.Color;
+        torsoRole: number;
         headColor: THREE.Color;
         heightScale: number;
         hasFlag: boolean;
@@ -4855,19 +5359,34 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
           const isInHomeMiniUltra = hostUltraCluster.seatIds.has(sp.seat.id);
 
           if (isInHomeMiniUltra) {
-            const torsoColor = hostPalette.isLightPrimary
-              ? h2 < 520
-                ? hostPriCol
-                : h2 < 880
-                ? hostSecCol
-                : hostLightCol
-              : h2 < 560
-              ? hostPriCol
-              : h2 < 740
-              ? hostDeepCol
-              : h2 < 880
-              ? hostWhiteCol
-              : hostSecCol;
+            let torsoColor = hostPriCol;
+            let torsoRole = 1;
+            if (hostPalette.isLightPrimary) {
+              if (h2 < 520) {
+                torsoColor = hostPriCol;
+                torsoRole = 1;
+              } else if (h2 < 880) {
+                torsoColor = hostSecCol;
+                torsoRole = 4;
+              } else {
+                torsoColor = hostLightCol;
+                torsoRole = 3;
+              }
+            } else {
+              if (h2 < 560) {
+                torsoColor = hostPriCol;
+                torsoRole = 1;
+              } else if (h2 < 740) {
+                torsoColor = hostDeepCol;
+                torsoRole = 2;
+              } else if (h2 < 880) {
+                torsoColor = hostWhiteCol;
+                torsoRole = 0;
+              } else {
+                torsoColor = hostSecCol;
+                torsoRole = 4;
+              }
+            }
             const flagColor = hostPalette.isLightPrimary
               ? h % 2 === 0
                 ? hostFlagPriCol
@@ -4884,6 +5403,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               z: sp.z,
               rotY: sp.rotY + yawJitter,
               torsoColor,
+              torsoRole,
               headColor,
               heightScale: heightScale * 1.06,
               hasFlag: prop.hasFlag,
@@ -4899,6 +5419,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             });
           } else {
             let torsoColor = hostPriCol;
+            let torsoRole = 1;
             let flagColor = hostFlagPriCol;
             let hasFlag = false;
             let hasScarf = false;
@@ -4907,21 +5428,35 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               const isNeutralAwayUltra = neutralVisitorUltraCluster.seatIds.has(sp.seat.id);
               const isNeutralAwayEnd =
                 isNeutralVenue && sp.seat.zone === 'baseline' && sp.seat.tier === 'lower';
-              torsoColor = isNeutralVenue && !isNeutralAwayEnd
-                ? h2 < 280
-                  ? casualJacketCols[(h + h2) % casualJacketCols.length]
-                  : h2 < 640
-                  ? visPriCol
-                  : h2 < 820
-                  ? visDeepCol
-                  : visSecCol
-                : h2 < 540
-                ? visPriCol
-                : h2 < 740
-                ? visDeepCol
-                : h2 < 920
-                ? visSecCol
-                : casualJacketCols[h % casualJacketCols.length];
+              if (isNeutralVenue && !isNeutralAwayEnd) {
+                if (h2 < 280) {
+                  torsoColor = casualJacketCols[(h + h2) % casualJacketCols.length];
+                  torsoRole = 0;
+                } else if (h2 < 640) {
+                  torsoColor = visPriCol;
+                  torsoRole = 5;
+                } else if (h2 < 820) {
+                  torsoColor = visDeepCol;
+                  torsoRole = 6;
+                } else {
+                  torsoColor = visSecCol;
+                  torsoRole = 7;
+                }
+              } else {
+                if (h2 < 540) {
+                  torsoColor = visPriCol;
+                  torsoRole = 5;
+                } else if (h2 < 740) {
+                  torsoColor = visDeepCol;
+                  torsoRole = 6;
+                } else if (h2 < 920) {
+                  torsoColor = visSecCol;
+                  torsoRole = 7;
+                } else {
+                  torsoColor = casualJacketCols[h % casualJacketCols.length];
+                  torsoRole = 0;
+                }
+              }
               flagColor = h % 3 === 0 ? visFlagSecCol : visFlagPriCol;
 
               if (isNeutralAwayUltra) {
@@ -4958,6 +5493,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                     : h2 < 780
                       ? qCol
                       : qDeepCol;
+              torsoRole = 0;
               flagColor = qCol;
             } else if (assigned.role === 'vip_executive') {
               torsoColor =
@@ -4968,44 +5504,74 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
                   : h2 < 880
                   ? casualJacketCols[5]
                   : hostWhiteCol;
+              torsoRole = 0;
               flagColor = hostLightCol;
             } else if (assigned.role === 'home_secondary') {
               // Authentic mix: ~45% everyday European arena jackets/hoodies + ~55% secondary/white club shirts
-              torsoColor = hostPalette.isLightPrimary
-                ? h2 < 360
-                  ? casualJacketCols[h % casualJacketCols.length]
-                  : h2 < 700
-                  ? hostSecCol
-                  : hostPriCol
-                : h2 < 440
-                ? casualJacketCols[h % casualJacketCols.length]
-                : h2 < 720
-                ? hostWhiteCol
-                : h2 < 880
-                ? hostLightCol
-                : hostSecCol;
+              if (hostPalette.isLightPrimary) {
+                if (h2 < 360) {
+                  torsoColor = casualJacketCols[h % casualJacketCols.length];
+                  torsoRole = 0;
+                } else if (h2 < 700) {
+                  torsoColor = hostSecCol;
+                  torsoRole = 4;
+                } else {
+                  torsoColor = hostPriCol;
+                  torsoRole = 1;
+                }
+              } else {
+                if (h2 < 440) {
+                  torsoColor = casualJacketCols[h % casualJacketCols.length];
+                  torsoRole = 0;
+                } else if (h2 < 720) {
+                  torsoColor = hostWhiteCol;
+                  torsoRole = 0;
+                } else if (h2 < 880) {
+                  torsoColor = hostLightCol;
+                  torsoRole = 3;
+                } else {
+                  torsoColor = hostSecCol;
+                  torsoRole = 4;
+                }
+              }
               flagColor = h % 2 === 0 ? hostFlagPriCol : hostFlagSecCol;
             } else {
               // Regular home fans: ~34% realistic dark/neutral European outerwear + ~66% club colors
-              torsoColor = hostPalette.isLightPrimary
-                ? h2 < 240
-                  ? casualJacketCols[(h + h2) % casualJacketCols.length]
-                  : h2 < 600
-                  ? hostPriCol
-                  : h2 < 900
-                  ? hostSecCol
-                  : hostLightCol
-                : h2 < 340
-                ? casualJacketCols[(h + h2) % casualJacketCols.length]
-                : h2 < 620
-                ? hostPriCol
-                : h2 < 760
-                ? hostDeepCol
-                : h2 < 890
-                ? hostWhiteCol
-                : h2 < 955
-                ? hostLightCol
-                : hostSecCol;
+              if (hostPalette.isLightPrimary) {
+                if (h2 < 240) {
+                  torsoColor = casualJacketCols[(h + h2) % casualJacketCols.length];
+                  torsoRole = 0;
+                } else if (h2 < 600) {
+                  torsoColor = hostPriCol;
+                  torsoRole = 1;
+                } else if (h2 < 900) {
+                  torsoColor = hostSecCol;
+                  torsoRole = 4;
+                } else {
+                  torsoColor = hostLightCol;
+                  torsoRole = 3;
+                }
+              } else {
+                if (h2 < 340) {
+                  torsoColor = casualJacketCols[(h + h2) % casualJacketCols.length];
+                  torsoRole = 0;
+                } else if (h2 < 620) {
+                  torsoColor = hostPriCol;
+                  torsoRole = 1;
+                } else if (h2 < 760) {
+                  torsoColor = hostDeepCol;
+                  torsoRole = 2;
+                } else if (h2 < 890) {
+                  torsoColor = hostWhiteCol;
+                  torsoRole = 0;
+                } else if (h2 < 955) {
+                  torsoColor = hostLightCol;
+                  torsoRole = 3;
+                } else {
+                  torsoColor = hostSecCol;
+                  torsoRole = 4;
+                }
+              }
               flagColor = hostPalette.isLightPrimary
                 ? h % 2 === 0
                   ? hostFlagPriCol
@@ -5023,6 +5589,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               z: sp.z,
               rotY: sp.rotY + yawJitter,
               torsoColor,
+              torsoRole,
               headColor,
               heightScale,
               hasFlag,
@@ -5040,6 +5607,18 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         }
       }
 
+      if (regularFans.length > 1) {
+        let maxFanY = 1;
+        for (let i = 0; i < regularFans.length; i++) {
+          if (regularFans[i].y > maxFanY) maxFanY = regularFans[i].y;
+        }
+        const orderedRegular = orderFansForDynamicFill(regularFans, maxFanY);
+        regularFans.length = 0;
+        for (let i = 0; i < orderedRegular.length; i++) {
+          regularFans.push(orderedRegular[i]);
+        }
+      }
+
       const torsoGeo = new THREE.BoxGeometry(0.58, 0.60, 0.44);
       const headGeo = new THREE.SphereGeometry(0.22, 9, 8);
 
@@ -5049,9 +5628,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const tInst = new THREE.InstancedMesh(torsoGeo, torsoMat, regularFans.length);
         const hInst = new THREE.InstancedMesh(headGeo, headMat, regularFans.length);
         regYOffsets = new Float32Array(regularFans.length);
+        fanTorsoRoles = new Uint8Array(regularFans.length);
 
         for (let i = 0; i < regularFans.length; i++) {
           const fp = regularFans[i];
+          fanTorsoRoles[i] = fp.torsoRole;
           const headY = fp.y + 0.42 * fp.heightScale;
           regularFanAnim.push({
             baseY: fp.y,
@@ -5096,9 +5677,11 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const uTorso = new THREE.InstancedMesh(torsoGeo, torsoMat, ultrasFans.length);
         const uHead = new THREE.InstancedMesh(headGeo, headMat, ultrasFans.length);
         ultraYOffsets = new Float32Array(ultrasFans.length);
+        ultrasTorsoRoles = new Uint8Array(ultrasFans.length);
 
         for (let i = 0; i < ultrasFans.length; i++) {
           const fp = ultrasFans[i];
+          ultrasTorsoRoles[i] = fp.torsoRole;
           const headY = fp.y + 0.43 * fp.heightScale;
           ultrasFanAnim.push({
             baseY: fp.y,
@@ -5140,6 +5723,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         if (hostUltraCluster.bounds) {
           const b = hostUltraCluster.bounds;
           const bannerTex = createStripedFlagTexture(hostPalette.flagPrimaryHex, hostPalette.flagSecondaryHex);
+          miniBannerTexRef = bannerTex;
+          miniBannerCanvasRef = bannerTex.image as HTMLCanvasElement;
           const bannerMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF', map: bannerTex });
           const miniBanner = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, b.widthZ), bannerMat);
           miniBanner.position.set(b.frontX + 0.46, Math.max(0.45, b.frontY + 0.16), b.centerZ);
@@ -5213,7 +5798,12 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       ) => {
         const anchors: { x: number; y: number; z: number; rotY: number; tilt: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
         if (records.length === 0) {
-          return { clothInst: null as THREE.InstancedMesh | null, poleInst: null as THREE.InstancedMesh | null, anchors };
+          return {
+            clothInst: null as THREE.InstancedMesh | null,
+            poleInst: null as THREE.InstancedMesh | null,
+            anchors,
+            clothTex: null as THREE.CanvasTexture | null,
+          };
         }
         // Slender flagpole pivoted at its base (fan's raised hand), spanning y = 0..1.72
         const poleGeo = new THREE.CylinderGeometry(0.022, 0.03, 1.72, 6);
@@ -5272,7 +5862,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         cInst.frustumCulled = false;
         stadiumGroup.add(pInst);
         stadiumGroup.add(cInst);
-        return { clothInst: cInst, poleInst: pInst, anchors };
+        return { clothInst: cInst, poleInst: pInst, anchors, clothTex };
       };
 
       const hostFlagsBuilt = buildFlagGroup(
@@ -5283,6 +5873,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       flagInst = hostFlagsBuilt.clothInst;
       flagPoleInst = hostFlagsBuilt.poleInst;
       flagAnchors = hostFlagsBuilt.anchors;
+      hostFlagTexRef = hostFlagsBuilt.clothTex;
+      hostFlagCanvasRef = hostFlagsBuilt.clothTex ? (hostFlagsBuilt.clothTex.image as HTMLCanvasElement) : null;
 
       const awayFlagsBuilt = buildFlagGroup(
         awayFlagRecords,
@@ -5292,6 +5884,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       awayFlagInst = awayFlagsBuilt.clothInst;
       awayFlagPoleInst = awayFlagsBuilt.poleInst;
       awayFlagAnchors = awayFlagsBuilt.anchors;
+      awayFlagTexRef = awayFlagsBuilt.clothTex;
+      awayFlagCanvasRef = awayFlagsBuilt.clothTex ? (awayFlagsBuilt.clothTex.image as HTMLCanvasElement) : null;
 
       // Raised Overhead Striped Club Scarves (held wide above heads by mini-ultra supporters!)
       const buildScarfGroup = (
@@ -5301,7 +5895,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       ) => {
         const anchors: { x: number; y: number; z: number; rotY: number; phase: number; isUltra: boolean; fanIdx: number; isAway: boolean }[] = [];
         if (records.length === 0) {
-          return { mesh: null as THREE.InstancedMesh | null, anchors };
+          return { mesh: null as THREE.InstancedMesh | null, anchors, scarfTex: null as THREE.CanvasTexture | null };
         }
         const scarfGeo = new THREE.BoxGeometry(0.84, 0.19, 0.056);
         const scarfTex = createStripedScarfTexture(priHex, secHex);
@@ -5331,7 +5925,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         sInst.instanceMatrix.needsUpdate = true;
         sInst.frustumCulled = false;
         stadiumGroup.add(sInst);
-        return { mesh: sInst, anchors };
+        return { mesh: sInst, anchors, scarfTex };
       };
 
       const hostScarvesBuilt = buildScarfGroup(
@@ -5341,6 +5935,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       );
       scarfInst = hostScarvesBuilt.mesh;
       scarfAnchors = hostScarvesBuilt.anchors;
+      hostScarfTexRef = hostScarvesBuilt.scarfTex;
+      hostScarfCanvasRef = hostScarvesBuilt.scarfTex ? (hostScarvesBuilt.scarfTex.image as HTMLCanvasElement) : null;
 
       const awayScarvesBuilt = buildScarfGroup(
         awayScarfRecords,
@@ -5349,6 +5945,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       );
       awayScarfInst = awayScarvesBuilt.mesh;
       awayScarfAnchors = awayScarvesBuilt.anchors;
+      awayScarfTexRef = awayScarvesBuilt.scarfTex;
+      awayScarfCanvasRef = awayScarvesBuilt.scarfTex ? (awayScarvesBuilt.scarfTex.image as HTMLCanvasElement) : null;
 
       // Expose deterministic regional mini-ultra telemetry on canvas dataset for verification
       renderer.domElement.dataset.ultraCulture = hostUltraProfile.tier;
@@ -5959,6 +6557,28 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         stadiumGroup.add(flashInst);
       }
 
+      // Apply exact live attendance fill over the deterministically ordered crowd & cache this real 3D arena
+      const initModel = p.arenaModel;
+      const initVenueMode: 'home' | 'away' | 'neutral' = p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
+      const initSponsorSig = p.sponsors.map((s) => s.name).join('|');
+      lastAppliedSkinSig = [
+        p.venueName || '', p.hostClubName, p.hostClubCode, p.visitorClubName, p.visitorClubCode,
+        initModel.resolvedApronHex || '', initModel.resolvedCreaseHex || '',
+        initModel.resolvedCenterCircleHex || '', initModel.resolvedSeatHex || '',
+        p.hostPrimaryHex, p.hostSecondaryHex, p.visitorPrimaryHex, p.visitorSecondaryHex,
+        p.hostKit.primary, p.hostKit.secondary, p.hostKit.shorts, p.hostKit.pattern, p.hostKit.accent,
+        p.visitorKit.primary, p.visitorKit.secondary, p.visitorKit.shorts, p.visitorKit.pattern, p.visitorKit.accent,
+        initVenueMode, p.broadcastAccentHex || '', p.kitMakerLabel || '', initSponsorSig, p.clubLogoUrl || '',
+      ].join('|');
+      lastSharedKitSig = [
+        p.venueName || '', p.hostClubCode, p.visitorClubCode,
+        p.hostPrimaryHex, p.visitorPrimaryHex, p.broadcastAccentHex || '',
+        p.hostKit.primary, p.hostKit.secondary, p.hostKit.shorts, p.hostKit.pattern, p.hostKit.accent,
+        p.visitorKit.primary, p.visitorKit.secondary, p.visitorKit.shorts, p.visitorKit.pattern, p.visitorKit.accent,
+      ].join('|');
+      applyLiveCrowdFill();
+      snapshotActiveStadiumToCache(cacheKey, stageBg);
+
       // Keep ortho frustum synced with arena scale
       if (isOrthoCameraMode(p.cameraMode)) {
         syncOrthoFrustum(p.cameraMode);
@@ -5975,6 +6595,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       mopperRigs = [];
       hostOutfieldMatRef = null;
       hostGkMatRef = null;
+      hostTorsoCanvasRef = null;
+      hostTorsoTexRef = null;
+      hostShortsMatRef = null;
+      hostSockMatRef = null;
+      visTorsoCanvasRef = null;
+      visTorsoTexRef = null;
+      visShortsMatRef = null;
+      visSockMatRef = null;
+      visGkMatRef = null;
       ballMesh = null;
       ballTrailMeshes = [];
 
@@ -5984,8 +6613,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         return;
       }
 
-      const hostTorsoTex = createKitTorsoTexture(p.hostKit);
-      const visTorsoTex = createKitTorsoTexture(p.visitorKit);
+      const { tex: hostTorsoTex, canvas: hostTorsoCanvas } = createKitTorsoTexture(p.hostKit);
+      const { tex: visTorsoTex, canvas: visTorsoCanvas } = createKitTorsoTexture(p.visitorKit);
 
       const hostTorsoMat = makeToonMat('#FFFFFF', { map: hostTorsoTex });
       const hostShortsMat = makeToonMat(normalizeHexColor(p.hostKit.shorts, '#18181B'));
@@ -5994,12 +6623,21 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const hostGkMat = makeToonMat(hostGkHex);
       hostOutfieldMatRef = hostTorsoMat;
       hostGkMatRef = hostGkMat;
+      hostTorsoCanvasRef = hostTorsoCanvas;
+      hostTorsoTexRef = hostTorsoTex;
+      hostShortsMatRef = hostShortsMat;
+      hostSockMatRef = hostSockMat;
 
       const visTorsoMat = makeToonMat('#FFFFFF', { map: visTorsoTex });
       const visShortsMat = makeToonMat(normalizeHexColor(p.visitorKit.shorts, '#F8FAFC'));
       const visSockMat = makeToonMat(normalizeHexColor(p.visitorKit.accent, '#38BDF8'));
       const visGkHex = pickContrastingGkHex(p.hostKit.primary, p.visitorKit.primary, 1);
       const visGkMat = makeToonMat(visGkHex);
+      visTorsoCanvasRef = visTorsoCanvas;
+      visTorsoTexRef = visTorsoTex;
+      visShortsMatRef = visShortsMat;
+      visSockMatRef = visSockMat;
+      visGkMatRef = visGkMat;
 
       for (let i = 0; i < 7; i++) {
         const rig = buildCompositePlayer(
@@ -6119,6 +6757,9 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
     };
 
+    let lastDatasetTacticCall = '';
+    let lastDatasetDerby = '';
+    let lastDatasetEventCue = '';
     const updateMatchAnimation = (elapsedSec: number, updateCrowd = true) => {
       const p = propsRef.current;
       if (p.isEmptyInfrastructure || hostRigs.length < 7 || visitorRigs.length < 7) return;
@@ -6138,9 +6779,21 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         liveEventCue: p.liveEventCue,
       });
 
-      renderer.domElement.dataset.tacticCall = p.matchdayCall || 'balanced';
-      renderer.domElement.dataset.derby = p.isDerby ? 'true' : 'false';
-      renderer.domElement.dataset.eventCue = p.liveEventCue || 'none';
+      const nextTacticCall = p.matchdayCall || 'balanced';
+      const nextDerby = p.isDerby ? 'true' : 'false';
+      const nextEventCue = p.liveEventCue || 'none';
+      if (nextTacticCall !== lastDatasetTacticCall) {
+        lastDatasetTacticCall = nextTacticCall;
+        renderer.domElement.dataset.tacticCall = nextTacticCall;
+      }
+      if (nextDerby !== lastDatasetDerby) {
+        lastDatasetDerby = nextDerby;
+        renderer.domElement.dataset.derby = nextDerby;
+      }
+      if (nextEventCue !== lastDatasetEventCue) {
+        lastDatasetEventCue = nextEventCue;
+        renderer.domElement.dataset.eventCue = nextEventCue;
+      }
 
       const mapU = (u: number) => u * (COURT_LENGTH / 2);
       const mapV = (v: number) => v * (COURT_WIDTH / 2);
@@ -6419,7 +7072,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const baseHomeAmp = excite > 0.82 ? 0.14 + (excite - 0.82) * 0.44 : 0.018 + excite * 0.04;
         const baseAwayAmp = isAwaySurge ? 0.32 : frame.isTimeout ? 0.16 : isHomeGoalSurge ? 0.015 : 0.05;
 
-        for (let i = 0; i < regularFanAnim.length; i++) {
+        const regAnimLimit = Math.min(regularFanAnim.length, visibleRegularCount);
+        for (let i = 0; i < regAnimLimit; i++) {
           const a = regularFanAnim[i];
           let yOff = 0;
           if (a.isAway) {
@@ -6427,7 +7081,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
             const tLocal = elapsedSec - a.waveDelay * 0.4;
             const burst = 0.35 + 0.65 * Math.max(0, Math.sin(tLocal * 1.35 + a.burstSeed));
             const rawSin = Math.sin(tLocal * a.freq + a.phase);
-            yOff = rawSin > 0 ? Math.pow(rawSin, 1.35) * baseAwayAmp * a.ampScale * burst : 0;
+            yOff = rawSin > 0 ? rawSin * rawSin * baseAwayAmp * a.ampScale * burst : 0;
           } else {
             // Home fans erupt in a rolling wave radiating from the scoring goal with individual jump pauses
             const tLocal = elapsedSec - a.waveDelay;
@@ -6435,7 +7089,8 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
               ? 0.25 + 0.75 * Math.max(0, Math.sin(tLocal * 1.65 + a.burstSeed))
               : 0.2 + 0.8 * Math.max(0, Math.sin(tLocal * 0.95 + a.burstSeed));
             const rawSin = Math.sin(tLocal * a.freq + a.phase);
-            const hop = rawSin > 0.08 ? Math.pow((rawSin - 0.08) / 0.92, 1.45) : 0;
+            const hopLin = rawSin > 0.08 ? (rawSin - 0.08) / 0.92 : 0;
+            const hop = hopLin * hopLin;
             yOff = hop * baseHomeAmp * a.ampScale * waveGate;
           }
           regYOffsets[i] = yOff;
@@ -6453,12 +7108,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const ultraMult = (isUltrasCulture ? 1.26 : 1.05) * hostUltraEnergyMult;
         const ultraBaseAmp = (0.08 + excite * 0.24) * ultraMult;
 
-        for (let i = 0; i < ultrasFanAnim.length; i++) {
+        const ultraAnimLimit = Math.min(ultrasFanAnim.length, visibleUltrasCount);
+        for (let i = 0; i < ultraAnimLimit; i++) {
           const a = ultrasFanAnim[i];
           const tLocal = elapsedSec - a.waveDelay * 0.55;
           const burst = 0.45 + 0.55 * Math.max(0, Math.sin(tLocal * 1.4 + a.burstSeed));
           const rawSin = Math.sin(tLocal * (a.freq * 1.1) + a.phase);
-          const hop = rawSin > 0 ? Math.pow(rawSin, 1.25) : 0;
+          const hop = rawSin > 0 ? rawSin * rawSin : 0;
           const yOff = hop * ultraBaseAmp * a.ampScale * burst;
           ultraYOffsets[i] = yOff;
           utArr[i * 16 + 13] = a.baseY + yOff;
@@ -6479,6 +7135,15 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const waveFreq = 3.6 + excite * 1.8;
         for (let i = 0; i < anchors.length; i++) {
           const a = anchors[i];
+          const ownerVisible = a.isUltra ? a.fanIdx < visibleUltrasCount : a.fanIdx < visibleRegularCount;
+          if (!ownerVisible) {
+            flagPoleDummy.position.set(a.x, -50, a.z);
+            flagPoleDummy.scale.set(0.0001, 0.0001, 0.0001);
+            flagPoleDummy.updateMatrix();
+            pInst.setMatrixAt(i, flagPoleDummy.matrix);
+            cInst.setMatrixAt(i, flagPoleDummy.matrix);
+            continue;
+          }
           const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
           const localExcite = a.isAway ? (isAwaySurge ? 1.2 : isHomeGoalSurge ? 0.35 : 0.72) : Math.max(0.55, excite);
           const sway = Math.sin(elapsedSec * waveFreq + a.phase);
@@ -6517,6 +7182,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const chantFreq = 3.8 + excite * 1.6;
         for (let i = 0; i < anchors.length; i++) {
           const a = anchors[i];
+          const ownerVisible = a.isUltra ? a.fanIdx < visibleUltrasCount : a.fanIdx < visibleRegularCount;
+          if (!ownerVisible) {
+            scarfDummy.position.set(a.x, -50, a.z);
+            scarfDummy.scale.set(0.0001, 0.0001, 0.0001);
+            scarfDummy.updateMatrix();
+            sInst.setMatrixAt(i, scarfDummy.matrix);
+            continue;
+          }
           const fanJump = a.isUltra ? (ultraYOffsets[a.fanIdx] ?? 0) : (regYOffsets[a.fanIdx] ?? 0);
           const sway = Math.sin(elapsedSec * chantFreq + a.phase);
           const lift = Math.abs(Math.sin(elapsedSec * (chantFreq * 0.5) + a.phase)) * (0.08 + excite * 0.06);
@@ -6542,7 +7215,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const clapperLift = Math.max(0, Math.min(1.2, ((excite - 0.52) / 0.55) * ritualClapperMult));
         for (let i = 0; i < clapperAnchors.length; i++) {
           const a = clapperAnchors[i];
-          if (clapperLift <= 0.02) {
+          if (clapperLift <= 0.02 || a.fanIdx >= visibleRegularCount) {
             clapperDummy.position.set(a.x, a.y, a.z);
             clapperDummy.scale.set(0.001, 0.001, 0.001);
           } else {
@@ -6688,17 +7361,22 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         return;
       }
       gl.flush();
+      let polls = 0;
+      const maxPolls = 18;
       const poll = () => {
         if (disposed || isLoopPaused()) {
           gl.deleteSync(fence);
           return;
         }
         const status = gl.clientWaitSync(fence, 0, 0);
-        if (status === gl.TIMEOUT_EXPIRED) {
+        polls += 1;
+        if (status === gl.TIMEOUT_EXPIRED && polls < maxPolls) {
           pollTimerId = window.setTimeout(poll, 16);
         } else {
           gl.deleteSync(fence);
-          pollTimerId = window.setTimeout(onReady, 85);
+          const delayMs = needsImmediateSkinRender ? 0 : 85;
+          needsImmediateSkinRender = false;
+          pollTimerId = window.setTimeout(onReady, delayMs);
         }
       };
       pollTimerId = window.setTimeout(poll, 16);
@@ -6885,6 +7563,293 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         requestRender();
       }
     };
+    const repaintCourtSurfaceInPlace = () => {
+      if (!courtCanvasRef || !courtTextureRef) return;
+      const p = propsRef.current;
+      const effectiveVenueMode: 'home' | 'away' | 'neutral' =
+        p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
+      const isNeutralVenue = effectiveVenueMode === 'neutral';
+      const isHomeBranding = effectiveVenueMode === 'home';
+      const hostPrimary = normalizeHexColor(p.hostPrimaryHex, '#DF642A');
+      const sponsorPanels = resolveArenaSponsorSignage({
+        sponsors: isHomeBranding ? p.sponsors : [],
+        kitMakerLabel: isHomeBranding ? p.kitMakerLabel : undefined,
+        hostClubName: p.hostClubName,
+        accentHex: isNeutralVenue ? '#F59E0B' : hostPrimary,
+        isHomeGame: isHomeBranding,
+        venueMode: effectiveVenueMode,
+      });
+      drawCourtSurfaceCanvas(courtCanvasRef, {
+        arenaModel: p.arenaModel,
+        hostClubCode: p.hostClubCode,
+        hostClubName: p.hostClubName,
+        logoImage: isNeutralVenue ? null : logoImageRef.current,
+        sponsorLabels: sponsorPanels.map((sp) => sp.label),
+        centerBadgeText: p.isFinal4Weekend && isNeutralVenue ? 'FINAL4' : isNeutralVenue ? 'FINAL' : undefined,
+      });
+      courtTextureRef.needsUpdate = true;
+    };
+    repaintCourtLogoRef.current = () => {
+      repaintCourtSurfaceInPlace();
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else if (!loopRunning) {
+        requestRender();
+      }
+    };
+    // Instant (<2ms) in-place arena skin switch: updates apron, court, jumbotron, LEDs, seats, crowd jerseys,
+    // flags, scarves, ultra banner, and both teams' kits with ZERO 3D geometry teardown or shader recompiles!
+    applyLiveArenaSkinRef.current = () => {
+      const p = propsRef.current;
+      const model = p.arenaModel;
+      const effectiveVenueMode: 'home' | 'away' | 'neutral' =
+        p.venueMode ?? (p.isHomeGame ? 'home' : 'away');
+      const liveSponsorSig = p.sponsors.map((s) => s.name).join('|');
+      const skinSig = [
+        p.venueName || '',
+        p.hostClubName,
+        p.hostClubCode,
+        p.visitorClubName,
+        p.visitorClubCode,
+        model.resolvedApronHex || '',
+        model.resolvedCreaseHex || '',
+        model.resolvedCenterCircleHex || '',
+        model.resolvedSeatHex || '',
+        p.hostPrimaryHex,
+        p.hostSecondaryHex,
+        p.visitorPrimaryHex,
+        p.visitorSecondaryHex,
+        p.hostKit.primary,
+        p.hostKit.secondary,
+        p.hostKit.shorts,
+        p.hostKit.pattern,
+        p.hostKit.accent,
+        p.visitorKit.primary,
+        p.visitorKit.secondary,
+        p.visitorKit.shorts,
+        p.visitorKit.pattern,
+        p.visitorKit.accent,
+        effectiveVenueMode,
+        p.broadcastAccentHex || '',
+        p.kitMakerLabel || '',
+        liveSponsorSig,
+        p.clubLogoUrl || '',
+      ].join('|');
+      const sharedKitSig = [
+        p.venueName || '', p.hostClubCode, p.visitorClubCode,
+        p.hostPrimaryHex, p.visitorPrimaryHex, p.broadcastAccentHex || '',
+        p.hostKit.primary, p.hostKit.secondary, p.hostKit.shorts, p.hostKit.pattern, p.hostKit.accent,
+        p.visitorKit.primary, p.visitorKit.secondary, p.visitorKit.shorts, p.visitorKit.pattern, p.visitorKit.accent,
+      ].join('|');
+      const needsArenaSkin = skinSig !== lastAppliedSkinSig;
+      const needsSharedKits = sharedKitSig !== lastSharedKitSig;
+      if (!needsArenaSkin && !needsSharedKits) {
+        return;
+      }
+      if (!needsArenaSkin && needsSharedKits) {
+        lastSharedKitSig = sharedKitSig;
+        needsImmediateSkinRender = true;
+        renderer.domElement.dataset.venueName = p.venueName || '';
+        const isNeutral = effectiveVenueMode === 'neutral';
+        const hostPri = normalizeHexColor(p.hostPrimaryHex, '#DF642A');
+        if (jumbotronAccentMatRef) {
+          jumbotronAccentMatRef.color.set(p.broadcastAccentHex || (isNeutral ? '#F59E0B' : hostPri));
+        }
+        drawJumbotronCanvas(jumbotronCanvas, {
+          venueName: p.venueName,
+          hostCode: p.hostClubCode,
+          visitorCode: p.visitorClubCode,
+          scoreHome: p.scoreHome,
+          scoreVisitor: p.scoreVisitor,
+          hostColor: normalizeHexColor(p.hostPrimaryHex, '#155A9C'),
+          visitorColor: normalizeHexColor(p.visitorPrimaryHex, '#B91C1C'),
+          accentHex: p.broadcastAccentHex,
+        });
+        jumbotronTexture.needsUpdate = true;
+        if (hostTorsoCanvasRef && hostTorsoTexRef) {
+          drawKitTorsoCanvas(hostTorsoCanvasRef, p.hostKit);
+          hostTorsoTexRef.needsUpdate = true;
+        }
+        if (hostShortsMatRef) hostShortsMatRef.color.set(normalizeHexColor(p.hostKit.shorts, '#18181B'));
+        if (hostSockMatRef) hostSockMatRef.color.set(normalizeHexColor(p.hostKit.secondary, '#FFFFFF'));
+        if (hostGkMatRef) hostGkMatRef.color.set(pickContrastingGkHex(p.hostKit.primary, p.visitorKit.primary, 0));
+        if (visTorsoCanvasRef && visTorsoTexRef) {
+          drawKitTorsoCanvas(visTorsoCanvasRef, p.visitorKit);
+          visTorsoTexRef.needsUpdate = true;
+        }
+        if (visShortsMatRef) visShortsMatRef.color.set(normalizeHexColor(p.visitorKit.shorts, '#F8FAFC'));
+        if (visSockMatRef) visSockMatRef.color.set(normalizeHexColor(p.visitorKit.accent, '#38BDF8'));
+        if (visGkMatRef) visGkMatRef.color.set(pickContrastingGkHex(p.hostKit.primary, p.visitorKit.primary, 1));
+        if (isLoopPaused()) needsRedrawOnResume = true;
+        else if (!loopRunning) requestRender();
+        return;
+      }
+      lastAppliedSkinSig = skinSig;
+      lastSharedKitSig = sharedKitSig;
+      needsImmediateSkinRender = true;
+      renderer.domElement.dataset.venueName = p.venueName || '';
+      const isNeutralVenue = effectiveVenueMode === 'neutral';
+      const isHomeBranding = effectiveVenueMode === 'home';
+      const hostPrimary = normalizeHexColor(p.hostPrimaryHex, '#DF642A');
+      const hostSecondary = normalizeHexColor(p.hostSecondaryHex, '#F8FAFC');
+      const visitorPrimary = normalizeHexColor(p.visitorPrimaryHex, '#2563EB');
+
+      const apronHex = normalizeHexColor(model.resolvedApronHex, '#1E293B');
+      if (apronCanvasRef && apronTextureRef) {
+        drawApronCanvas(apronCanvasRef, {
+          apronHex,
+          accentHex: isNeutralVenue ? '#F59E0B' : hostPrimary,
+          venueName: p.venueName,
+          hostClubName: p.hostClubName,
+          primarySponsor: isHomeBranding ? p.sponsors[0]?.name : undefined,
+          kitMakerLabel: isHomeBranding ? p.kitMakerLabel : undefined,
+          isNeutralVenue,
+        });
+        apronTextureRef.needsUpdate = true;
+      }
+      if (apronSideMatRef) {
+        apronSideMatRef.color.set(apronHex);
+      }
+
+      repaintCourtSurfaceInPlace();
+
+      // Update jumbotron branding, rim accent & score
+      if (jumbotronAccentMatRef) {
+        jumbotronAccentMatRef.color.set(
+          p.broadcastAccentHex || (isNeutralVenue ? '#F59E0B' : hostPrimary)
+        );
+      }
+      drawJumbotronCanvas(jumbotronCanvas, {
+        venueName: p.venueName,
+        hostCode: p.hostClubCode,
+        visitorCode: p.visitorClubCode,
+        scoreHome: p.scoreHome,
+        scoreVisitor: p.scoreVisitor,
+        hostColor: normalizeHexColor(p.hostPrimaryHex, '#155A9C'),
+        visitorColor: normalizeHexColor(p.visitorPrimaryHex, '#B91C1C'),
+        accentHex: p.broadcastAccentHex,
+      });
+      jumbotronTexture.needsUpdate = true;
+
+      // Update LED ribbon & goal-line LED base colors
+      ribbonBaseColor.set(hostPrimary);
+      for (let gi = 0; gi < goalRigs.length; gi++) {
+        const gr = goalRigs[gi];
+        gr.baseLedColor.set(gr.side === 1 ? hostPrimary : visitorPrimary);
+      }
+
+      // Update bare seat colors (skipping VIP/courtside seats)
+      if (seatInstRef && seatInstRef.instanceColor && seatIsVipRef.length > 0) {
+        const baseChairCol =
+          model.resolvedSeatHex && !isNeutralVenue
+            ? new THREE.Color(normalizeHexColor(model.resolvedSeatHex, '#2B3A54'))
+            : isNeutralVenue
+            ? new THREE.Color(model.interior.emptySeatHex)
+            : new THREE.Color(model.interior.emptySeatHex).lerp(new THREE.Color(hostPrimary), 0.18);
+        for (let i = 0; i < seatIsVipRef.length; i++) {
+          if (seatIsVipRef[i] === 0) {
+            seatInstRef.setColorAt(i, baseChairCol);
+          }
+        }
+        seatInstRef.instanceColor.needsUpdate = true;
+      }
+
+      // Update crowd jerseys & ultras colors in-place via compact role tags
+      const hostPalette = resolveHostFanPalette({
+        hostPrimaryHex: hostPrimary,
+        hostSecondaryHex: hostSecondary,
+      });
+      const awayPalette = resolveAwayFanPalette({
+        hostPrimaryHex: hostPrimary,
+        visitorPrimaryHex: visitorPrimary,
+        visitorSecondaryHex: p.visitorSecondaryHex,
+      });
+      const roleCols: (THREE.Color | null)[] = [
+        null,
+        new THREE.Color(hostPalette.primaryHex),
+        new THREE.Color(hostPalette.deepHex),
+        new THREE.Color(hostPalette.lightHex),
+        new THREE.Color(hostPalette.secondaryHex),
+        new THREE.Color(awayPalette.primaryHex),
+        new THREE.Color(awayPalette.deepHex),
+        new THREE.Color(awayPalette.secondaryHex),
+      ];
+      const recolorTorsoInst = (inst: THREE.InstancedMesh | null, roles: Uint8Array) => {
+        if (!inst || !inst.instanceColor || roles.length === 0) return;
+        for (let i = 0; i < roles.length; i++) {
+          const col = roleCols[roles[i]];
+          if (col) inst.setColorAt(i, col);
+        }
+        inst.instanceColor.needsUpdate = true;
+      };
+      recolorTorsoInst(fanTorsoInst, fanTorsoRoles);
+      recolorTorsoInst(ultrasTorsoInst, ultrasTorsoRoles);
+
+      // Repaint mini-ultra front banner, striped flags, and striped scarves
+      if (miniBannerCanvasRef && miniBannerTexRef) {
+        drawStripedFlagCanvas(miniBannerCanvasRef, hostPalette.flagPrimaryHex, hostPalette.flagSecondaryHex);
+        miniBannerTexRef.needsUpdate = true;
+      }
+      if (hostFlagCanvasRef && hostFlagTexRef) {
+        drawStripedFlagCanvas(hostFlagCanvasRef, hostPalette.flagPrimaryHex, hostPalette.flagSecondaryHex);
+        hostFlagTexRef.needsUpdate = true;
+      }
+      if (awayFlagCanvasRef && awayFlagTexRef) {
+        drawStripedFlagCanvas(awayFlagCanvasRef, awayPalette.flagPrimaryHex, awayPalette.flagSecondaryHex);
+        awayFlagTexRef.needsUpdate = true;
+      }
+      if (hostScarfCanvasRef && hostScarfTexRef) {
+        drawStripedScarfCanvas(hostScarfCanvasRef, hostPalette.flagPrimaryHex, hostPalette.flagSecondaryHex);
+        hostScarfTexRef.needsUpdate = true;
+      }
+      if (awayScarfCanvasRef && awayScarfTexRef) {
+        drawStripedScarfCanvas(awayScarfCanvasRef, awayPalette.flagPrimaryHex, awayPalette.flagSecondaryHex);
+        awayScarfTexRef.needsUpdate = true;
+      }
+
+      // Repaint both teams' kits (jerseys, shorts, socks, GK shirts) in place
+      if (hostTorsoCanvasRef && hostTorsoTexRef) {
+        drawKitTorsoCanvas(hostTorsoCanvasRef, p.hostKit);
+        hostTorsoTexRef.needsUpdate = true;
+      }
+      if (hostShortsMatRef) {
+        hostShortsMatRef.color.set(normalizeHexColor(p.hostKit.shorts, '#18181B'));
+      }
+      if (hostSockMatRef) {
+        hostSockMatRef.color.set(normalizeHexColor(p.hostKit.secondary, '#FFFFFF'));
+      }
+      if (hostGkMatRef) {
+        hostGkMatRef.color.set(pickContrastingGkHex(p.hostKit.primary, p.visitorKit.primary, 0));
+      }
+      if (visTorsoCanvasRef && visTorsoTexRef) {
+        drawKitTorsoCanvas(visTorsoCanvasRef, p.visitorKit);
+        visTorsoTexRef.needsUpdate = true;
+      }
+      if (visShortsMatRef) {
+        visShortsMatRef.color.set(normalizeHexColor(p.visitorKit.shorts, '#F8FAFC'));
+      }
+      if (visSockMatRef) {
+        visSockMatRef.color.set(normalizeHexColor(p.visitorKit.accent, '#38BDF8'));
+      }
+      if (visGkMatRef) {
+        visGkMatRef.color.set(pickContrastingGkHex(p.hostKit.primary, p.visitorKit.primary, 1));
+      }
+
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else if (!loopRunning) {
+        requestRender();
+      }
+    };
+    applyLiveCrowdFillRef.current = () => {
+      applyLiveCrowdFill();
+      needsImmediateSkinRender = true;
+      if (isLoopPaused()) {
+        needsRedrawOnResume = true;
+      } else if (!loopRunning) {
+        requestRender();
+      }
+    };
     syncPausedStateRef.current = (paused: boolean) => {
       if (paused) {
         loopRunning = false;
@@ -6956,6 +7921,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       controls.enableZoom = canOrbit;
       controls.enableDamping = !isSoftwareGl && canOrbit;
       controls.autoRotate = !isSoftwareGl && canOrbit && Boolean(autoOrbit);
+      renderer.domElement.style.touchAction = canOrbit ? 'none' : 'pan-y';
       if (!canOrbit) {
         userDragging = false;
         transitionActive = false;
@@ -7003,8 +7969,19 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       controls.dispose();
-      disposeObjectTree(stadiumGroup, protectedTextures);
-      disposeObjectTree(playersGroup, protectedTextures);
+      const disposedGroups = new Set<THREE.Group>();
+      stadiumCache.forEach((entry) => {
+        disposedGroups.add(entry.group);
+        disposeObjectTree(entry.group, protectedTextures, protectedMaterials);
+      });
+      stadiumCache.clear();
+      if (!disposedGroups.has(stadiumGroup)) {
+        disposeObjectTree(stadiumGroup, protectedTextures, protectedMaterials);
+      }
+      disposeObjectTree(playersGroup, protectedTextures, protectedMaterials);
+      sharedInkMatCache.forEach((mat) => mat.dispose());
+      sharedInkMatCache.clear();
+      protectedMaterials.clear();
       toonGradient.dispose();
       jumbotronTexture.dispose();
       renderer.dispose();
@@ -7014,10 +7991,16 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       rebuildStadiumRef.current = null;
       rebuildPlayersRef.current = null;
       updateJumbotronScoreRef.current = null;
+      applyLiveArenaSkinRef.current = null;
+      applyLiveCrowdFillRef.current = null;
+      repaintCourtLogoRef.current = null;
       syncPausedStateRef.current = null;
       requestRenderRef.current = null;
       setCameraTargetRef.current = null;
       setOrbitControlRef.current = null;
+      didMountStadiumRef.current = false;
+      didMountPlayersRef.current = false;
+      didMountSkinRef.current = false;
     };
   }, []);
 
@@ -7031,7 +8014,14 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   const final4ColorsSig = Array.isArray(props.final4ClubColors)
     ? props.final4ClubColors.join('|')
     : '';
+  // Real 3D arena architecture switcher backed by LRU cache:
+  // First visit builds the genuine venue (roof, bowl, scoreboard, capacity, lighting, rafters, sponsors);
+  // repeat visits swap the cached THREE.Group in <1 ms with zero teardown or shader recompiles!
   useEffect(() => {
+    if (!didMountStadiumRef.current) {
+      didMountStadiumRef.current = true;
+      return;
+    }
     rebuildStadiumRef.current?.();
   }, [
     props.arenaModel.design.id,
@@ -7041,9 +8031,6 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.arenaModel.features.pressSeats,
     props.arenaModel.features.centerJumbotron,
     props.arenaModel.features.standingTerrace,
-    props.arenaModel.resolvedApronHex,
-    props.arenaModel.resolvedCreaseHex,
-    props.arenaModel.resolvedSeatHex,
     props.arenaModel.showBroadcastCrew,
     props.arenaModel.showRafterBanners,
     props.arenaModel.showCrowdFlags,
@@ -7055,35 +8042,53 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
     props.arenaModel.tier.id,
     props.arenaModel.tier.lowerRows,
     props.arenaModel.tier.upperRows,
-    props.arenaModel.attendance,
     props.arenaModel.fanStrategy,
     props.venueName,
     props.hostClubName,
+    props.venueMode,
+    props.isEmptyInfrastructure,
+    props.showCrowd,
+    props.isFinal4Weekend,
+    final4ColorsSig,
+    sponsorSig,
+    rafterBannerSig,
+    retiredLegendSig,
+  ]);
+
+  // Instant (<0.05ms) dynamic crowd fill update for real changing attendance per matchday
+  useEffect(() => {
+    applyLiveCrowdFillRef.current?.();
+  }, [props.arenaModel.attendance, props.arenaModel.capacity, props.showCrowd]);
+
+  // Opponent / club color / kit skin updates inside the active real arena (never rebuilds geometry)
+  useEffect(() => {
+    if (!didMountSkinRef.current) {
+      didMountSkinRef.current = true;
+      return;
+    }
+    if (propsRef.current.isSimulatingLive) {
+      applyLiveArenaSkinRef.current?.();
+      return;
+    }
+    rebuildStadiumRef.current?.();
+  }, [
+    props.arenaModel.resolvedApronHex,
+    props.arenaModel.resolvedCreaseHex,
+    props.arenaModel.resolvedCenterCircleHex,
+    props.arenaModel.resolvedSeatHex,
     props.hostClubCode,
     props.visitorClubName,
     props.visitorClubCode,
     props.hostCountry,
     props.visitorCountry,
-    props.hostKit.primary,
-    props.hostKit.secondary,
-    props.visitorKit.primary,
-    props.visitorKit.secondary,
     props.hostPrimaryHex,
     props.hostSecondaryHex,
     props.visitorPrimaryHex,
     props.visitorSecondaryHex,
     props.isHomeGame,
-    props.venueMode,
-    props.isEmptyInfrastructure,
-    props.showCrowd,
     props.broadcastAccentHex,
     props.kitMakerLabel,
-    sponsorSig,
-    rafterBannerSig,
-    retiredLegendSig,
     props.isDerby,
-    props.isFinal4Weekend,
-    final4ColorsSig,
   ]);
 
   // Fast <0.2ms in-place Canvas2D jumbotron score repaint (never rebuilds 3D stadium geometry)
@@ -7105,6 +8110,27 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
   }, [props.paused]);
 
   useEffect(() => {
+    if (!props.isSimulatingLive) {
+      if (pendingStadiumRebuildAfterSimRef.current) {
+        pendingStadiumRebuildAfterSimRef.current = false;
+        rebuildStadiumRef.current?.();
+      }
+      if (pendingPlayersRebuildAfterSimRef.current) {
+        pendingPlayersRebuildAfterSimRef.current = false;
+        rebuildPlayersRef.current?.();
+      }
+    }
+  }, [props.isSimulatingLive]);
+
+  useEffect(() => {
+    if (!didMountPlayersRef.current) {
+      didMountPlayersRef.current = true;
+      return;
+    }
+    if (propsRef.current.isSimulatingLive) {
+      applyLiveArenaSkinRef.current?.();
+      return;
+    }
     rebuildPlayersRef.current?.();
   }, [
     props.hostKit.primary,
@@ -7199,7 +8225,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       data-away-fan-secondary={resolvedAwayPreview.secondaryHex}
       data-center-logo-url={effectiveVenueMode === 'neutral' ? '' : props.clubLogoUrl || ''}
       className={`absolute inset-0 w-full h-full ${
-        canOrbitNow ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-default'
+        canOrbitNow ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-default touch-pan-y'
       }`}
       aria-label={`Interactive 3D Cel-Shaded Diorama View of ${props.venueName}`}
     />

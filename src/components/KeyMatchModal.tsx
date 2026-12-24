@@ -1697,7 +1697,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   };
 
   return (
-    <div data-broadcast-dark="true" className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-[#05060a]/92 animate-fade-in">
+    <div data-broadcast-dark="true" className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-xl animate-fade-in">
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1733,7 +1733,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
         >
           {/* Left: Clean LIVE Indicator & Host Arena */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-red-950/60 border border-red-500/40 shadow-[0_0_12px_rgba(239,68,68,0.22)] text-[10px] font-mono font-bold text-red-100 shrink-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-red-950/40 border border-red-500/35 shadow-[0_0_12px_rgba(239,68,68,0.22)] text-[10px] font-mono font-bold text-red-100 shrink-0">
               <span className="relative flex h-2 w-2 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_#ef4444]" />
@@ -1757,11 +1757,13 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               >
                 {keyMatchVenue.venueLabel}
               </span>
-              <i
-                className="fas fa-location-dot text-[10px] shrink-0"
-                style={{ color: brandTheme.badgeTextHex }}
-              />
-              <span className="truncate">{keyMatchVenue.arenaName}</span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 min-w-0">
+                <i
+                  className="fas fa-location-dot text-[10px] shrink-0"
+                  style={{ color: brandTheme.badgeTextHex }}
+                />
+                <span className="truncate">{keyMatchVenue.arenaName}</span>
+              </span>
             </div>
           </div>
 

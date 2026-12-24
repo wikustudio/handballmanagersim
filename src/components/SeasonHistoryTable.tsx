@@ -340,31 +340,20 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                   className="w-7 h-7 rounded-md object-contain shrink-0 mt-0.5"
                 />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap leading-tight">
+                  <div className="flex items-baseline gap-1.5 flex-wrap leading-tight">
                     <span className="text-[13px] font-bold text-[#14161D] group-hover:underline">
                       {resolvedContext.clubName}
                     </span>
                     <span className="text-xs leading-none" aria-hidden="true">
                       {resolvedContext.countryFlag}
                     </span>
-                    <span className="text-[11px] text-[#525866]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[11px] font-medium text-[#686D7B]">
-                      {resolvedContext.leagueName}
-                    </span>
-                    <span className="text-[11px] text-[#525866]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[11px] text-[#686D7B] truncate max-w-[180px] sm:max-w-[240px]">
-                      {resolvedContext.homeArena}
-                    </span>
-                    <span className="text-[11px] text-[#525866]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[11px] font-medium text-[#525866]">
-                      {resolvedContext.statureLabel}
-                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#525866] leading-snug mt-0.5">
+                    <span>{resolvedContext.leagueName}</span>
+                    <span className="mx-1 text-[#9CA3AF]" aria-hidden="true">·</span>
+                    <span>{resolvedContext.homeArena}</span>
+                    <span className="mx-1 text-[#9CA3AF]" aria-hidden="true">·</span>
+                    <span className="font-medium text-[#374151]">{resolvedContext.statureLabel}</span>
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[#525866] mt-1 line-clamp-2">
                     {resolvedContext.narrative}
@@ -379,19 +368,16 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
 
           {/* 2. Trophy Collections Strip */}
           <div className="px-4 sm:px-5 py-3 border-b border-black/[0.05] shrink-0">
-            <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-              <div className="flex items-center gap-1.5 text-[11px] text-[#686D7B] tabular-nums min-w-0 flex-wrap">
-                <span className="text-[12px] font-bold text-[#14161D]">Trophy collection</span>
-                <span aria-hidden="true">·</span>
-                <span>{activeTrophyBreakdown.domesticTotal} domestic</span>
-                <span aria-hidden="true">·</span>
-                <span>{activeTrophyBreakdown.internationalTotal} international</span>
-                {activeTrophyBreakdown.divisionTotal > 0 && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{activeTrophyBreakdown.divisionTotal} division</span>
-                  </>
-                )}
+            <div className="flex items-start sm:items-center justify-between gap-2 mb-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[12.5px] font-bold text-[#14161D]">Trophy collection</span>
+                  <span className="text-[11px] text-[#686D7B] tabular-nums hidden sm:inline" aria-hidden="true">·</span>
+                  <span className="text-[11px] text-[#686D7B] tabular-nums block sm:inline w-full sm:w-auto">
+                    {activeTrophyBreakdown.domesticTotal} domestic · {activeTrophyBreakdown.internationalTotal} international
+                    {activeTrophyBreakdown.divisionTotal > 0 ? ` · ${activeTrophyBreakdown.divisionTotal} division` : ''}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -424,7 +410,7 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                 <button
                   type="button"
                   onClick={handleInspectTrophies}
-                  className="text-[11px] font-semibold text-[#686D7B] hover:text-[#14161D] transition cursor-pointer whitespace-nowrap"
+                  className="text-[11px] font-semibold text-[#525866] hover:text-[#14161D] transition cursor-pointer whitespace-nowrap py-0.5"
                 >
                   Cabinet →
                 </button>
@@ -480,7 +466,7 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                       </span>
                     </div>
                     <span
-                      className={`text-[10px] font-medium truncate max-w-full leading-tight ${
+                      className={`text-[10.5px] font-medium truncate max-w-full leading-tight ${
                         won ? 'text-[#78350F]' : 'text-[#525866]'
                       }`}
                     >
@@ -493,7 +479,7 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
           </div>
 
           {/* 3. Campaign Archive Column Legend Row */}
-          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-2.5 pb-0.5 text-[10px] font-semibold text-[#525866] shrink-0">
+          <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-2.5 pb-0.5 text-[10.5px] font-semibold text-[#525866] shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <span className="truncate">Campaign archive</span>
               {hasSeparateArchiveScopes && (
@@ -523,14 +509,16 @@ export const SeasonHistoryTable: React.FC<SeasonHistoryTableProps> = ({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-3.5 pr-0.5 sm:pr-1 tabular-nums shrink-0">
-              <span className="w-6 sm:w-8 text-center">OVR</span>
-              <span className="w-6 sm:w-8 text-center">POS</span>
-              <span className="hidden sm:inline-block w-8 text-center">GF</span>
-              <span className="hidden sm:inline-block w-8 text-center">GA</span>
-              <span className="w-11 sm:w-14 text-right">ATT</span>
-              <span className="w-8 sm:w-10 text-right">UTIL</span>
-            </div>
+            {activeHistoryRows && activeHistoryRows.length > 0 && (
+              <div className="flex items-center gap-1.5 sm:gap-3.5 pr-0.5 sm:pr-1 tabular-nums shrink-0 text-[10px]">
+                <span className="w-6 sm:w-8 text-center">OVR</span>
+                <span className="w-6 sm:w-8 text-center">POS</span>
+                <span className="hidden sm:inline-block w-8 text-center">GF</span>
+                <span className="hidden sm:inline-block w-8 text-center">GA</span>
+                <span className="w-11 sm:w-14 text-right">ATT</span>
+                <span className="w-8 sm:w-10 text-right">UTIL</span>
+              </div>
+            )}
           </div>
         </>
       )}

@@ -21,6 +21,7 @@ import { ClubLogo } from './ClubLogo';
 import {
   computeResponsiveOrthoFrustumHeight,
   readBrowserDioramaViewportProfile,
+  readTouchOrbitLockedDefault,
 } from '../utils/mobilePerfProfile';
 
 interface BoardroomTableCardProps {
@@ -437,6 +438,24 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [camera, setCamera] = useState<BoardroomCameraMode>('isometric');
+  const [isTouchViewport, setIsTouchViewport] = useState<boolean>(() => readTouchOrbitLockedDefault());
+  const [mobileOrbitUnlocked, setMobileOrbitUnlocked] = useState(false);
+  const syncOrbitRef = useRef<((enabled: boolean) => void) | null>(null);
+  const orbitEnabled = !isTouchViewport || mobileOrbitUnlocked;
+  const orbitEnabledRef = useRef<boolean>(orbitEnabled);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTouchMode = () => setIsTouchViewport(readTouchOrbitLockedDefault());
+    syncTouchMode();
+    window.addEventListener('resize', syncTouchMode);
+    return () => window.removeEventListener('resize', syncTouchMode);
+  }, []);
+
+  useEffect(() => {
+    orbitEnabledRef.current = orbitEnabled;
+    syncOrbitRef.current?.(orbitEnabled);
+  }, [orbitEnabled]);
   const effectiveTrust = Math.max(0, Math.min(100, Math.round(boardConfidence ?? impactScore)));
 
   const boardModel: BoardroomArchitectureModel = useMemo(
@@ -576,15 +595,26 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
     const controls = new OrbitControls(orthoCam, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
-    controls.enableRotate = true;
-    controls.enableZoom = true;
+    const initOrbit = orbitEnabledRef.current;
+    controls.enabled = initOrbit;
+    controls.enableRotate = initOrbit;
+    controls.enableZoom = initOrbit;
     controls.enablePan = false;
     controls.minZoom = 0.72;
     controls.maxZoom = 1.95;
     controls.minPolarAngle = 0.22;
     controls.maxPolarAngle = Math.PI / 2 - 0.14;
     controls.target.copy(initialPreset.target);
-    controls.update();
+    renderer.domElement.style.touchAction = initOrbit ? 'none' : 'pan-y';
+    if (initOrbit) controls.update();
+    syncOrbitRef.current = (enabled: boolean) => {
+      controls.enabled = enabled;
+      controls.enableRotate = enabled;
+      controls.enableZoom = enabled;
+      controls.enableDamping = !isSoftwareGl && enabled;
+      renderer.domElement.style.touchAction = enabled ? 'none' : 'pan-y';
+      if (enabled) controls.update();
+    };
 
     const onControlStart = () => {
       transitionActiveRef.current = false;
@@ -1049,7 +1079,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
             className="w-7 h-7 rounded-lg object-contain shrink-0"
           />
           <div className="min-w-0">
-            <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-[#525866] block truncate">
+            <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#525866] block truncate">
               Executive Suite · {managerName}
             </span>
             <h2 className="text-[13px] font-bold text-[#14161D] leading-tight truncate">
@@ -1083,8 +1113,28 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
         <div
           ref={mountRef}
           data-camera={camera}
-          className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+          className={`absolute inset-0 w-full h-full ${
+            orbitEnabled ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-default touch-pan-y'
+          }`}
         />
+
+        <button
+          type="button"
+          onClick={() => setMobileOrbitUnlocked((prev) => !prev)}
+          aria-pressed={mobileOrbitUnlocked}
+          aria-label={mobileOrbitUnlocked ? 'Lock 3D orbit to scroll page' : 'Unlock 3D orbit drag'}
+          className={`sm:hidden absolute bottom-2.5 right-2.5 z-20 min-h-[34px] px-3 rounded-full text-[11px] font-semibold shadow-[0_6px_18px_rgba(0,0,0,0.28)] border inline-flex items-center gap-1.5 cursor-pointer touch-manipulation transition ${
+            mobileOrbitUnlocked
+              ? 'bg-[#18191F] text-white border-white/25'
+              : 'bg-white text-[#14161D] border-black/10'
+          }`}
+        >
+          <i
+            aria-hidden="true"
+            className={`fas ${mobileOrbitUnlocked ? 'fa-lock' : 'fa-hand-pointer'} text-[10px]`}
+          />
+          <span>{mobileOrbitUnlocked ? 'Done' : 'Orbit 3D'}</span>
+        </button>
 
         {/* TABLET & DESKTOP (>= 640px) Top-Left Executive Suite Badge */}
         <div className="hidden sm:flex absolute inset-x-0 top-0 z-20 p-3.5 items-start justify-between gap-2.5 pointer-events-none">
@@ -1201,7 +1251,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
                 onClick={() => setCamera(cam.id)}
                 aria-label={cam.aria}
                 aria-pressed={isActive}
-                className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
+                className={`px-2.5 py-1.5 min-h-[38px] rounded-full text-[11.5px] font-semibold transition cursor-pointer whitespace-nowrap touch-manipulation ${
                   isActive ? 'bg-[#18191F] text-white' : 'text-[#374151]'
                 }`}
               >
@@ -1211,7 +1261,7 @@ export const BoardroomTableCard: React.FC<BoardroomTableCardProps> = ({
           })}
         </div>
 
-        <span className="text-[10px] font-semibold text-[#525866] truncate shrink-0 max-w-[105px]">
+        <span className="text-[10.5px] font-semibold text-[#525866] truncate shrink-0 max-w-[105px]">
           {boardModel.moodLabel}
         </span>
       </div>

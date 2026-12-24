@@ -689,7 +689,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       <nav
         aria-label="Mobile Workspace Sections"
         data-testid="mobile-bottom-nav"
-        className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/98 border-t border-black/[0.08] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+        className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white border-t border-black/[0.08] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] px-3 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
       >
         <div className="grid grid-cols-5 items-center gap-1 max-w-[560px] mx-auto">
           {(
@@ -839,7 +839,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <span className="text-[20px] lg:text-[22px] font-bold tracking-tight text-[#14161D] leading-none tabular-nums">
                     {analytics.recordLabel}
                   </span>
-                  <span className="text-[11px] text-[#525866] mt-1 truncate max-w-[135px]">
+                  <span className="text-[11px] text-[#525866] mt-1 sm:truncate sm:max-w-[145px]">
                     {analytics.standingLabel}
                   </span>
                 </button>
@@ -933,14 +933,14 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={onShowLedger}
-                  className="py-2 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] sm:min-h-0 py-2 px-3 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white text-xs sm:text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
                 >
                   Ledger
                 </button>
                 <button
                   type="button"
                   onClick={() => onShowSponsors(0)}
-                  className="py-2 px-3 rounded-full bg-[#F2F0EB] hover:bg-[#E6E3DB] text-[#14161D] text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] sm:min-h-0 py-2 px-3 rounded-full bg-[#F2F0EB] hover:bg-[#E6E3DB] text-[#14161D] text-xs sm:text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
                 >
                   Sponsors
                 </button>
@@ -1008,7 +1008,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={onShowTable}
-                          className="bg-[#F2F0EB] hover:bg-[#E7E4DC] text-[#374151] text-[11px] font-semibold px-3 py-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0"
+                          className="min-h-[34px] sm:min-h-0 bg-[#F2F0EB] hover:bg-[#E7E4DC] text-[#374151] text-[11px] font-semibold px-3 py-1 rounded-full transition cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center"
                         >
                           Full table →
                         </button>
@@ -1050,7 +1050,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                               data-standing-zone={zoneKey}
                               className={`${
                                 hiddenOnCompactMobile ? 'hidden lg:grid' : 'grid'
-                              } w-full grid-cols-[26px_1fr_36px_30px] items-center gap-1.5 px-1.5 py-[4.5px] rounded-[10px] text-left transition cursor-pointer ${
+                              } w-full grid-cols-[26px_1fr_36px_30px] items-center gap-1.5 px-1.5 py-[6.5px] sm:py-[4.5px] rounded-[10px] text-left transition cursor-pointer ${
                                 row.isUser
                                   ? 'bg-[#18191F] text-white shadow-xs'
                                   : `${zoneStyle.rowTintLightClass} hover:bg-[#EFECE5] text-[#14161D]`
@@ -1109,7 +1109,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => setMobileStandingsExpanded((v) => !v)}
-                          className="lg:hidden mt-1 w-full py-1.5 px-3 rounded-xl bg-[#F5F4F0] hover:bg-[#ECEAE3] text-[11px] font-semibold text-[#374151] transition cursor-pointer"
+                          className="lg:hidden mt-1 w-full min-h-[38px] py-2 px-3 rounded-xl bg-[#F5F4F0] hover:bg-[#ECEAE3] text-[11.5px] font-semibold text-[#374151] transition cursor-pointer"
                         >
                           {mobileStandingsExpanded
                             ? 'Show compact view'
@@ -1174,11 +1174,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   analytics.selectedYear === state.year ? liveClubCapacity : undefined
                 }
                 overrideAttendance={
-                  analytics.selectedYear === state.year
-                    ? isSimulatingLive
-                      ? analytics.featuredMatch.attendanceNumeric
-                      : liveClubAttendance
-                    : undefined
+                  analytics.selectedYear === state.year ? liveClubAttendance : undefined
                 }
                 overrideDesignId={activeArenaDesign}
                 overrideInteriorId={activeArenaInterior}
@@ -1465,8 +1461,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <span className="text-[19px] xl:text-[21px] font-extrabold text-[#14161D] leading-none mt-0.5 tabular-nums">
                     {analytics.executiveRatings.impactScore}
                   </span>
-                  <span className="text-[10px] text-[#525866] mt-0.5 tabular-nums">
-                    {analytics.executiveRatings.immunityShields} Shields
+                  <span className="text-[10.5px] sm:text-[10px] text-[#525866] mt-0.5 tabular-nums">
+                    {analytics.executiveRatings.immunityShields}{' '}
+                    {analytics.executiveRatings.immunityShields === 1 ? 'Shield' : 'Shields'}
                   </span>
                 </button>
 
@@ -3355,27 +3352,27 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                           data-testid={`court-opt-${preset.id}`}
                           onClick={() => handleStageArenaDesign(preset.id)}
                           title={preset.subtitle}
-                          className={`px-3 py-2 rounded-[12px] border text-left transition cursor-pointer flex items-center justify-between gap-2 touch-manipulation ${
+                          className={`min-h-[42px] sm:min-h-0 px-2.5 sm:px-3 py-2 rounded-[12px] border text-left transition cursor-pointer flex items-center justify-between gap-1.5 sm:gap-2 touch-manipulation ${
                             isSelected
                               ? 'bg-[#18191F] text-white border-[#18191F] shadow-xs'
                               : 'bg-[#F6F5F1] hover:bg-[#ECEAE3] text-[#14161D] border-transparent'
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                             <span
                               className={`w-3 h-3 rounded-full shrink-0 border ${
                                 isSelected ? 'border-white/50' : 'border-black/15'
                               }`}
                               style={{ backgroundColor: dotColor }}
                             />
-                            <span className="text-[12px] font-semibold leading-tight truncate">
+                            <span className="text-[11px] sm:text-[12px] font-semibold leading-tight truncate">
                               {preset.name}
                             </span>
                           </div>
                           {isSelected ? (
                             <i aria-hidden="true" className="fas fa-check text-[9px] text-white shrink-0" />
                           ) : (
-                            <span className="text-[10px] text-[#686D7B] shrink-0">
+                            <span className="hidden sm:inline text-[10px] text-[#686D7B] shrink-0">
                               {preset.shortLabel}
                             </span>
                           )}
@@ -4748,15 +4745,15 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 )}
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto -mx-1 px-1">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-black/[0.06] text-[10px] font-bold uppercase tracking-wider text-[#686D7B]">
-                      <th className="py-1.5 pr-2 w-8">#</th>
+                      <th className="py-1.5 pl-2 pr-1.5 w-7">#</th>
                       <th className="py-1.5 pr-2">Federation</th>
-                      <th className="py-1.5 px-2 text-right">Pts</th>
-                      <th className="py-1.5 px-2 text-right">Last Yr</th>
-                      <th className="py-1.5 pl-2 text-right">Euro Berths</th>
+                      <th className="py-1.5 px-1.5 text-right">Pts</th>
+                      <th className="hidden sm:table-cell py-1.5 px-2 text-right">Last Yr</th>
+                      <th className="py-1.5 pl-1.5 pr-2 text-right">Berths</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/[0.04] text-[12px] tabular-nums">
@@ -4772,18 +4769,18 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                             key={row.country}
                             className={isUserNation ? 'bg-[#F6F5F1] font-bold text-[#14161D]' : 'text-[#374151]'}
                           >
-                            <td className="py-2 pr-2 font-semibold text-[#525866]">{row.rank}</td>
+                            <td className="py-2 pl-2 pr-1.5 font-semibold text-[#525866]">{row.rank}</td>
                             <td className="py-2 pr-2">
                               <span className={isUserNation ? 'font-extrabold text-[#14161D]' : 'font-semibold'}>
                                 {row.label}
                               </span>
                               <span className="text-[10.5px] text-[#686D7B] ml-1.5">{row.country}</span>
                             </td>
-                            <td className="py-2 px-2 text-right font-bold text-[#14161D]">
+                            <td className="py-2 px-1.5 text-right font-bold text-[#14161D]">
                               {row.points.toFixed(1)}
                             </td>
                             <td
-                              className={`py-2 px-2 text-right font-semibold ${
+                              className={`hidden sm:table-cell py-2 px-2 text-right font-semibold ${
                                 row.lastSeasonDelta > 0
                                   ? 'text-emerald-700'
                                   : row.lastSeasonDelta < 0
@@ -4797,7 +4794,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                                 ? row.lastSeasonDelta.toFixed(1)
                                 : '—'}
                             </td>
-                            <td className="py-2 pl-2 text-right text-[11px] font-semibold text-[#525866] whitespace-nowrap">
+                            <td className="py-2 pl-1.5 pr-2 text-right text-[11px] font-semibold text-[#525866] whitespace-nowrap">
                               {row.slots.clSlots} CL · {row.slots.euroLeagueSlots} EL
                             </td>
                           </tr>

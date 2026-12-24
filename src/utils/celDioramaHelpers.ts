@@ -7,12 +7,18 @@ import * as THREE from 'three';
  * orthographic diorama lighting, and software-WebGL pacing.
  */
 
+let cachedSoftwareWebGL: boolean | null = null;
+
 export function detectSoftwareWebGL(): boolean {
+  if (cachedSoftwareWebGL !== null) return cachedSoftwareWebGL;
   if (typeof document === 'undefined') return false;
   try {
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) return true;
+    if (!gl) {
+      cachedSoftwareWebGL = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const rendererStr = ext
       ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '')
@@ -20,8 +26,10 @@ export function detectSoftwareWebGL(): boolean {
     const isSw = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
     const loseExt = gl.getExtension('WEBGL_lose_context');
     loseExt?.loseContext();
+    cachedSoftwareWebGL = isSw;
     return isSw;
   } catch {
+    cachedSoftwareWebGL = false;
     return false;
   }
 }
@@ -318,3 +326,126 @@ export function disposeThreeHierarchy(
     }
   });
 }
+
+export interface ArenaCacheKeyInput {
+  designId: string;
+  interiorId: string;
+  filledCorners: boolean;
+  vipSuites: boolean;
+  pressSeats: boolean;
+  centerJumbotron: boolean;
+  standingTerrace: boolean;
+  showBroadcastCrew: boolean;
+  showRafterBanners: boolean;
+  showCrowdFlags: boolean;
+  showTierRibbons: boolean;
+  effectiveRoofStyle: string;
+  effectiveLightingPreset: string;
+  effectiveBoardStyle: string;
+  capacity: number;
+  tierId: string;
+  lowerRows: number;
+  upperRows: number;
+  fanStrategy: string;
+  isEmptyInfrastructure: boolean;
+  showCrowd: boolean;
+  isFinal4Weekend: boolean;
+  final4ColorsSig: string;
+  effectiveVenueMode: 'home' | 'away' | 'neutral';
+  venueName: string;
+  hostClubName: string;
+  sponsorSig: string;
+  rafterBannerSig: string;
+  retiredLegendSig: string;
+  hasZeroCrowd: boolean;
+}
+
+/**
+ * Canonical cache key identifying a unique REAL 3D arena architecture & host identity.
+ * Excludes live score, visitor identity, kits, and exact attendance percentage so one cached
+ * 3D stadium per real venue can instantly serve any opponent and any crowd fill level.
+ */
+export function buildArenaGeometryCacheKey(input: ArenaCacheKeyInput): string {
+  return [
+    input.effectiveVenueMode,
+    input.hostClubName,
+    input.venueName,
+    input.designId,
+    input.interiorId,
+    input.effectiveRoofStyle,
+    input.effectiveLightingPreset,
+    input.effectiveBoardStyle,
+    input.capacity,
+    input.tierId,
+    input.lowerRows,
+    input.upperRows,
+    input.filledCorners ? 1 : 0,
+    input.vipSuites ? 1 : 0,
+    input.pressSeats ? 1 : 0,
+    input.centerJumbotron ? 1 : 0,
+    input.standingTerrace ? 1 : 0,
+    input.showBroadcastCrew ? 1 : 0,
+    input.showRafterBanners ? 1 : 0,
+    input.showCrowdFlags ? 1 : 0,
+    input.showTierRibbons ? 1 : 0,
+    input.fanStrategy,
+    input.isEmptyInfrastructure ? 1 : 0,
+    input.showCrowd ? 1 : 0,
+    input.hasZeroCrowd ? 1 : 0,
+    input.isFinal4Weekend ? 1 : 0,
+    input.final4ColorsSig,
+    input.sponsorSig,
+    input.rafterBannerSig,
+    input.retiredLegendSig,
+  ].join('|');
+}
+
+export interface DynamicCrowdCounts {
+  regularCount: number;
+  ultrasCount: number;
+}
+
+/**
+ * Computes live InstancedMesh counts from a cached full-capacity arena so exact matchday
+ * attendance changes (e.g. 58% midweek vs 84% vs 100% derby) update in <0.05 ms with zero rebuild.
+ * Ultras stay fuller at mid-range attendance before tapering at low turnout, mirroring real arenas.
+ */
+export function computeVisibleCrowdCounts(params: {
+  maxRegular: number;
+  maxUltras: number;
+  builtOccupancyRatio: number;
+  targetOccupancyRatio: number;
+  showCrowd: boolean;
+}): DynamicCrowdCounts {
+  if (!params.showCrowd || params.targetOccupancyRatio <= 0.001 || params.builtOccupancyRatio <= 0.001) {
+    return { regularCount: 0, ultrasCount: 0 };
+  }
+  const fillScale = Math.max(0, Math.min(1, params.targetOccupancyRatio / params.builtOccupancyRatio));
+  const ultraScale = fillScale >= 0.72 ? 1 : Math.max(0, Math.min(1, fillScale / 0.72));
+  return {
+    regularCount: Math.max(0, Math.min(params.maxRegular, Math.round(params.maxRegular * fillScale))),
+    ultrasCount: Math.max(0, Math.min(params.maxUltras, Math.round(params.maxUltras * ultraScale))),
+  };
+}
+
+/**
+ * Deterministically sorts fans so any prefix `0..k` spreads evenly across all 4 stands,
+ * keeping away supporters visibly present and slightly prioritizing lower-bowl seating.
+ */
+export function orderFansForDynamicFill<T extends { isAway: boolean; phase: number; burstSeed: number; y: number }>(
+  fans: T[],
+  maxY: number
+): T[] {
+  const safeMaxY = Math.max(1, maxY);
+  return fans
+    .map((fp, idx) => {
+      // Deterministic pseudo-random scatter mixed with mild lower-bowl & away-sector priority
+      const hash = (((idx * 2654435761 + Math.round(fp.phase * 1000) + Math.round(fp.burstSeed * 577)) >>> 0) % 10000) / 10000;
+      const tierBias = (fp.y / safeMaxY) * 0.28;
+      const awayBias = fp.isAway ? -0.22 : 0;
+      return { fp, priority: hash + tierBias + awayBias };
+    })
+    .sort((a, b) => a.priority - b.priority)
+    .map((entry) => entry.fp);
+}
+

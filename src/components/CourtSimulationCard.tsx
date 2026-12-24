@@ -33,6 +33,7 @@ import {
   resolveMatchdayStakesContext,
 } from '../utils/matchdayEngagement';
 import { getClubPlaystyle, resolveDerbyInfo } from '../engine/handballWorldEngine';
+import { readTouchOrbitLockedDefault } from '../utils/mobilePerfProfile';
 import { buildRafterBannerEntries } from '../engine/clubLegacyEngine';
 import { playCrowdClap } from '../utils/handballAudio';
 
@@ -120,10 +121,23 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
 
   const [camera, setCamera] = useState<CourtCameraMode>('isometric');
   const [autoOrbit, setAutoOrbit] = useState(false);
+  const [isTouchViewport, setIsTouchViewport] = useState<boolean>(() => readTouchOrbitLockedDefault());
+  const [mobileOrbitUnlocked, setMobileOrbitUnlocked] = useState(false);
   const [localShowCrowd, setLocalShowCrowd] = useState(false);
   const [infraCrowdRatio, setInfraCrowdRatio] = useState<number>(1.0);
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTouchMode = () => setIsTouchViewport(readTouchOrbitLockedDefault());
+    syncTouchMode();
+    window.addEventListener('resize', syncTouchMode);
+    return () => window.removeEventListener('resize', syncTouchMode);
+  }, []);
+
+  const effectiveOrbitEnabled = !isSimulatingLive && (!isTouchViewport || mobileOrbitUnlocked);
+  const effectiveVenueOrbitEnabled = !isTouchViewport || mobileOrbitUnlocked;
 
   const effectiveShowCrowd =
     variant === 'infrastructure'
@@ -485,8 +499,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
   const liveUserScore = isSimulatingLive && liveScoreSnapshot ? liveScoreSnapshot.userGoals : analytics.featuredMatch.userScore;
   const liveOppScore = isSimulatingLive && liveScoreSnapshot ? liveScoreSnapshot.oppGoals : analytics.featuredMatch.opponentScore;
 
-  const scoreHome = effectiveIsHomeGame ? liveUserScore : liveOppScore;
-  const scoreVisitor = effectiveIsHomeGame ? liveOppScore : liveUserScore;
+  const scoreHomeBase = effectiveIsHomeGame ? liveUserScore : liveOppScore;
+  const scoreVisitorBase = effectiveIsHomeGame ? liveOppScore : liveUserScore;
 
   const rafterBanners = useMemo(
     () =>
@@ -535,6 +549,40 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
     },
     [onSelectMatchdayCall]
   );
+
+  const liveClubLogoUrl =
+    effectiveVenueMode === 'home'
+      ? club?.logo || analytics.clubLogo
+      : effectiveVenueMode === 'away'
+      ? analytics.featuredMatch.opponentLogo
+      : undefined;
+  const liveSponsors = effectiveVenueMode === 'home' ? activeSponsors : emptySponsors;
+  const liveKitMakerLabel = effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined;
+  const liveRafterBanners = effectiveVenueMode === 'home' ? rafterBanners : undefined;
+  const liveRetiredLegends = effectiveVenueMode === 'home' ? club?.retiredLegends : undefined;
+  const liveMatchdayRituals = effectiveVenueMode === 'home' ? club?.matchdayRituals : undefined;
+  const liveIsDerby = Boolean(featuredDerby?.isDerby || stakesContext.isDerby);
+  const liveStakesBoost = Math.min(
+    0.65,
+    stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
+  );
+
+  const vp = {
+    arenaModel,
+    venueContext,
+    effectiveVenueMode,
+    clubLogoUrl: liveClubLogoUrl,
+    sponsors: liveSponsors,
+    kitMakerLabel: liveKitMakerLabel,
+    rafterBanners: liveRafterBanners,
+    retiredLegends: liveRetiredLegends,
+    matchdayRituals: liveMatchdayRituals,
+    isDerby: liveIsDerby,
+    opponentPlaystyleId: featuredOppPlaystyle.id,
+    stakesBoost: liveStakesBoost,
+  };
+  const scoreHome = scoreHomeBase;
+  const scoreVisitor = scoreVisitorBase;
 
   if (variant === 'infrastructure') {
     const venueCameras: { id: CourtCameraMode; label: string }[] = [
@@ -592,8 +640,8 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             isHomeGame={true}
             cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
             cameraMode={camera}
-            orbitEnabled={true}
-            autoOrbit={autoOrbit}
+            orbitEnabled={effectiveVenueOrbitEnabled}
+            autoOrbit={autoOrbit && effectiveVenueOrbitEnabled}
             tactic={tactic}
             isEmptyInfrastructure={true}
             showCrowd={effectiveShowCrowd}
@@ -609,6 +657,23 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             stakesBoost={0.12}
             paused={paused}
           />
+          <button
+            type="button"
+            onClick={() => setMobileOrbitUnlocked((prev) => !prev)}
+            aria-pressed={mobileOrbitUnlocked}
+            aria-label={mobileOrbitUnlocked ? 'Lock 3D orbit to scroll page' : 'Unlock 3D orbit drag'}
+            className={`sm:hidden absolute bottom-2.5 right-2.5 z-20 min-h-[34px] px-3 rounded-full text-[11px] font-semibold shadow-[0_6px_18px_rgba(0,0,0,0.28)] border inline-flex items-center gap-1.5 cursor-pointer touch-manipulation transition ${
+              mobileOrbitUnlocked
+                ? 'bg-[#18191F] text-white border-white/25'
+                : 'bg-white text-[#14161D] border-black/10'
+            }`}
+          >
+            <i
+              aria-hidden="true"
+              className={`fas ${mobileOrbitUnlocked ? 'fa-lock' : 'fa-hand-pointer'} text-[10px]`}
+            />
+            <span>{mobileOrbitUnlocked ? 'Done' : 'Orbit 3D'}</span>
+          </button>
         </div>
 
         {/* Clean Venue Name + Seat Count + Show Crowd Toggle */}
@@ -845,12 +910,12 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             </div>
           </div>
 
-          <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center gap-1.5">
+          <div className="mt-2.5 pt-2 border-t border-black/[0.06] flex items-center gap-2">
             <button
               type="button"
               onClick={onSimulate}
               disabled={disabled}
-              className={`flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] touch-manipulation shadow-xs min-w-0 ${
+              className={`flex-1 min-h-[44px] px-3.5 rounded-full text-[13px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.98] touch-manipulation shadow-xs min-w-0 ${
                 ctaState.tone === 'supercup'
                   ? 'bg-amber-500 hover:bg-amber-600 text-zinc-950'
                   : ctaState.tone === 'relegation'
@@ -859,23 +924,42 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               } disabled:opacity-50 disabled:cursor-not-allowed`}
               title={supercupTitle || primaryLabel}
             >
-              <i className={`fas ${hasSupercup ? 'fa-trophy' : 'fa-play'} text-[10px] shrink-0`} />
+              <i className={`fas ${hasSupercup ? 'fa-trophy' : 'fa-play'} text-[11px] shrink-0`} />
               <span className="truncate whitespace-nowrap">{primaryLabel}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenTactics}
-              className="min-h-[38px] px-3 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border border-black/[0.06] text-[11px] font-semibold transition cursor-pointer truncate max-w-[118px] shrink-0 whitespace-nowrap"
+              className="min-h-[44px] px-3.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border border-black/[0.06] text-[12px] font-semibold transition cursor-pointer truncate max-w-[126px] shrink-0 whitespace-nowrap"
               title="Change Tactical System"
             >
               {tactic}
             </button>
           </div>
 
+          {/* Mobile Opponent Scouting & Derby Heat Strip (matches desktop tactical intel) */}
+          <div
+            data-testid="overview-scouting-line-mobile"
+            className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] leading-snug text-[#525866]"
+          >
+            <span className="truncate">
+              <strong className="text-[#14161D]">Scout:</strong> {featuredOppPlaystyle.shortName} ·{' '}
+              Counter: <strong className="text-[#0F766E]">{featuredOppPlaystyle.bestCounterLabel}</strong>
+            </span>
+            {featuredDerby?.isDerby && (
+              <span
+                data-testid="overview-derby-tag-mobile"
+                className="font-bold text-[#C2410C] shrink-0 uppercase tracking-wide whitespace-nowrap text-[10.5px]"
+              >
+                {featuredDerby.derbyName}
+              </span>
+            )}
+          </div>
+
           {onSelectMatchdayCall && (
             <div className="mt-2 pt-2 border-t border-black/[0.06] flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 text-[10px] leading-tight">
+              <div className="flex items-center justify-between gap-2 text-[11px] leading-tight">
                 <span
                   className={`font-bold truncate ${
                     stakesContext.tone === 'derby' || stakesContext.tone === 'relegation'
@@ -894,7 +978,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               <div
                 role="group"
                 aria-label="Matchday Coaching Call"
-                className="grid grid-cols-4 gap-1"
+                className="grid grid-cols-4 gap-1.5"
               >
                 {MATCHDAY_CALL_LIST.map((callOpt) => {
                   const active = activeCallSpec.id === callOpt.id;
@@ -905,7 +989,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                       onClick={() => handleSelectMatchdayCall(callOpt.id)}
                       aria-pressed={active}
                       data-testid={`matchday-call-mobile-${callOpt.id}`}
-                      className={`min-h-[32px] px-1.5 rounded-full text-[10px] font-semibold transition cursor-pointer touch-manipulation truncate ${
+                      className={`min-h-[38px] px-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation truncate ${
                         active
                           ? 'bg-[#18191F] text-white'
                           : 'bg-[#F3F1EC] text-[#374151] hover:bg-[#E7E4DC]'
@@ -931,53 +1015,65 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       >
         {/* True 3D Three.js Orbitable Handball Arena Viewport */}
         <Arena3DViewport
-          arenaModel={arenaModel}
-          venueName={venueContext.venueName}
-          hostClubName={venueContext.hostClubName}
-          hostClubCode={venueContext.hostClubCode}
-          visitorClubName={venueContext.visitorClubName}
-          visitorClubCode={venueContext.visitorClubCode}
-          hostCountry={venueContext.hostCountry}
-          visitorCountry={venueContext.visitorCountry}
-          hostKit={venueContext.hostKit}
-          visitorKit={venueContext.visitorKit}
-          hostPrimaryHex={venueContext.hostPrimaryHex}
-          hostSecondaryHex={venueContext.hostSecondaryHex}
-          visitorPrimaryHex={venueContext.visitorPrimaryHex}
-          visitorSecondaryHex={venueContext.visitorSecondaryHex}
-          isHomeGame={effectiveVenueMode === 'home'}
-          venueMode={effectiveVenueMode}
-          cameraAzimuthOffsetRad={venueContext.cameraAzimuthOffsetRad}
+          arenaModel={vp.arenaModel}
+          venueName={vp.venueContext.venueName}
+          hostClubName={vp.venueContext.hostClubName}
+          hostClubCode={vp.venueContext.hostClubCode}
+          visitorClubName={vp.venueContext.visitorClubName}
+          visitorClubCode={vp.venueContext.visitorClubCode}
+          hostCountry={vp.venueContext.hostCountry}
+          visitorCountry={vp.venueContext.visitorCountry}
+          hostKit={vp.venueContext.hostKit}
+          visitorKit={vp.venueContext.visitorKit}
+          hostPrimaryHex={vp.venueContext.hostPrimaryHex}
+          hostSecondaryHex={vp.venueContext.hostSecondaryHex}
+          visitorPrimaryHex={vp.venueContext.visitorPrimaryHex}
+          visitorSecondaryHex={vp.venueContext.visitorSecondaryHex}
+          isHomeGame={vp.effectiveVenueMode === 'home'}
+          venueMode={vp.effectiveVenueMode}
+          cameraAzimuthOffsetRad={vp.venueContext.cameraAzimuthOffsetRad}
           cameraMode={camera}
-          orbitEnabled={!isSimulatingLive}
-          autoOrbit={autoOrbit && !isSimulatingLive}
+          orbitEnabled={effectiveOrbitEnabled}
+          autoOrbit={autoOrbit && effectiveOrbitEnabled}
           tactic={tactic}
           isEmptyInfrastructure={isEmptyInfrastructure}
           showCrowd={effectiveShowCrowd}
           isSimulatingLive={isSimulatingLive}
-          sponsors={effectiveVenueMode === 'home' ? activeSponsors : emptySponsors}
-          kitMakerLabel={effectiveVenueMode === 'home' ? activeKitMaker.displayName : undefined}
+          sponsors={vp.sponsors}
+          kitMakerLabel={vp.kitMakerLabel}
           scoreHome={scoreHome}
           scoreVisitor={scoreVisitor}
-          clubLogoUrl={
-            effectiveVenueMode === 'home'
-              ? club?.logo || analytics.clubLogo
-              : effectiveVenueMode === 'away'
-              ? analytics.featuredMatch.opponentLogo
-              : undefined
-          }
-          rafterBanners={effectiveVenueMode === 'home' ? rafterBanners : undefined}
-          retiredLegends={effectiveVenueMode === 'home' ? club?.retiredLegends : undefined}
-          matchdayRituals={effectiveVenueMode === 'home' ? club?.matchdayRituals : undefined}
+          clubLogoUrl={vp.clubLogoUrl}
+          rafterBanners={vp.rafterBanners}
+          retiredLegends={vp.retiredLegends}
+          matchdayRituals={vp.matchdayRituals}
           matchdayCall={activeCallSpec.id}
-          isDerby={Boolean(featuredDerby?.isDerby || stakesContext.isDerby)}
-          opponentPlaystyleId={featuredOppPlaystyle.id}
-          stakesBoost={Math.min(
-            0.65,
-            stakesContext.stakesIntensity + callModifiers.atmosphereBoost + (isRelegationFight ? 0.14 : 0)
-          )}
+          isDerby={vp.isDerby}
+          opponentPlaystyleId={vp.opponentPlaystyleId}
+          stakesBoost={vp.stakesBoost}
           paused={paused}
         />
+
+        {/* Mobile Touch-Scroll Guard Toggle (keeps vertical page scroll fluid until tapped) */}
+        {!isSimulatingLive && (
+          <button
+            type="button"
+            onClick={() => setMobileOrbitUnlocked((prev) => !prev)}
+            aria-pressed={mobileOrbitUnlocked}
+            aria-label={mobileOrbitUnlocked ? 'Lock 3D orbit to scroll page' : 'Unlock 3D orbit drag'}
+            className={`sm:hidden absolute bottom-2.5 right-2.5 z-20 min-h-[34px] px-3 rounded-full text-[11px] font-semibold shadow-[0_6px_18px_rgba(0,0,0,0.28)] border inline-flex items-center gap-1.5 cursor-pointer touch-manipulation transition ${
+              mobileOrbitUnlocked
+                ? 'bg-[#18191F] text-white border-white/25'
+                : 'bg-white text-[#14161D] border-black/10'
+            }`}
+          >
+            <i
+              aria-hidden="true"
+              className={`fas ${mobileOrbitUnlocked ? 'fa-lock' : 'fa-hand-pointer'} text-[10px]`}
+            />
+            <span>{mobileOrbitUnlocked ? 'Done' : 'Orbit 3D'}</span>
+          </button>
+        )}
 
         {/* INLINE CENTER-COURT LIVE SEASON SIMULATION */}
         {variant === 'matchday' && isSimulatingLive && onSimulationComplete && (
@@ -1436,7 +1532,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               onClick={() => setCamera(camBtn.id)}
               aria-label={`${camBtn.label} camera`}
               aria-pressed={camera === camBtn.id}
-              className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
+              className={`px-2 py-1.5 min-h-[38px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
                 camera === camBtn.id ? 'bg-[#18191F] text-white' : 'text-[#374151]'
               }`}
             >
@@ -1447,11 +1543,17 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             type="button"
             disabled={isSimulatingLive}
             onClick={() => {
-              if (!isSimulatingLive) setAutoOrbit((prev) => !prev);
+              if (!isSimulatingLive) {
+                setAutoOrbit((prev) => {
+                  const next = !prev;
+                  if (next && isTouchViewport) setMobileOrbitUnlocked(true);
+                  return next;
+                });
+              }
             }}
             aria-label={isSimulatingLive ? '3D Orbit Locked During Simulation' : 'Toggle 3D Auto-Orbit'}
             aria-pressed={!isSimulatingLive && autoOrbit}
-            className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
+            className={`px-2 py-1.5 min-h-[38px] min-w-[30px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
               isSimulatingLive
                 ? 'text-[#8A8F9D] cursor-not-allowed'
                 : autoOrbit
@@ -1459,7 +1561,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                 : 'text-[#525866] cursor-pointer'
             }`}
           >
-            <i className={`fas ${isSimulatingLive ? 'fa-lock' : 'fa-sync-alt'} text-[10px]`} />
+            <i className={`fas ${isSimulatingLive ? 'fa-lock' : 'fa-sync-alt'} text-[10.5px]`} />
           </button>
         </div>
 
@@ -1467,14 +1569,14 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           <button
             type="button"
             onClick={isEmptyInfrastructure ? handleCycleInfraCrowd : onOpenArena}
-            className="shrink-0 text-right leading-tight cursor-pointer touch-manipulation pl-1"
+            className="shrink-0 min-h-[38px] text-right leading-tight cursor-pointer touch-manipulation pl-0.5 inline-flex flex-col justify-center"
             aria-label={
               isEmptyInfrastructure
                 ? `Cycle venue crowd status`
                 : `Attendance ${arenaModel.attendance.toLocaleString()} (${arenaModel.utilizationPct}%)`
             }
           >
-            <span className="text-[9px] font-medium text-[#686D7B] block whitespace-nowrap">
+            <span className="text-[10px] font-medium text-[#525866] block whitespace-nowrap">
               {isEmptyInfrastructure ? 'Crowd' : `${arenaModel.utilizationPct}% Full`}
             </span>
             <span className="text-[11px] font-bold text-[#14161D] tabular-nums whitespace-nowrap">
