@@ -17,6 +17,7 @@ import {
 } from '../data/gameConstants';
 import { ClubLogo } from './ClubLogo';
 import { CompetitionLogo } from './CompetitionLogo';
+import { HandballSimLogo } from './HandballSimLogo';
 import { ModSelectionModal } from './ModSelectionModal';
 import { isRealDataModActive, getCustomDb, REALDATA_MOD_NAME } from '../utils/modManager';
 import { generateBoardRoadmap } from '../utils/roadmapManager';
@@ -433,7 +434,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       )}
                     </div>
                     <span
-                      className={`text-[11px] leading-none transition-colors ${
+                      className={`text-[10px] sm:text-[11px] leading-none transition-colors ${
                         isCurrent
                           ? 'text-[#14161D] font-semibold'
                           : 'text-[#525866] font-medium group-hover:text-[#14161D]'
@@ -467,180 +468,81 @@ export const Onboarding: React.FC<OnboardingProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-lg md:max-w-3xl mx-auto flex flex-col items-center pt-1 sm:pt-4 pb-4 font-sans text-[#14161D]"
+          className="relative w-full max-w-2xl mx-auto flex flex-col items-center justify-center font-sans text-[#14161D] px-1 sm:px-2"
         >
-          {/* Top Release / Changelog Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setModModalTab('changelog');
-              setShowModModal(true);
-            }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[36px] rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.07] shadow-[0_2px_10px_rgba(15,23,42,0.04)] text-xs text-[#525866] transition mx-auto mb-4 cursor-pointer active:scale-95 max-w-full"
-          >
-            <span className="text-[#DF642A] font-bold text-xs tracking-tight tabular-nums shrink-0">
-              v 3.1
-            </span>
-            <span aria-hidden="true" className="text-[#686D7B]">·</span>
-            <span className="text-[#14161D] font-medium text-xs truncate">
-              <span className="sm:hidden">Courtside Edition · 3D Arenas</span>
-              <span className="hidden sm:inline">Courtside Edition · Matchday Tactics &amp; 3D Arenas</span>
-            </span>
-            <i className="fas fa-chevron-right text-[10px] text-[#5C6270] shrink-0" />
-          </button>
+          {/* Centered Brand Logo */}
+          <HandballSimLogo className="w-16 h-16 sm:w-20 sm:h-20 rounded-[20px] sm:rounded-[24px] shadow-[0_14px_34px_rgba(223,100,42,0.22)] mb-5 sm:mb-6" />
 
-          {/* Main Title & Subtitle */}
-          <h1 className="text-3xl sm:text-4xl md:text-[44px] font-bold text-[#14161D] tracking-tight text-center text-balance leading-[1.08] mb-2.5">
+          {/* Main Title & Concise Tagline */}
+          <h1 className="text-[32px] sm:text-[46px] font-bold text-[#14161D] tracking-tight text-center text-balance leading-[1.06] mb-3">
             Handball Manager Sim
           </h1>
-          <p className="text-[#525866] text-sm sm:text-base font-normal text-center max-w-lg mx-auto leading-relaxed mb-4 px-2">
-            Lead a club over 35 seasons. Master tactics, scout talent, and build a European dynasty.
+          <p className="text-[#525866] text-sm sm:text-base font-normal text-center max-w-sm sm:max-w-md mx-auto leading-relaxed mb-8 sm:mb-10">
+            Lead a club across 35 seasons.
           </p>
 
-          {/* Compact World Summary Line */}
-          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 text-[11px] font-medium text-[#525866] mb-6 px-2">
-            <span className="inline-flex items-center gap-1.5">
-              <i className="fas fa-building-columns text-[#14161D] text-[10px]" />
-              <span className="tabular-nums">326+ Original Tier 1–2 Arenas</span>
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline text-black/20">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="fas fa-cube text-[#14161D] text-[10px]" />
-              <span>Live 3D Match Engine</span>
-            </span>
-            <span aria-hidden="true" className="hidden sm:inline text-black/20">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="fas fa-trophy text-[#B45309] text-[10px]" />
-              <span>35-Season Dynasty</span>
-            </span>
-          </div>
-
-          {/* Mode Selection Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5 w-full max-w-md md:max-w-2xl mx-auto mb-6 items-stretch">
-            {/* Card 1: Pick Any Club */}
+          {/* Direct Mode Entry Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 w-full max-w-[360px] sm:max-w-[600px] items-stretch">
+            {/* Pick a Team */}
             <button
               type="button"
-              onClick={() => setMode('standard')}
-              aria-pressed={mode === 'standard'}
-              className={`rounded-[24px] p-5 sm:p-6 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
-                mode === 'standard'
-                  ? 'border-[#18191F] ring-1 ring-[#18191F] shadow-[0_14px_34px_rgba(24,25,31,0.12)]'
-                  : 'border-black/[0.07] shadow-[0_6px_24px_rgba(15,23,42,0.04)] hover:border-black/[0.16]'
-              }`}
+              onClick={() => {
+                setMode('standard');
+                setStep(2);
+              }}
+              className="group rounded-[24px] p-6 sm:p-7 bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(15,23,42,0.05)] hover:border-[#18191F] hover:shadow-[0_16px_36px_rgba(24,25,31,0.12)] transition-all duration-200 cursor-pointer flex flex-row sm:flex-col items-center sm:text-center gap-4 sm:gap-0 text-left active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#18191F] min-h-[88px] sm:min-h-[192px] justify-start sm:justify-center"
             >
-              {mode === 'standard' && (
-                <span className="absolute top-4 right-4 text-[#18191F] text-[11px] font-semibold flex items-center gap-1">
-                  <i className="fas fa-circle-check text-[#DF642A] text-xs" />
-                  <span>Selected</span>
+              <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#18191F] text-white flex items-center justify-center shrink-0 sm:mb-4 transition-transform duration-200 group-hover:scale-105">
+                <i aria-hidden="true" className="fas fa-shield-halved text-base sm:text-lg" />
+              </span>
+              <span className="flex flex-col flex-1 sm:flex-none min-w-0">
+                <span className="text-lg sm:text-xl font-bold text-[#14161D] tracking-tight leading-tight">
+                  Pick a Team
                 </span>
-              )}
-              <span className="flex flex-col items-center w-full">
-                <span
-                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3 transition-colors ${
-                    mode === 'standard'
-                      ? 'bg-[#18191F] border-[#18191F] text-white'
-                      : 'bg-[#F5F4F0] border-black/[0.05] text-[#14161D]'
-                  }`}
-                >
-                  <i className="fas fa-shield-halved text-sm" />
-                </span>
-                <span className="text-base sm:text-lg font-bold text-[#14161D] tracking-tight mb-1.5">
-                  Pick Any Club
-                </span>
-                <span className="text-xs text-[#525866] font-normal leading-relaxed max-w-xs mb-4">
-                  Take command of any of the {clubsDb.length.toLocaleString()}+ clubs immediately.
+                <span className="text-xs sm:text-[13px] text-[#525866] leading-relaxed mt-1 sm:mt-1.5">
+                  Manage any of {clubsDb.length.toLocaleString()}+ clubs.
                 </span>
               </span>
-              <span className="flex items-center justify-center gap-1.5 text-[11px] text-[#525866] font-medium pt-3 border-t border-black/[0.05] w-full">
-                <i className="fas fa-globe text-[#5C6270] text-xs" />
-                <span className="tabular-nums">{clubsDb.length.toLocaleString()} clubs across Europe &amp; World</span>
+              <span aria-hidden="true" className="sm:hidden shrink-0 text-[#525866] group-hover:text-[#14161D] group-hover:translate-x-0.5 transition-all">
+                <i className="fas fa-arrow-right text-sm" />
               </span>
             </button>
 
-            {/* Card 2: Realistic Career */}
+            {/* Realistic */}
             <button
               type="button"
-              onClick={() => setMode('realistic')}
-              aria-pressed={mode === 'realistic'}
-              className={`rounded-[24px] p-5 sm:p-6 relative overflow-hidden transition-all duration-200 cursor-pointer flex flex-col items-center text-center justify-between active:scale-[0.99] bg-white border ${
-                mode === 'realistic'
-                  ? 'border-[#18191F] ring-1 ring-[#18191F] shadow-[0_14px_34px_rgba(24,25,31,0.12)]'
-                  : 'border-black/[0.07] shadow-[0_6px_24px_rgba(15,23,42,0.04)] hover:border-black/[0.16]'
-              }`}
+              onClick={() => {
+                setMode('realistic');
+                setStep(2);
+              }}
+              className="group rounded-[24px] p-6 sm:p-7 bg-white border border-black/[0.08] shadow-[0_8px_28px_rgba(15,23,42,0.05)] hover:border-[#18191F] hover:shadow-[0_16px_36px_rgba(24,25,31,0.12)] transition-all duration-200 cursor-pointer flex flex-row sm:flex-col items-center sm:text-center gap-4 sm:gap-0 text-left active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#18191F] min-h-[88px] sm:min-h-[192px] justify-start sm:justify-center"
             >
-              {mode === 'realistic' && (
-                <span className="absolute top-4 right-4 text-[#18191F] text-[11px] font-semibold flex items-center gap-1">
-                  <i className="fas fa-circle-check text-[#DF642A] text-xs" />
-                  <span>Selected</span>
+              <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#F5F4F0] border border-black/[0.06] text-[#14161D] group-hover:bg-[#18191F] group-hover:text-white group-hover:border-[#18191F] flex items-center justify-center shrink-0 sm:mb-4 transition-colors duration-200">
+                <i aria-hidden="true" className="fas fa-bolt text-base sm:text-lg" />
+              </span>
+              <span className="flex flex-col flex-1 sm:flex-none min-w-0">
+                <span className="text-lg sm:text-xl font-bold text-[#14161D] tracking-tight leading-tight">
+                  Realistic
                 </span>
-              )}
-              <span className="flex flex-col items-center w-full">
-                <span
-                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center mb-3 transition-colors ${
-                    mode === 'realistic'
-                      ? 'bg-[#18191F] border-[#18191F] text-white'
-                      : 'bg-[#F5F4F0] border-black/[0.05] text-[#14161D]'
-                  }`}
-                >
-                  <i className="fas fa-bolt text-sm" />
-                </span>
-                <span className="text-base sm:text-lg font-bold text-[#14161D] tracking-tight mb-1.5">
-                  Realistic Career
-                </span>
-                <span className="text-xs text-[#525866] font-normal leading-relaxed max-w-xs mb-4">
-                  Start in lower divisions with authentic job offers &amp; board pressure.
+                <span className="text-xs sm:text-[13px] text-[#525866] leading-relaxed mt-1 sm:mt-1.5">
+                  Climb up from lower-tier offers.
                 </span>
               </span>
-              <span className="flex items-center justify-center gap-1.5 text-[11px] text-[#525866] font-medium pt-3 border-t border-black/[0.05] w-full">
-                <i className="fas fa-briefcase text-[#5C6270] text-xs" />
-                <span>Lower-tier &amp; grassroots offers</span>
+              <span aria-hidden="true" className="sm:hidden shrink-0 text-[#525866] group-hover:text-[#14161D] group-hover:translate-x-0.5 transition-all">
+                <i className="fas fa-arrow-right text-sm" />
               </span>
             </button>
           </div>
 
-          {/* Action CTA: Continue button + Leaderboard link */}
-          <div className="flex flex-col items-center w-full">
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="w-full max-w-[300px] sm:max-w-[268px] min-h-[48px] py-3.5 px-8 rounded-full bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold text-sm shadow-[0_8px_22px_rgba(24,25,31,0.18)] transition-all duration-200 active:scale-95 cursor-pointer flex items-center justify-center gap-2"
-            >
-              <span>Get Started</span>
-              <span aria-hidden="true">→</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onShowLeaderboard}
-              className="flex items-center justify-center gap-1.5 text-xs font-semibold text-[#525866] hover:text-[#14161D] transition duration-150 cursor-pointer mt-3 min-h-[40px] px-4"
-            >
-              <i className="fas fa-trophy text-[#B45309] text-xs" />
-              <span>View Global Leaderboard</span>
-            </button>
-
-            <div className="flex flex-wrap items-center justify-center gap-2.5 text-[11px] text-[#525866] mt-6 pt-4 border-t border-black/[0.06] w-full max-w-md">
-              <span>Also play:</span>
-              <a
-                href="https://footballmanagersim.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#14161D] hover:text-[#DF642A] font-semibold transition inline-flex items-center gap-1"
-              >
-                <span>Football Manager Sim</span>
-                <i aria-hidden="true" className="fas fa-arrow-up-right-from-square text-[10px] opacity-80" />
-              </a>
-              <span aria-hidden="true">·</span>
-              <a
-                href="https://basketballmanagersim.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#14161D] hover:text-[#DF642A] font-semibold transition inline-flex items-center gap-1"
-              >
-                <span>Basketball Manager Sim</span>
-                <i aria-hidden="true" className="fas fa-arrow-up-right-from-square text-[10px] opacity-80" />
-              </a>
-            </div>
-          </div>
+          {/* Leaderboard CTA */}
+          <button
+            type="button"
+            onClick={onShowLeaderboard}
+            className="mt-7 sm:mt-8 min-h-[46px] px-7 rounded-full bg-white hover:bg-[#F7F6F2] border border-black/[0.08] shadow-[0_4px_14px_rgba(15,23,42,0.04)] text-sm font-semibold text-[#14161D] transition-all duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#18191F] inline-flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <i aria-hidden="true" className="fas fa-trophy text-[#B45309] text-xs" />
+            <span>Leaderboard</span>
+          </button>
         </motion.div>
       )}
 
@@ -780,7 +682,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                           key={`era-${presetYear}`}
                           type="button"
                           onClick={() => setStartYear(presetYear)}
-                          className={`px-2.5 py-1 min-h-[30px] rounded-full text-[11px] font-semibold tabular-nums transition cursor-pointer ${
+                          className={`px-3 py-1 min-h-[34px] rounded-full text-[11px] font-semibold tabular-nums transition cursor-pointer ${
                             startYear === presetYear
                               ? 'bg-[#18191F] text-white'
                               : 'bg-white text-[#525866] border border-black/[0.07] hover:text-[#14161D]'
@@ -795,11 +697,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               </div>
 
               {/* Status Note */}
-              <div className="mt-6 pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-xs text-[#525866]">
-                <span className="flex items-center gap-1.5">
-                  <i className="fas fa-shield text-[10px] text-[#5C6270]" />
-                  <span>Credential Status</span>
-                </span>
+              <div className="mt-5 pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-xs text-[#525866]">
+                <span>Credential Status</span>
                 <span className="text-[#14161D] font-semibold">Free Agent · Ready</span>
               </div>
             </div>
@@ -1045,12 +944,13 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                     </p>
                   </div>
 
-                  {/* Engine Rate Metadata */}
-                  <div className="flex items-center gap-2 pt-2.5 border-t border-black/[0.06] text-[11px] font-medium text-[#525866] w-full">
-                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-black/[0.06] tabular-nums">
+                  {/* Engine Rate Metadata (Unboxed inline) */}
+                  <div className="flex items-center gap-2 pt-2.5 border-t border-black/[0.06] text-xs font-medium text-[#525866] w-full tabular-nums">
+                    <span>
                       Attack <strong className="text-[#15803D] font-semibold">{gfText}</strong>
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-black/[0.06] tabular-nums">
+                    <span aria-hidden="true" className="text-black/20">·</span>
+                    <span>
                       Conceded <strong className="text-[#0369A1] font-semibold">{gaText}</strong>
                     </span>
                   </div>
@@ -1121,27 +1021,28 @@ export const Onboarding: React.FC<OnboardingProps> = ({
             </p>
 
             {/* Active Database Switcher */}
-            <div className="flex items-center justify-center gap-2 mt-3.5">
+            <div className="flex items-center justify-center mt-3.5">
               <button
                 type="button"
                 onClick={() => {
                   setModModalTab('mods');
                   setShowModModal(true);
                 }}
-                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition border cursor-pointer active:scale-95 ${
+                className={`inline-flex items-center gap-1.5 sm:gap-2 px-3.5 py-2 min-h-[36px] rounded-full text-xs font-semibold transition border cursor-pointer active:scale-95 whitespace-nowrap max-w-full ${
                   isModActive
                     ? 'bg-[#FFF8F4] border-[#DF642A]/30 text-[#C2410C] hover:bg-[#FFF0E6]'
                     : 'bg-[#F5F4F0] border-black/[0.06] text-[#14161D] hover:bg-[#ECE9E1]'
                 }`}
               >
-                <i className={`fas ${isModActive ? 'fa-shield-halved text-[#DF642A]' : 'fa-database text-[#686D7B]'} text-xs`} />
-                <span>{activeModName || 'Standard Database'}</span>
-                <span aria-hidden="true" className="text-[#686D7B]">·</span>
-                <span className={isModActive ? 'text-[#15803D]' : 'text-[#525866]'}>
+                <i className={`fas ${isModActive ? 'fa-shield-halved text-[#DF642A]' : 'fa-database text-[#686D7B]'} text-xs shrink-0`} />
+                <span className="sm:hidden">{isModActive ? 'Mod Active' : 'Standard DB'}</span>
+                <span className="hidden sm:inline">{activeModName || 'Standard Database'}</span>
+                <span aria-hidden="true" className="hidden sm:inline text-[#686D7B]">·</span>
+                <span className={`hidden sm:inline ${isModActive ? 'text-[#15803D]' : 'text-[#525866]'}`}>
                   {isModActive ? 'Mod Active' : 'Default'}
                 </span>
                 <span aria-hidden="true" className="text-[#686D7B]">·</span>
-                <span className="text-[#525866] font-medium tabular-nums">{clubsDb.length} Clubs</span>
+                <span className="text-[#525866] font-medium tabular-nums shrink-0">{clubsDb.length} Clubs</span>
               </button>
             </div>
           </div>
@@ -1158,7 +1059,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   aria-label="Search club or city"
-                  placeholder={t('Search club or city... (e.g. Kiel, Magdeburg)', 'Verein oder Stadt suchen... (z.B. Kiel)')}
+                  placeholder={t('Search club or city...', 'Verein oder Stadt suchen...')}
                   className="w-full min-h-[44px] bg-[#F5F4F0] hover:bg-[#F0EEE8] focus:bg-white text-[#14161D] font-medium text-sm sm:text-xs pl-10 pr-10 py-2.5 rounded-full border border-black/[0.08] outline-none transition focus:border-[#18191F] placeholder-[#5C6270]"
                 />
                 {searchQuery && (
@@ -1374,16 +1275,14 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                       )}
                     </div>
 
-                    {/* 2-Column Metric Grid */}
-                    <div className="mt-2.5 pt-2.5 border-t border-black/[0.06] grid grid-cols-2 gap-1.5 text-[11px] font-medium w-full">
-                      <div className="bg-white border border-black/[0.05] rounded-xl p-1.5 px-2.5 flex items-center gap-1.5 text-[#3E4452] tabular-nums">
-                        <i className="fas fa-users text-[#DF642A] text-[10px]" />
-                        <span className="truncate">{c.stadium ? `${formatNum(c.stadium)} Seats` : 'Arena'}</span>
-                      </div>
-                      <div className="bg-white border border-black/[0.05] rounded-xl p-1.5 px-2.5 flex items-center gap-1.5 text-[#15803D] font-semibold tabular-nums">
-                        <i className="fas fa-coins text-[#B45309] text-[10px]" />
-                        <span className="truncate">{formatMoney(startingBudget)}</span>
-                      </div>
+                    {/* Clean Inline Metrics (No nested boxes) */}
+                    <div className="mt-2.5 pt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2 text-xs font-medium w-full tabular-nums">
+                      <span className="text-[#525866] truncate">
+                        {c.stadium ? `${formatNum(c.stadium)} seats` : 'Arena'}
+                      </span>
+                      <span className="text-[#15803D] font-semibold truncate">
+                        {formatMoney(startingBudget)}
+                      </span>
                     </div>
 
                     {/* Sign Contract CTA bar */}
@@ -1474,15 +1373,15 @@ export const Onboarding: React.FC<OnboardingProps> = ({
                     Welcome to {selectedClub.name}, Coach {managerName.trim().toUpperCase() || 'COACH'}
                   </h1>
 
-                  <div className="text-xs text-[#525866] font-normal mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="text-xs text-[#525866] font-normal mt-1.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-2 gap-y-0.5 sm:gap-y-1">
                     <span className="text-[#14161D] font-semibold">
                       Division: {leagueInfo?.name || `Tier ${selectedClub.tier}`} (Tier {selectedClub.tier})
                     </span>
-                    <span aria-hidden="true" className="text-[#686D7B]">·</span>
+                    <span aria-hidden="true" className="hidden sm:inline text-[#686D7B]">·</span>
                     <span>
                       Home Arena: <span className="text-[#14161D] font-medium">{homeArena}</span> (<span className="tabular-nums">{stadiumCap.toLocaleString()}</span> Seats)
                     </span>
-                    <span aria-hidden="true" className="text-[#686D7B]">·</span>
+                    <span aria-hidden="true" className="hidden sm:inline text-[#686D7B]">·</span>
                     <span>
                       Era: <span className="text-[#14161D] font-semibold tabular-nums">{safeStartYear}</span>
                     </span>

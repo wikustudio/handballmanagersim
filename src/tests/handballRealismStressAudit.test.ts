@@ -283,8 +283,12 @@ const onboardingSrc = fs.readFileSync(path.resolve('./src/components/Onboarding.
 const modModalSrc = fs.readFileSync(path.resolve('./src/components/ModSelectionModal.tsx'), 'utf-8');
 const aboutSrc = fs.readFileSync(path.resolve('./src/components/AboutPage.tsx'), 'utf-8');
 
-assert(onboardingSrc.includes('v 3.1'), 'Onboarding.tsx must display v 3.1 badge');
-assert(onboardingSrc.includes('Courtside Edition'), 'Onboarding.tsx must display Courtside Edition release title');
+assert(
+  onboardingSrc.includes('Pick a Team') &&
+    onboardingSrc.includes('Realistic') &&
+    onboardingSrc.includes('Leaderboard'),
+  'Onboarding.tsx must expose clean landing actions (Pick a Team, Realistic, Leaderboard)'
+);
 assert(aboutSrc.includes('v 3.1 Courtside Edition') && aboutSrc.includes('Version 3.1'), 'AboutPage.tsx must display v3.1');
 
 assert(

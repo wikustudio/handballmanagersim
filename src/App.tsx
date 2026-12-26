@@ -1,10 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useGameStore } from './store/useGameStore';
 import { Onboarding } from './components/Onboarding';
-import { Dashboard } from './components/Dashboard';
-import { CareerSummary } from './components/CareerSummary';
 import { Header } from './components/Header';
-import { AboutPage } from './components/AboutPage';
 import { AnimatePresence } from 'motion/react';
 import { ALL_CLUBS } from './data/clubsData';
 import { MAX_SEASONS, getLeagueInfo, getMaxTier, getStartingBudget, isReserveClub } from './data/gameConstants';
@@ -13,15 +10,19 @@ import { Language, ViewMode, UniverseMovement } from './types';
 import { syncOfflineScores, fetchHighscores, calculateLiveScore, getReconciledTrophies } from './utils/leaderboard';
 import { trackEvent } from './utils/analytics';
 import { ToastContainer } from './components/ToastContainer';
-import { LeaderboardModal } from './components/LeaderboardModal';
-import { ModSelectionModal } from './components/ModSelectionModal';
 import { ConsentBanner } from './components/ConsentBanner';
 import { Globe } from 'lucide-react';
 import { getActiveClubs, isRealDataModActive, getCustomDb, mergeClubWithWorldState } from './utils/modManager';
 import { preloadClubAssets } from './utils/assetPreloader';
 import { initCrashReporter } from './utils/crashReporter';
 import { SEO } from './components/SEO';
-import { CourtsideNavTab } from './components/CourtsideWorkspace';
+import type { CourtsideNavTab } from './components/CourtsideWorkspace';
+
+const Dashboard = React.lazy(() => import('./components/Dashboard').then((m) => ({ default: m.Dashboard })));
+const CareerSummary = React.lazy(() => import('./components/CareerSummary').then((m) => ({ default: m.CareerSummary })));
+const AboutPage = React.lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })));
+const LeaderboardModal = React.lazy(() => import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })));
+const ModSelectionModal = React.lazy(() => import('./components/ModSelectionModal').then((m) => ({ default: m.ModSelectionModal })));
 import { resolveSeasonHistoryOutcome, scopeMovementsToYear } from './utils/seasonHistoryOutcome';
 
 const serializeTrophiesKey = (t?: any): string => {
@@ -838,18 +839,20 @@ export default function App() {
       />
       
       {viewMode === 'about' ? (
-        <AboutPage
-          lang={lang}
-          clubsDb={clubsDb}
-          isCourtside={isCourtsideActive}
-          onStartCareer={() => setViewMode('game')}
-        />
+        <Suspense fallback={<div className="w-full flex-1 min-h-[400px]" />}>
+          <AboutPage
+            lang={lang}
+            clubsDb={clubsDb}
+            isCourtside={isCourtsideActive}
+            onStartCareer={() => setViewMode('game')}
+          />
+        </Suspense>
       ) : (
         <>
           {!isReadyToRender ? (
             <div className="w-full flex-1 flex items-center justify-center min-h-[400px]" />
           ) : !hasActiveCareer ? (
-            <div className="w-full max-w-full overflow-x-hidden flex-1 flex flex-col items-center justify-start pt-3.5 sm:pt-6 pb-8 px-4 sm:px-6">
+            <div className="w-full max-w-full overflow-x-hidden flex-1 flex flex-col items-center justify-center py-8 sm:py-14 px-5 sm:px-8">
               <Onboarding 
                  key={resetKey}
                  lang={lang} 
@@ -860,28 +863,32 @@ export default function App() {
                />
             </div>
           ) : isCareerSummaryScreen ? (
-            <CareerSummary 
-               state={state} 
-               lang={lang} 
-               onReset={handleReset} 
-               onContinueEndless={handleContinueEndless}
-              onShowLeaderboard={fetchGlobalHighscores}
-            />
+            <Suspense fallback={<div className="w-full flex-1 min-h-[400px]" />}>
+              <CareerSummary 
+                 state={state} 
+                 lang={lang} 
+                 onReset={handleReset} 
+                 onContinueEndless={handleContinueEndless}
+                onShowLeaderboard={fetchGlobalHighscores}
+              />
+            </Suspense>
           ) : (
             <main
               className={`px-4 sm:px-6 pt-3.5 sm:pt-4 ${
                 isCourtsideActive ? 'pb-4 md:pb-6' : 'pb-36 sm:pb-4'
               } w-full max-w-[1440px] mx-auto overflow-x-hidden`}
             >
-              <Dashboard
-                state={state}
-                lang={lang}
-                activeTab={courtsideTab}
-                onSelectTab={(tab) => {
-                  setCourtsideTab(tab);
-                  trackEvent('workspace_tab_viewed', { tab });
-                }}
-              />
+              <Suspense fallback={<div className="w-full min-h-[520px] flex items-center justify-center text-sm text-[#686D7B]">Loading club workspace…</div>}>
+                <Dashboard
+                  state={state}
+                  lang={lang}
+                  activeTab={courtsideTab}
+                  onSelectTab={(tab) => {
+                    setCourtsideTab(tab);
+                    trackEvent('workspace_tab_viewed', { tab });
+                  }}
+                />
+              </Suspense>
             </main>
           )}
         </>
@@ -893,9 +900,10 @@ export default function App() {
       />
 
       {/* HighscoreModal */}
-      <AnimatePresence>
-        {showHighscoresModal && (
-          <LeaderboardModal
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {showHighscoresModal && (
+            <LeaderboardModal
             state={state}
             lang={lang}
             isCourtside={isCourtsideActive}
@@ -972,7 +980,8 @@ export default function App() {
             }}
           />
         )}
-      </AnimatePresence>
+        </AnimatePresence>
+      </Suspense>
     </div>
   );
 }

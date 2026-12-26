@@ -42,7 +42,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
     const current = getStoredConsent();
     setConsent(current);
     if (current.status === 'unconfigured') {
-      const timer = setTimeout(() => setIsOpen(true), 350);
+      const timer = setTimeout(() => setIsOpen(true), 2200);
       return () => clearTimeout(timer);
     }
   }, []);
@@ -118,8 +118,8 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
         {isOpen && (
           /* Compact non-takeover bottom floating pop up */
           <div
-            className={`fixed left-4 right-4 sm:right-auto sm:left-5 z-[10060] sm:w-[440px] max-w-full pointer-events-auto ${
-              hasBottomDock ? 'bottom-[76px] md:bottom-5' : 'bottom-4 sm:bottom-5'
+            className={`fixed left-3 right-3 sm:right-auto sm:left-5 z-[10060] sm:w-[440px] max-w-full pointer-events-auto ${
+              hasBottomDock ? 'bottom-[74px] md:bottom-5' : 'bottom-3 sm:bottom-5'
             }`}
           >
             <motion.div
@@ -129,34 +129,84 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
               transition={{ type: 'spring', damping: 25, stiffness: 350 }}
               role="region"
               aria-label="Privacy & Performance Preferences"
-              className={`rounded-[18px] sm:rounded-[22px] p-3 sm:p-5 relative overflow-hidden ${
+              className={`rounded-2xl sm:rounded-[22px] px-3 py-2 sm:p-5 relative overflow-hidden ${
                 isCourtside
-                  ? 'bg-white border border-black/[0.08] shadow-[0_18px_45px_rgba(15,23,42,0.16)] text-[#14161D]'
+                  ? 'bg-white/98 border border-black/[0.08] shadow-[0_12px_32px_rgba(15,23,42,0.14)] text-[#14161D]'
                   : 'bg-[#12131b]/95 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.85)] text-zinc-200'
               }`}
             >
-              {/* VIEW 1: Main Compact Pop-Up */}
+              {/* VIEW 1: Slim single-bar on mobile, full compact card on sm+ */}
               {viewMode === 'main' && (
-                <div className="space-y-1.5 sm:space-y-2.5">
-                  {/* Top Bar: Label on Left, Close on Right */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[11px] font-semibold tracking-wide ${
-                        isCourtside ? 'text-[#525866]' : 'text-white/80 uppercase font-black tracking-wider text-[10px]'
-                      }`}
-                    >
-                      Privacy &amp; Cookies
-                    </span>
-                    <div className="flex items-center gap-2.5">
+                <>
+                  {/* Mobile slim bar */}
+                  <div className="flex sm:hidden items-center justify-between gap-2 min-h-[38px]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`text-[11px] font-semibold truncate ${
+                          isCourtside ? 'text-[#14161D]' : 'text-white'
+                        }`}
+                      >
+                        Cookies
+                      </span>
                       <button
                         type="button"
                         onClick={handleOpenCustomize}
-                        className={`sm:hidden text-[11px] transition cursor-pointer font-medium underline underline-offset-2 ${
+                        className={`text-[11px] underline underline-offset-2 shrink-0 cursor-pointer ${
                           isCourtside ? 'text-[#525866] hover:text-[#14161D]' : 'text-zinc-300 hover:text-white'
                         }`}
                       >
-                        Customize
+                        Settings
                       </button>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleRejectNonEssential}
+                        className={`min-h-[34px] px-2.5 rounded-full border text-[11px] font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                          isCourtside
+                            ? 'bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border-black/[0.06]'
+                            : 'bg-white/10 hover:bg-white/15 text-zinc-200 border-white/15'
+                        }`}
+                      >
+                        Essential
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleAcceptAll}
+                        className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-3 rounded-full text-[11px] font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                          isCourtside
+                            ? 'bg-[#18191F] hover:bg-[#2A2D37] text-white'
+                            : 'bg-white hover:bg-zinc-200 text-black font-bold'
+                        }`}
+                      >
+                        <Check className="w-3 h-3 stroke-[2.5]" />
+                        <span>Accept</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        aria-label="Close"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition border cursor-pointer shrink-0 ${
+                          isCourtside
+                            ? 'bg-[#F5F4F0] hover:bg-[#E7E4DC] text-[#525866] border-black/[0.06]'
+                            : 'bg-white/5 hover:bg-white/10 text-zinc-400 border-white/10'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Desktop/Tablet compact pop-up */}
+                  <div className="hidden sm:block space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[11px] font-semibold tracking-wide ${
+                          isCourtside ? 'text-[#525866]' : 'text-white/80 uppercase font-black tracking-wider text-[10px]'
+                        }`}
+                      >
+                        Privacy &amp; Cookies
+                      </span>
                       <button
                         type="button"
                         onClick={handleClose}
@@ -170,88 +220,78 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
 
-                  {/* Heading (full on sm+, compact inline copy on mobile to stay under sticky height cap) */}
-                  <h3
-                    className={`hidden sm:block text-base font-bold tracking-tight leading-snug ${
-                      isCourtside ? 'text-[#14161D]' : 'font-black text-white'
-                    }`}
-                  >
-                    Transparency &amp; Analytics
-                  </h3>
-
-                  {/* Body Text */}
-                  <p
-                    className={`text-[11px] sm:text-[12px] leading-snug sm:leading-relaxed font-normal ${
-                      isCourtside ? 'text-[#525866]' : 'text-[11px] text-zinc-300'
-                    }`}
-                  >
-                    <span className="sm:hidden">
-                      Optional anonymous analytics only activate with your consent.
-                    </span>
-                    <span className="hidden sm:inline">
-                      We use anonymous analytics to understand visitor engagement with Handball Manager Sim and optimize site performance. In accordance with GDPR, tracking activates only with your consent.
-                    </span>
-                  </p>
-
-                  {/* Bottom Action Row */}
-                  <div className="pt-0.5 sm:pt-1 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-2.5">
-                    {/* Left: Pill Buttons */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAcceptAll}
-                        className={`flex-1 sm:flex-initial min-h-[38px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full text-xs transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                          isCourtside
-                            ? 'bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold shadow-xs'
-                            : 'bg-white hover:bg-zinc-200 text-black font-extrabold text-[11px] shadow'
-                        }`}
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        <span>Accept All</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleRejectNonEssential}
-                        className={`flex-1 sm:flex-initial min-h-[38px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-full border text-xs transition active:scale-95 cursor-pointer text-center whitespace-nowrap ${
-                          isCourtside
-                            ? 'bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border-black/[0.06] font-semibold'
-                            : 'bg-white/10 hover:bg-white/15 text-zinc-200 border-white/15 font-bold text-[11px]'
-                        }`}
-                      >
-                        Essential Only
-                      </button>
-                    </div>
-
-                    {/* Right: Text Links (desktop/tablet; Customize is in top row on mobile) */}
-                    <div
-                      className={`hidden sm:flex items-center justify-end gap-3 text-[11px] shrink-0 ${
-                        isCourtside ? 'text-[#525866]' : 'text-zinc-300'
+                    <h3
+                      className={`text-base font-bold tracking-tight leading-snug ${
+                        isCourtside ? 'text-[#14161D]' : 'font-black text-white'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={handleOpenCustomize}
-                        className={`transition cursor-pointer font-medium underline underline-offset-2 ${
-                          isCourtside ? 'hover:text-[#14161D]' : 'hover:text-white'
+                      Transparency &amp; Analytics
+                    </h3>
+
+                    <p
+                      className={`text-[12px] leading-relaxed font-normal ${
+                        isCourtside ? 'text-[#525866]' : 'text-[11px] text-zinc-300'
+                      }`}
+                    >
+                      We use anonymous analytics to understand visitor engagement with Handball Manager Sim and optimize site performance. In accordance with GDPR, tracking activates only with your consent.
+                    </p>
+
+                    <div className="pt-1 flex flex-row items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleAcceptAll}
+                          className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                            isCourtside
+                              ? 'bg-[#18191F] hover:bg-[#2A2D37] text-white font-semibold shadow-xs'
+                              : 'bg-white hover:bg-zinc-200 text-black font-extrabold text-[11px] shadow'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>Accept All</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleRejectNonEssential}
+                          className={`px-3.5 py-2 rounded-full border text-xs transition active:scale-95 cursor-pointer text-center whitespace-nowrap ${
+                            isCourtside
+                              ? 'bg-[#F3F1EC] hover:bg-[#E7E4DC] text-[#14161D] border-black/[0.06] font-semibold'
+                              : 'bg-white/10 hover:bg-white/15 text-zinc-200 border-white/15 font-bold text-[11px]'
+                          }`}
+                        >
+                          Essential Only
+                        </button>
+                      </div>
+
+                      <div
+                        className={`flex items-center justify-end gap-3 text-[11px] shrink-0 ${
+                          isCourtside ? 'text-[#525866]' : 'text-zinc-300'
                         }`}
                       >
-                        Customize
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setViewMode('notice')}
-                        className={`transition cursor-pointer font-medium underline underline-offset-2 ${
-                          isCourtside ? 'hover:text-[#14161D]' : 'hover:text-white'
-                        }`}
-                      >
-                        Privacy Notice
-                      </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenCustomize}
+                          className={`transition cursor-pointer font-medium underline underline-offset-2 ${
+                            isCourtside ? 'hover:text-[#14161D]' : 'hover:text-white'
+                          }`}
+                        >
+                          Customize
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('notice')}
+                          className={`transition cursor-pointer font-medium underline underline-offset-2 ${
+                            isCourtside ? 'hover:text-[#14161D]' : 'hover:text-white'
+                          }`}
+                        >
+                          Privacy Notice
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </>
               )}
 
               {/* VIEW 2: Granular Customize Settings */}

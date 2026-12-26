@@ -18,13 +18,18 @@ import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import { useModalScrollLock } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
 import { CompetitionLogo } from './CompetitionLogo';
-import { Arena3DViewport, ArenaCameraMode } from './Arena3DViewport';
+import type { ArenaCameraMode } from './Arena3DViewport';
+
+const Arena3DViewport = React.lazy(() =>
+  import('./Arena3DViewport').then((m) => ({ default: m.Arena3DViewport }))
+);
 import { buildArenaArchitectureModel } from '../utils/arenaArchitecture';
 import { resolveArenaColorScheme } from '../utils/courtsideStats';
 import { resolveKeyMatchArenaContext } from '../utils/keyMatchVenue';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
 import { evaluateClubAtmosphereOvr } from '../utils/clubAtmosphereOvr';
 import { hexToRgba, resolveMatchBroadcastTheme } from '../utils/broadcastBranding';
+import { classifyCupMatchupTone, resolveMultiSeasonFeud } from '../utils/rivalryNarrative';
 import {
   computeFinal4SundayFatigue,
   findAlumniReunion,
@@ -440,6 +445,19 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     [clubs, matchData.opponentName]
   );
 
+  const multiSeasonFeud = useMemo(() => {
+    const store = useGameStore.getState();
+    return resolveMultiSeasonFeud({
+      clubName: playerClub?.name || matchData.playerClubName,
+      opponentName: matchData.opponentName,
+      history: store.history,
+      universeMovements: store.universeMovements,
+      rivalClubName,
+      isDerby: Boolean(matchData.isRivalClash || derbyInfo?.isDerby),
+      currentYear: store.year,
+    });
+  }, [playerClub?.name, matchData.playerClubName, matchData.opponentName, matchData.isRivalClash, derbyInfo?.isDerby, rivalClubName]);
+
   const oppNarrativeTag = useMemo(() => {
     const oppName = matchData.opponentName;
     const worldClub = worldClubs && oppName ? Object.values(worldClubs).find((c: any) => c.name === oppName) : null;
@@ -450,17 +468,23 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
     if (isNemesis) {
       return { text: '🚨 INVESTOR-BACKED NEMESIS', className: 'bg-rose-500/20 text-rose-300 border-rose-500/40 shadow-[0_0_12px_rgba(244,63,94,0.3)]' };
     }
+    if (multiSeasonFeud && multiSeasonFeud.heat === 'blood_feud') {
+      return { text: `⚔️ ${multiSeasonFeud.badgeLabel}`, className: 'bg-rose-500/20 text-rose-200 border-rose-500/40' };
+    }
     if (isCinderella) {
       return { text: '✨ CINDERELLA GIANT-KILLERS', className: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.3)]' };
     }
     if (derbyInfo?.isDerby) {
       return { text: `🔥 ${derbyInfo.derbyName.toUpperCase()}`, className: 'bg-orange-500/20 text-orange-300 border-orange-500/40 shadow-[0_0_12px_rgba(249,115,22,0.3)]' };
     }
+    if (multiSeasonFeud && multiSeasonFeud.heat === 'heated') {
+      return { text: `⚔️ ${multiSeasonFeud.badgeLabel}`, className: 'bg-amber-500/20 text-amber-200 border-amber-500/40' };
+    }
     if (isDerby) {
       return { text: '🔥 FIERCE DERBY', className: 'bg-orange-500/20 text-orange-300 border-orange-500/40 shadow-[0_0_12px_rgba(249,115,22,0.3)]' };
     }
     return null;
-  }, [matchData.opponentName, matchData.isRivalClash, worldClubs, oppClub, rivalClubName, derbyInfo]);
+  }, [matchData.opponentName, matchData.isRivalClash, worldClubs, oppClub, rivalClubName, derbyInfo, multiSeasonFeud]);
 
   // Check if this match is Decision Day
   const isDecisionDay = useMemo(() => {
@@ -1697,7 +1721,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   };
 
   return (
-    <div data-broadcast-dark="true" className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-xl animate-fade-in">
+    <div role="dialog" aria-modal="true" data-broadcast-dark="true" className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-xl animate-fade-in">
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -1952,10 +1976,15 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-lg mb-1.5"
                     fallbackClassName="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center font-black text-xl text-white mb-1.5"
                   />
-                  <div className={`text-3xl sm:text-4xl font-black tabular-nums tracking-tight ${getOvrColor(Math.min(100, matchData.playerOvr), 70)}`}>
-                    {Math.min(100, matchData.playerOvr)}
+                  <div className="flex flex-col items-center leading-none">
+                    <div className={`text-3xl sm:text-4xl font-black tabular-nums tracking-tight ${getOvrColor(Math.min(100, matchData.playerOvr), 70)}`}>
+                      {Math.min(100, matchData.playerOvr)}
+                    </div>
+                    <span className="text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-zinc-400 mt-1">
+                      OVR
+                    </span>
                   </div>
-                  <div className="text-white font-bold text-xs sm:text-sm tracking-tight truncate max-w-full mt-0.5">
+                  <div className="text-white font-bold text-xs sm:text-sm tracking-tight truncate max-w-full mt-1">
                     {matchData.playerClubName}
                   </div>
                   <div className="text-[10px] text-zinc-400 uppercase font-mono tracking-wider">
@@ -1978,10 +2007,15 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     className="w-14 h-14 sm:w-16 sm:h-16 object-contain drop-shadow-lg mb-1.5"
                     fallbackClassName="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center font-black text-xl text-white mb-1.5"
                   />
-                  <div className={`text-3xl sm:text-4xl font-black tabular-nums tracking-tight ${getOvrColor(Math.min(100, matchData.opponentOvr), 70)}`}>
-                    {Math.min(100, matchData.opponentOvr)}
+                  <div className="flex flex-col items-center leading-none">
+                    <div className={`text-3xl sm:text-4xl font-black tabular-nums tracking-tight ${getOvrColor(Math.min(100, matchData.opponentOvr), 70)}`}>
+                      {Math.min(100, matchData.opponentOvr)}
+                    </div>
+                    <span className="text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-zinc-400 mt-1">
+                      OVR
+                    </span>
                   </div>
-                  <div className="text-white font-bold text-xs sm:text-sm tracking-tight truncate max-w-full mt-0.5">
+                  <div className="text-white font-bold text-xs sm:text-sm tracking-tight truncate max-w-full mt-1">
                     {matchData.opponentName}
                   </div>
                   <div className="text-[10px] text-zinc-400 uppercase font-mono tracking-wider">
@@ -2123,12 +2157,44 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
               <span className="text-zinc-400 text-[11px] font-medium">Gameplan Approach</span>
             </div>
 
-            {/* Cinderella Cup Factor Banner */}
-            {isCupMatch && ((matchData.playerOvr || 75) < (matchData.opponentOvr || 75) - 3) && (
-              <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/35 flex items-center gap-2.5 text-xs text-purple-200">
-                <i className="fas fa-sparkles text-purple-400 text-xs shrink-0" />
+            {/* Calibrated Cup Matchup Factor Banner */}
+            {(() => {
+              const cupTone = classifyCupMatchupTone({
+                isCupMatch,
+                playerOvr: matchData.playerOvr || 75,
+                opponentOvr: matchData.opponentOvr || 75,
+                playerTier: playerClub?.tier,
+                opponentTier: oppClub?.tier,
+              });
+              if (cupTone === 'cinderella') {
+                return (
+                  <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/35 flex items-center gap-2.5 text-xs text-purple-200">
+                    <i className="fas fa-sparkles text-purple-400 text-xs shrink-0" />
+                    <span className="text-[11px] leading-tight">
+                      <strong className="text-white">Cinderella Cup Momentum:</strong> A major rating gap gives this single-leg tie true giant-killer knockout tension.
+                    </span>
+                  </div>
+                );
+              }
+              if (cupTone === 'tight_clash') {
+                return (
+                  <div className="p-2.5 rounded-xl bg-sky-950/35 border border-sky-500/30 flex items-center gap-2.5 text-xs text-sky-100">
+                    <i className="fas fa-scale-balanced text-sky-400 text-xs shrink-0" />
+                    <span className="text-[11px] leading-tight">
+                      <strong className="text-white">Tight Knockout Clash:</strong> Evenly matched contenders—margins come down to tactical edge and 7m composure.
+                    </span>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+
+            {/* Multi-Season Club Feud Context */}
+            {multiSeasonFeud && multiSeasonFeud.heat !== 'simmering' && (
+              <div className="p-2.5 rounded-xl bg-rose-950/30 border border-rose-500/30 flex items-center gap-2.5 text-xs text-rose-100">
+                <i className="fas fa-shield-halved text-rose-400 text-xs shrink-0" />
                 <span className="text-[11px] leading-tight">
-                  <strong className="text-white">Cinderella Cup Momentum:</strong> Single-leg knockout magic is brewing. Underdogs historically mount spirited resistance and giant-killing surges!
+                  <strong className="text-white">{multiSeasonFeud.badgeLabel}:</strong> {multiSeasonFeud.storyline}
                 </span>
               </div>
             )}
@@ -2427,6 +2493,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                     : `1px solid ${hexToRgba(brandTheme.primaryHex, 0.35)}`,
               }}
             >
+              <React.Suspense fallback={<div className="w-full h-full bg-[#090C14]" />}>
               <Arena3DViewport
                 arenaModel={keyMatchArenaModel}
                 venueName={keyMatchVenue.arenaName}
@@ -2476,6 +2543,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 confettiActive={stage === 'clutch_7m' && result === true && Boolean(clutchDesc)}
                 stakesBoost={stage === 'clutch_7m' ? 1.6 : 1.35}
               />
+              </React.Suspense>
 
               {stage === 'clutch_7m' ? (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-white/95 border border-red-300 px-2.5 py-1 text-[10px] font-bold text-[#B91C1C] shadow-md">
@@ -2852,6 +2920,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                 className="relative w-full h-[135px] sm:h-[155px] rounded-2xl overflow-hidden bg-[#0b101d] mb-3 shadow-xl shrink-0"
                 style={{ border: `1px solid ${hexToRgba(brandTheme.primaryHex, 0.4)}` }}
               >
+                <React.Suspense fallback={<div className="w-full h-full bg-[#0b101d]" />}>
                 <Arena3DViewport
                   arenaModel={keyMatchArenaModel}
                   venueName={keyMatchVenue.arenaName}
@@ -2895,6 +2964,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                   confettiActive={true}
                   stakesBoost={1.65}
                 />
+                </React.Suspense>
                 <div className="pointer-events-none absolute top-2 left-2.5 px-2.5 py-0.5 rounded-full bg-amber-400/95 text-[#14161D] text-[10px] font-black uppercase tracking-wider shadow">
                   Victory Celebration
                 </div>

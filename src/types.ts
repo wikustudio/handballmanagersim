@@ -557,6 +557,17 @@ export interface GameState {
   veteranRingerName?: string;
   tvCupJackpotClaimedYear?: number;
   midSeasonDilemmaResolvedYear?: number;
+  pendingDilemmaFollowUp?: {
+    followUpId: string;
+    sourceDilemmaId: string;
+    sourceChoice: 'A' | 'B';
+    sourceTitleEn: string;
+    sourceTitleDe: string;
+    sourceChoiceTextEn: string;
+    sourceChoiceTextDe: string;
+    triggerYear: number;
+    triggerPhase: 'second_half' | 'any';
+  } | null;
   supercupPlayedYear?: number;
   pendingSupercupTrophies?: { sc?: number; esc?: number };
   lockedSupercupMatch?: {

@@ -24,7 +24,11 @@ import { isAnyModActive } from '../utils/modManager';
 import { ClubLogo } from './ClubLogo';
 import { SimulatingOverlay, SimulatedFixture } from './SimulatingOverlay';
 import { ActiveSponsorBrand, resolveActiveSponsorBrands } from '../utils/sponsorBranding';
-import { Arena3DViewport, ArenaCameraMode } from './Arena3DViewport';
+import type { ArenaCameraMode } from './Arena3DViewport';
+
+const Arena3DViewport = React.lazy(() =>
+  import('./Arena3DViewport').then((m) => ({ default: m.Arena3DViewport }))
+);
 import {
   MATCHDAY_CALL_LIST,
   MatchdayCallId,
@@ -622,6 +626,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
       >
         {/* Clean Unobstructed 3D Arena Viewport (Orbit Always Active) */}
         <div className="relative w-full h-[270px] sm:h-[350px] xl:h-[385px] rounded-[20px] bg-[#090C14] border border-black/[0.08] overflow-hidden">
+          <React.Suspense fallback={<div className="w-full h-full bg-[#090C14]" />}>
           <Arena3DViewport
             arenaModel={arenaModel}
             venueName={venueContext.venueName}
@@ -657,6 +662,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
             stakesBoost={0.12}
             paused={paused}
           />
+          </React.Suspense>
           <button
             type="button"
             onClick={() => setMobileOrbitUnlocked((prev) => !prev)}
@@ -1014,6 +1020,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
         }`}
       >
         {/* True 3D Three.js Orbitable Handball Arena Viewport */}
+        <React.Suspense fallback={<div className="w-full h-full bg-[#090C14]" />}>
         <Arena3DViewport
           arenaModel={vp.arenaModel}
           venueName={vp.venueContext.venueName}
@@ -1053,6 +1060,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           stakesBoost={vp.stakesBoost}
           paused={paused}
         />
+        </React.Suspense>
 
         {/* Mobile Touch-Scroll Guard Toggle (keeps vertical page scroll fluid until tapped) */}
         {!isSimulatingLive && (
@@ -1388,10 +1396,10 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
           <div
             role="group"
             aria-label="3D Court Camera Angle"
-            className="pointer-events-auto bg-white/96 rounded-full px-1.5 py-1 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-1 min-w-0 max-w-full overflow-x-auto hide-scrollbar"
+            className="pointer-events-auto bg-white/96 rounded-full px-1 py-1 shadow-[0_10px_26px_rgba(15,23,42,0.22)] border border-black/[0.06] flex items-center gap-0.5 min-w-0 max-w-full overflow-x-auto hide-scrollbar"
           >
-            <span className="inline-block text-[11px] font-medium text-[#525866] pl-2.5 pr-1 select-none shrink-0">
-              Camera
+            <span className="hidden xl:inline-block text-[10.5px] font-medium text-[#525866] pl-2 pr-0.5 select-none shrink-0">
+              Cam
             </span>
             {(
               [
@@ -1410,7 +1418,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
                 aria-label={`${camBtn.label} camera`}
                 aria-pressed={camera === camBtn.id}
                 data-testid={`cam-${camBtn.id}`}
-                className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
+                className={`px-2 py-1.5 min-h-[30px] rounded-full text-[11px] font-semibold transition cursor-pointer touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
                   camera === camBtn.id
                     ? 'bg-[#18191F] text-white shadow-xs'
                     : 'text-[#374151] hover:bg-[#ECEAE4]'
@@ -1431,7 +1439,7 @@ export const CourtSimulationCard: React.FC<CourtSimulationCardProps> = ({
               aria-label={isSimulatingLive ? '3D Orbit Locked During Simulation' : 'Toggle 3D Auto-Orbit'}
               aria-pressed={!isSimulatingLive && autoOrbit}
               title={isSimulatingLive ? 'Orbit camera locked while simulating' : 'Toggle 360° Auto-Spin'}
-              className={`px-2.5 py-1.5 min-h-[32px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1 ${
+              className={`px-2 py-1.5 min-h-[30px] rounded-full text-[11px] font-semibold transition touch-manipulation whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1 ${
                 isSimulatingLive
                   ? 'bg-[#ECEAE4] text-[#686D7B] cursor-not-allowed'
                   : autoOrbit

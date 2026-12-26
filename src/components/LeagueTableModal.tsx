@@ -6,7 +6,7 @@ import { getLeagueInfo, getDomesticCupInfo, getDomesticSupercupInfo, isReserveCl
 import { generateLeagueTable, buildLiveLeagueStandings, calculateLeagueStakes } from '../utils/leagueTableGenerator';
 import { ALL_CLUBS } from '../data/clubsData';
 import { isAnyModActive } from '../utils/modManager';
-import { getAlmanacEntries, getAlmanacAvailableYears, AlmanacCompetitionFilter } from '../data/almanacHistory';
+import type { AlmanacCompetitionFilter } from '../data/almanacHistory';
 import { ClubLogo } from './ClubLogo';
 import { useModalDismiss } from '../utils/modalUtils';
 import {
@@ -38,6 +38,18 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
   const [almanacComp, setAlmanacComp] = useState<AlmanacCompetitionFilter>('league');
   const [almanacYear, setAlmanacYear] = useState<number | 'all'>('all');
   const [almanacTier, setAlmanacTier] = useState<number>(1);
+  const [almanacModule, setAlmanacModule] = useState<typeof import('../data/almanacHistory') | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'almanac' || almanacModule) return;
+    let cancelled = false;
+    import('../data/almanacHistory').then((mod) => {
+      if (!cancelled) setAlmanacModule(mod);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, almanacModule]);
 
   const history = state.history || [];
 
@@ -350,14 +362,15 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
   const effectiveAlmanacTier: number = Math.min(almanacTier, almanacMaxTiers);
 
   const almanacAvailableYears = useMemo(() => {
-    return getAlmanacAvailableYears(state);
-  }, [state]);
+    if (!almanacModule) return [];
+    return almanacModule.getAlmanacAvailableYears(state);
+  }, [almanacModule, state]);
 
   useEffect(() => {
-    if (almanacYear !== 'all' && !almanacAvailableYears.includes(almanacYear)) {
+    if (almanacModule && almanacYear !== 'all' && !almanacAvailableYears.includes(almanacYear)) {
       setAlmanacYear('all');
     }
-  }, [almanacYear, almanacAvailableYears]);
+  }, [almanacModule, almanacYear, almanacAvailableYears]);
 
   const almanacNationalCupName = useMemo(() => {
     return getDomesticCupInfo(selectedCountry, 1).name;
@@ -368,7 +381,8 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
   }, [selectedCountry]);
 
   const almanacEntries = useMemo(() => {
-    return getAlmanacEntries({
+    if (!almanacModule) return [];
+    return almanacModule.getAlmanacEntries({
       state,
       clubsDb,
       country: selectedCountry,
@@ -376,7 +390,7 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
       year: almanacYear,
       competition: almanacComp,
     });
-  }, [state, clubsDb, selectedCountry, effectiveAlmanacTier, almanacYear, almanacComp]);
+  }, [almanacModule, state, clubsDb, selectedCountry, effectiveAlmanacTier, almanacYear, almanacComp]);
 
   const almanacChampionHeader = useMemo(() => {
     if (almanacComp === 'league') {
@@ -463,11 +477,13 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
           >
             <i className="fas fa-book-bookmark text-[10px]" />
             <span>Almanac</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-medium tabular-nums hidden sm:inline ${
-              activeTab === 'almanac' ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20' : 'bg-white/[0.06] text-zinc-400'
-            }`}>
-              {almanacEntries.length}
-            </span>
+            {almanacModule && (
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-medium tabular-nums hidden sm:inline ${
+                activeTab === 'almanac' ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20' : 'bg-white/[0.06] text-zinc-400'
+              }`}>
+                {almanacEntries.length}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -948,7 +964,11 @@ export const LeagueTableModal: React.FC<LeagueTableModalProps> = ({
 
               {/* Table Body */}
               <div className="min-w-[340px] overflow-y-auto custom-scrollbar flex-1 min-h-0 divide-y divide-white/[0.04] overscroll-contain">
-                {almanacEntries.length === 0 ? (
+                {!almanacModule ? (
+                  <div className="p-8 text-center text-zinc-400 text-xs">
+                    Loading historical almanac…
+                  </div>
+                ) : almanacEntries.length === 0 ? (
                   <div className="p-8 text-center text-zinc-500 text-xs">
                     {almanacComp === 'cl' && typeof almanacYear === 'number' && almanacYear < 1957
                       ? 'The Champions Cup was inaugurated in 1957. Select 1957 or later, or switch to All Years.'

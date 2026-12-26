@@ -1,7 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { WinterBreakModal } from './WinterBreakModal';
-import { GachaRevealModal } from './GachaRevealModal';
-import { ClubProfileModal } from './ClubProfileModal';
+import React, { Suspense, useState, useEffect, useMemo } from "react";
 import { Club, PressureChoice, PressureMoment, UniverseMovement, ResolvedCupOutcome, ResolvedPlayoffOutcome, BoardRoadmap } from '../types';
 
 import { useGameStore, POSTSEASON_CHECKPOINT_KEY, pruneCareerHistoryForStorage } from "../store/useGameStore";
@@ -18,45 +15,49 @@ import { getMaxTier, getCreditLimit, getClubHistoricContext, getClubHomeArena, g
 import { computeLateGameTransferPriceMultiplier } from "../utils/difficultyBalance";
 import { motion, AnimatePresence } from "motion/react";
 import { CourtsideWorkspace, CourtsideNavTab } from "./CourtsideWorkspace";
-import { ClubImpactModal } from "./ClubImpactModal";
-import { JobMarketModal } from "./JobMarketModal";
-import { ManagerProfileModal } from "./ManagerProfileModal";
-import { ManagerSkillsModal } from "./ManagerSkillsModal";
-import { LedgerModal } from "./LedgerModal";
-import { LeagueTableModal } from "./LeagueTableModal";
-import { SeasonFinishModal } from "./SeasonFinishModal";
-import { StatusChangeModal } from "./StatusChangeModal";
-import { BankruptcyModal } from "./BankruptcyModal";
-import { BoardExpectationModal } from "./BoardExpectationModal";
-import { AchievementModal } from "./AchievementModal";
-import { PerformanceDealModal } from "./PerformanceDealModal";
-import { KeyMatchModal } from "./KeyMatchModal";
-import { StadiumModal } from "./StadiumModal";
-import { ArenaOverviewModal } from "./ArenaOverviewModal";
-import { NewBuildModal } from "./NewBuildModal";
-import { ArenaInaugurationModal } from "./ArenaInaugurationModal";
-import { MedicalModal } from "./MedicalModal";
-import { AcademyModal } from "./AcademyModal";
 import { trackEvent } from "../utils/analytics";
-import { PhilosophyModal } from "./PhilosophyModal";
-import { OvrModal } from "./OvrModal";
-import { TeamBondingModal } from "./TeamBondingModal";
-import { TransferModal } from "./TransferModal";
-import { LoanModal } from "./LoanModal";
-import { MarketingPRModal } from "./MarketingPRModal";
-import { IPOModal } from "./IPOModal";
-import { SponsorModal } from "./SponsorModal";
-import { KitStudioModal } from "./KitStudioModal";
-import { YouthModal } from "./YouthModal";
-import { YouthChampionshipModal } from "./YouthChampionshipModal";
-import { ActiveEventModal } from "./ActiveEventModal";
-import { ConfirmResetModal } from "./ConfirmResetModal";
-import { ClubCustomizationModal } from "./ClubCustomizationModal";
-import { BoardRoadmapModal } from "./BoardRoadmapModal";
-import { PressureMomentModal } from "./PressureMomentModal";
 import { evaluateMidSeasonPressure, estimateMidSeasonStanding, generatePressureMoment, resolvePressureResponse } from "../engine/pressureEngine";
 import { resolveMidSeasonStanding } from "../utils/courtsideStats";
 import { evaluateRoadmapProgress, generateBoardRoadmap } from "../utils/roadmapManager";
+
+const WinterBreakModal = React.lazy(() => import('./WinterBreakModal').then((m) => ({ default: m.WinterBreakModal })));
+const GachaRevealModal = React.lazy(() => import('./GachaRevealModal').then((m) => ({ default: m.GachaRevealModal })));
+const ClubProfileModal = React.lazy(() => import('./ClubProfileModal').then((m) => ({ default: m.ClubProfileModal })));
+const ClubImpactModal = React.lazy(() => import('./ClubImpactModal').then((m) => ({ default: m.ClubImpactModal })));
+const JobMarketModal = React.lazy(() => import('./JobMarketModal').then((m) => ({ default: m.JobMarketModal })));
+const ManagerProfileModal = React.lazy(() => import('./ManagerProfileModal').then((m) => ({ default: m.ManagerProfileModal })));
+const ManagerSkillsModal = React.lazy(() => import('./ManagerSkillsModal').then((m) => ({ default: m.ManagerSkillsModal })));
+const LedgerModal = React.lazy(() => import('./LedgerModal').then((m) => ({ default: m.LedgerModal })));
+const LeagueTableModal = React.lazy(() => import('./LeagueTableModal').then((m) => ({ default: m.LeagueTableModal })));
+const SeasonFinishModal = React.lazy(() => import('./SeasonFinishModal').then((m) => ({ default: m.SeasonFinishModal })));
+const StatusChangeModal = React.lazy(() => import('./StatusChangeModal').then((m) => ({ default: m.StatusChangeModal })));
+const BankruptcyModal = React.lazy(() => import('./BankruptcyModal').then((m) => ({ default: m.BankruptcyModal })));
+const BoardExpectationModal = React.lazy(() => import('./BoardExpectationModal').then((m) => ({ default: m.BoardExpectationModal })));
+const AchievementModal = React.lazy(() => import('./AchievementModal').then((m) => ({ default: m.AchievementModal })));
+const PerformanceDealModal = React.lazy(() => import('./PerformanceDealModal').then((m) => ({ default: m.PerformanceDealModal })));
+const KeyMatchModal = React.lazy(() => import('./KeyMatchModal').then((m) => ({ default: m.KeyMatchModal })));
+const StadiumModal = React.lazy(() => import('./StadiumModal').then((m) => ({ default: m.StadiumModal })));
+const ArenaOverviewModal = React.lazy(() => import('./ArenaOverviewModal').then((m) => ({ default: m.ArenaOverviewModal })));
+const NewBuildModal = React.lazy(() => import('./NewBuildModal').then((m) => ({ default: m.NewBuildModal })));
+const ArenaInaugurationModal = React.lazy(() => import('./ArenaInaugurationModal').then((m) => ({ default: m.ArenaInaugurationModal })));
+const MedicalModal = React.lazy(() => import('./MedicalModal').then((m) => ({ default: m.MedicalModal })));
+const AcademyModal = React.lazy(() => import('./AcademyModal').then((m) => ({ default: m.AcademyModal })));
+const PhilosophyModal = React.lazy(() => import('./PhilosophyModal').then((m) => ({ default: m.PhilosophyModal })));
+const OvrModal = React.lazy(() => import('./OvrModal').then((m) => ({ default: m.OvrModal })));
+const TeamBondingModal = React.lazy(() => import('./TeamBondingModal').then((m) => ({ default: m.TeamBondingModal })));
+const TransferModal = React.lazy(() => import('./TransferModal').then((m) => ({ default: m.TransferModal })));
+const LoanModal = React.lazy(() => import('./LoanModal').then((m) => ({ default: m.LoanModal })));
+const MarketingPRModal = React.lazy(() => import('./MarketingPRModal').then((m) => ({ default: m.MarketingPRModal })));
+const IPOModal = React.lazy(() => import('./IPOModal').then((m) => ({ default: m.IPOModal })));
+const SponsorModal = React.lazy(() => import('./SponsorModal').then((m) => ({ default: m.SponsorModal })));
+const KitStudioModal = React.lazy(() => import('./KitStudioModal').then((m) => ({ default: m.KitStudioModal })));
+const YouthModal = React.lazy(() => import('./YouthModal').then((m) => ({ default: m.YouthModal })));
+const YouthChampionshipModal = React.lazy(() => import('./YouthChampionshipModal').then((m) => ({ default: m.YouthChampionshipModal })));
+const ActiveEventModal = React.lazy(() => import('./ActiveEventModal').then((m) => ({ default: m.ActiveEventModal })));
+const ConfirmResetModal = React.lazy(() => import('./ConfirmResetModal').then((m) => ({ default: m.ConfirmResetModal })));
+const ClubCustomizationModal = React.lazy(() => import('./ClubCustomizationModal').then((m) => ({ default: m.ClubCustomizationModal })));
+const BoardRoadmapModal = React.lazy(() => import('./BoardRoadmapModal').then((m) => ({ default: m.BoardRoadmapModal })));
+const PressureMomentModal = React.lazy(() => import('./PressureMomentModal').then((m) => ({ default: m.PressureMomentModal })));
 import { calculateLiveScore, saveHighscore } from "../utils/leaderboard";
 import { generateRandomEvent, resolveDynamicEvent, generateMidSeasonCrisis } from "../data/randomEvents";
 import {
@@ -5132,6 +5133,7 @@ export function Dashboard({
         onOpenBoardExpectations={() => setShowBoardExpectations(true)}
         onRetire={() => setShowConfirmRetire(true)}
       />
+      <Suspense fallback={null}>
       <AnimatePresence>
       {showTable && (
         <LeagueTableModal key="modal-table" state={state}
@@ -6268,6 +6270,7 @@ export function Dashboard({
         />
       )}
     </AnimatePresence>
+      </Suspense>
   </div>
 );
 }

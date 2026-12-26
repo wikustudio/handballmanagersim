@@ -662,7 +662,18 @@ export function computeClubLegacyRecords(params: {
   const capacity = Math.max(500, state.club?.stadium || 3500);
   const clubUtilHint = (state.club as { utilization?: number } | undefined)?.utilization;
   const latestHistUtil = clubHistory.length > 0 ? clubHistory[clubHistory.length - 1]?.util : undefined;
-  const baseUtil = typeof clubUtilHint === 'number' ? clubUtilHint : typeof latestHistUtil === 'number' ? latestHistUtil : 82;
+  const fanRatio = Math.min(1, Math.max(0.45, ((state.club?.fanBase || 0) / Math.max(1, capacity * 3.5)) * 0.95));
+  const repHint = (state.club as { reputation?: number } | undefined)?.reputation ?? (state.club?.baseOvr || 55);
+  const projectedOpeningUtil =
+    clubHistory.length === 0
+      ? Math.min(100, Math.round(Math.max(clubUtilHint ?? 0, fanRatio * 100, repHint * 0.95)))
+      : 0;
+  const baseUtil =
+    typeof clubUtilHint === 'number'
+      ? Math.max(clubUtilHint, projectedOpeningUtil)
+      : typeof latestHistUtil === 'number'
+      ? latestHistUtil
+      : Math.max(82, projectedOpeningUtil);
   let recordAttendance = Math.min(capacity, Math.round(capacity * (baseUtil / 100)));
   let peakUtilizationPct = Math.round(baseUtil);
   let bestLeagueFinish: number | null = null;

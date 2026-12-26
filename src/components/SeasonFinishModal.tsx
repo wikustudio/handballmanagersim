@@ -18,6 +18,8 @@ import { getOrGenerateRoadmap } from '../utils/roadmapManager';
 import { getLeagueSize } from '../engine/engine';
 import { useModalDismiss } from '../utils/modalUtils';
 import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
+import { buildSeasonMacroDrivers } from '../utils/rivalryNarrative';
+import { buildMilestonePressNarratives } from '../utils/milestonePress';
 
 interface SeasonFinishModalProps {
   clubsDb: Club[];
@@ -961,6 +963,63 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
 
   const goalDiff = seasonData.gf - seasonData.ga;
   const ovrDelta = (seasonData.newBaseOvr || state.club.baseOvr) - (seasonData.startOvr || state.club.baseOvr);
+
+  const prevClubSeason = [...(state.history || [])]
+    .reverse()
+    .find(
+      (h) =>
+        (h.clubName || '').toLowerCase() === (seasonData.clubName || '').toLowerCase() &&
+        Number(h.year || 0) < Number(seasonData.year || 0)
+    );
+  const prevCap = prevClubSeason?.stadium || stadiumCap;
+  const prevAtt = prevClubSeason?.att || (prevClubSeason as any)?.avgAttendance;
+  const prevFillPct =
+    typeof prevClubSeason?.util === 'number' && prevClubSeason.util > 0
+      ? Math.round(prevClubSeason.util)
+      : prevAtt
+      ? Math.round((prevAtt / Math.max(1, prevCap)) * 100)
+      : undefined;
+  const wonAnyTrophy = Boolean(
+    currentSeasonTrophies &&
+      Object.values(currentSeasonTrophies).some((v) => Number(v || 0) > 0)
+  );
+  const macroDrivers = buildSeasonMacroDrivers({
+    tier: seasonData.tier,
+    prevTier: prevClubSeason?.tier,
+    pos: seasonData.pos,
+    prevPos: prevClubSeason?.pos,
+    fillPct: fillPercentage,
+    prevFillPct,
+    fanStrategy: state.fanStrategy,
+    reputationDelta: (state.club?.reputation || 0) - ((prevClubSeason as any)?.reputation || (state.club?.reputation || 0)),
+    stadiumChanged: Boolean(prevClubSeason && prevCap !== stadiumCap),
+    wonTrophy: wonAnyTrophy,
+    inEurope: Boolean((seasonData as any).clTier || (seasonData as any).euroResult || (seasonData as any).inEurope),
+    hasNamingRights: Boolean(state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0),
+    hasKitDeal: Boolean((state as any).activeKitMakerId || (state as any).kitContract),
+    transferDeltaOvr: (seasonData.preSimOvr || state.club.baseOvr) - (seasonData.startOvr || state.club.baseOvr),
+    graduatedYouthsCount: seasonData.graduatedYouths?.length || 0,
+    retirementPenalty: seasonData.rosterUpdates?.retirementPenalty || 0,
+    naturalDecay: seasonData.rosterUpdates?.naturalDecay || 0,
+  });
+  const milestonePress = buildMilestonePressNarratives({
+    clubName: state.club?.name,
+    arenaName: (state as any).arenaName || state.club?.arenaName || `${state.club?.name || 'Club'} Arena`,
+    stadiumCap,
+    tier: seasonData.tier,
+    currentYear: seasonData.year,
+    consecutiveTitles: state.consecutiveTitles,
+    history: state.history,
+    universeMovements: seasonData.universeMovements || state.universeMovements,
+    rivalClubName: (state as any).rivalClubName,
+    latestPos: seasonData.pos,
+    latestTier: seasonData.tier,
+    latestPromoted: Boolean(seasonData.promoted),
+    latestRelegated: Boolean(seasonData.relegated),
+    latestInEurope: Boolean((seasonData as any).clTier || (seasonData as any).euroResult || (seasonData as any).inEurope),
+    latestWonTrophy: wonAnyTrophy,
+    boardTargetPos: state.boardTargetPos,
+  });
 
   return (
     <motion.div 
@@ -1928,6 +1987,23 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                           <span className="text-sky-300 font-medium tabular-nums">+{fm(seasonData.nextSeasonSponsorAdvance ?? currentHist?.nextSeasonSponsorAdvance ?? 0)}</span>
                         </div>
                       )}
+                      <div className="pt-2 mt-1 border-t border-white/[0.04] flex flex-wrap gap-1.5 items-center">
+                        <span className="text-[10px] text-zinc-500 font-medium">Commercial drivers:</span>
+                        {macroDrivers.sponsorDrivers.map((d, i) => (
+                          <span
+                            key={`sp-drv-${i}`}
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                              d.tone === 'pos'
+                                ? 'bg-emerald-500/10 text-emerald-300'
+                                : d.tone === 'neg'
+                                ? 'bg-rose-500/10 text-rose-300'
+                                : 'bg-white/[0.04] text-zinc-300'
+                            }`}
+                          >
+                            {d.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
@@ -1966,6 +2042,23 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                       <div className="flex justify-between items-center text-[11px]">
                         <span className="text-zinc-400">Club Fanbase:</span>
                         <span className="text-zinc-200 font-medium">{(state.club.fanBase || 1000).toLocaleString()} fans</span>
+                      </div>
+                      <div className="pt-2 mt-1 border-t border-white/[0.04] flex flex-wrap gap-1.5 items-center">
+                        <span className="text-[10px] text-zinc-500 font-medium">Why fill moved:</span>
+                        {macroDrivers.gateFillDrivers.map((d, i) => (
+                          <span
+                            key={`gf-drv-${i}`}
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                              d.tone === 'pos'
+                                ? 'bg-emerald-500/10 text-emerald-300'
+                                : d.tone === 'neg'
+                                ? 'bg-rose-500/10 text-rose-300'
+                                : 'bg-white/[0.04] text-zinc-300'
+                            }`}
+                          >
+                            {d.label}
+                          </span>
+                        ))}
                       </div>
                     </div>
                   </div>
@@ -2059,7 +2152,47 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                         <span className="text-zinc-400">Natural Aging:</span>
                         <span className="text-zinc-400 font-medium">-{seasonData.rosterUpdates?.naturalDecay || 0} OVR</span>
                       </div>
+                      <div className="pt-2 mt-1 border-t border-white/[0.04] flex flex-wrap gap-1.5 items-center">
+                        <span className="text-[10px] text-zinc-500 font-medium">OVR drivers:</span>
+                        {macroDrivers.ovrDrivers.map((d, i) => (
+                          <span
+                            key={`ovr-drv-${i}`}
+                            className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                              d.tone === 'pos'
+                                ? 'bg-emerald-500/10 text-emerald-300'
+                                : d.tone === 'neg'
+                                ? 'bg-rose-500/10 text-rose-300'
+                                : 'bg-white/[0.04] text-zinc-300'
+                            }`}
+                          >
+                            {d.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
+                    {milestonePress.length > 0 && (
+                      <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                        <span className="text-[10px] font-medium uppercase tracking-widest text-amber-300/80 block">
+                          Press Desk · Club Arc
+                        </span>
+                        {milestonePress.slice(0, 2).map((item) => (
+                          <div key={item.id} className="text-[11px] leading-snug">
+                            <span
+                              className={`font-semibold mr-1.5 ${
+                                item.tone === 'pos'
+                                  ? 'text-emerald-300'
+                                  : item.tone === 'neg'
+                                  ? 'text-rose-300'
+                                  : 'text-amber-300'
+                              }`}
+                            >
+                              {item.tag}:
+                            </span>
+                            <span className="text-zinc-200">{item.headline}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Right Card: Youth Pipeline & Graduates */}

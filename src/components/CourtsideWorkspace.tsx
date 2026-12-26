@@ -26,6 +26,7 @@ import {
   LiveSeasonProgress,
   resolveBoardCareerStanding,
 } from '../utils/courtsideStats';
+import { buildMilestonePressNarratives } from '../utils/milestonePress';
 import {
   ARENA_BOARD_OPTIONS,
   ARENA_DESIGN_LIST,
@@ -271,6 +272,49 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
   const [venueSavedFlash, setVenueSavedFlash] = useState(false);
   const [venueIdentityTab, setVenueIdentityTab] = useState<'strategy' | 'rituals'>('strategy');
   const [facilitiesSubTab, setFacilitiesSubTab] = useState<'core' | 'labs'>('core');
+
+  // Mobile-only (<768px) section sub-menus to keep vertical scrolling crisp and structured
+  const [overviewSubTab, setOverviewSubTab] = useState<'match' | 'table' | 'club'>('match');
+  const [financeSubTab, setFinanceSubTab] = useState<'deals' | 'treasury'>('deals');
+  const [squadSubTab, setSquadSubTab] = useState<'team' | 'youth' | 'culture'>('team');
+  const [venueSubTab, setVenueSubTab] = useState<'arena' | 'design' | 'fans' | 'labs'>('arena');
+  const [boardSubTab, setBoardSubTab] = useState<'mandate' | 'manager' | 'heritage'>('mandate');
+
+  const renderMobileSubMenu = <T extends string>(
+    label: string,
+    items: Array<{ id: T; label: string }>,
+    activeId: T,
+    onSelect: (id: T) => void,
+    testIdPrefix: string
+  ) => (
+    <div
+      role="tablist"
+      aria-label={label}
+      data-testid={`${testIdPrefix}-mobile-submenu`}
+      className="md:hidden col-span-full flex items-center gap-1 p-1 bg-white border border-black/[0.07] rounded-2xl shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
+    >
+      {items.map((item) => {
+        const isActive = item.id === activeId;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            data-testid={`${testIdPrefix}-subtab-${item.id}`}
+            onClick={() => onSelect(item.id)}
+            className={`flex-1 min-h-[40px] px-2 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer touch-manipulation ${
+              isActive
+                ? 'bg-[#18191F] text-white shadow-[0_3px_10px_rgba(24,25,31,0.18)]'
+                : 'text-[#525866] hover:text-[#14161D] hover:bg-[#F5F4F0]'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   React.useEffect(() => {
     setPreviewArenaCapacity(null);
@@ -759,6 +803,17 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* ===================================================================== */}
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {renderMobileSubMenu(
+            'Overview sections',
+            [
+              { id: 'match', label: 'Match' },
+              { id: 'table', label: 'Stats' },
+              { id: 'club', label: 'Club' },
+            ],
+            overviewSubTab,
+            setOverviewSubTab,
+            'overview'
+          )}
           {/* --------------------------------------------------------------- */}
           {/* LEFT COLUMN (Desktop: 1. Season Snapshot · 2. Treasury · 3. Standings) */}
           {/* --------------------------------------------------------------- */}
@@ -767,7 +822,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Season snapshot"
               data-bento="season-snapshot"
-              className="max-lg:order-3 courtside-card p-4 xl:p-[18px] flex flex-col gap-3.5"
+              className={`max-lg:order-3 courtside-card p-4 xl:p-[18px] flex flex-col gap-3.5 ${
+                overviewSubTab !== 'match' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -820,7 +877,12 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
               <div className="flex items-end justify-between gap-3">
                 <div className="flex flex-col">
-                  <span className="text-[11px] font-medium text-[#525866] mb-0.5">Win rate</span>
+                  <span
+                    className="text-[11px] font-medium text-[#525866] mb-0.5"
+                    title="Handball points percentage: (Wins + 0.5 × Draws) ÷ Played"
+                  >
+                    Points rate
+                  </span>
                   <div className="flex items-baseline leading-none tabular-nums">
                     <span className="text-[32px] lg:text-[36px] font-extrabold tracking-tight text-[#14161D]">
                       {analytics.winRatePct}
@@ -832,14 +894,14 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={onShowTable}
-                  className="flex flex-col items-end text-right hover:opacity-75 transition cursor-pointer"
+                  className="flex flex-col items-end text-right hover:opacity-75 transition cursor-pointer min-w-0"
                   title="Open League Standings"
                 >
                   <span className="text-[11px] font-medium text-[#525866] mb-0.5">Record</span>
                   <span className="text-[20px] lg:text-[22px] font-bold tracking-tight text-[#14161D] leading-none tabular-nums">
                     {analytics.recordLabel}
                   </span>
-                  <span className="text-[11px] text-[#525866] mt-1 sm:truncate sm:max-w-[145px]">
+                  <span className="text-[10.5px] leading-tight text-[#525866] mt-1">
                     {analytics.standingLabel}
                   </span>
                 </button>
@@ -877,7 +939,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Treasury"
               data-bento="treasury"
-              className="max-lg:order-6 courtside-card p-4 xl:p-[18px] flex flex-col gap-3"
+              className={`max-lg:order-6 courtside-card p-4 xl:p-[18px] flex flex-col gap-3 ${
+                overviewSubTab !== 'club' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[15px] font-bold tracking-tight text-[#14161D]">
@@ -904,22 +968,22 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                <div className="bg-[#F5F4F0] rounded-[13px] p-2.5 flex flex-col gap-0.5 min-w-0">
+                <div className="bg-[#F5F4F0] rounded-[13px] px-2 py-2 flex flex-col gap-0.5 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] truncate">Revenue</span>
-                  <span className="text-[12px] xl:text-[13px] font-bold text-[#15803D] tabular-nums truncate">
+                  <span className="text-[11px] xl:text-[11.5px] font-bold tracking-tight text-[#15803D] tabular-nums whitespace-nowrap">
                     +{formatMoney(estRevenue, country)}
                   </span>
                 </div>
-                <div className="bg-[#F5F4F0] rounded-[13px] p-2.5 flex flex-col gap-0.5 min-w-0">
+                <div className="bg-[#F5F4F0] rounded-[13px] px-2 py-2 flex flex-col gap-0.5 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] truncate">Expenses</span>
-                  <span className="text-[12px] xl:text-[13px] font-bold text-[#C83232] tabular-nums truncate">
+                  <span className="text-[11px] xl:text-[11.5px] font-bold tracking-tight text-[#C83232] tabular-nums whitespace-nowrap">
                     -{formatMoney(estExpenses, country)}
                   </span>
                 </div>
-                <div className="bg-[#F5F4F0] rounded-[13px] p-2.5 flex flex-col gap-0.5 min-w-0">
+                <div className="bg-[#F5F4F0] rounded-[13px] px-2 py-2 flex flex-col gap-0.5 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] truncate">Net</span>
                   <span
-                    className={`text-[12px] xl:text-[13px] font-bold tabular-nums truncate ${
+                    className={`text-[11px] xl:text-[11.5px] font-bold tracking-tight tabular-nums whitespace-nowrap ${
                       projNet < 0 ? 'text-[#C83232]' : 'text-[#14161D]'
                     }`}
                   >
@@ -951,7 +1015,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Standings"
               data-bento="standings"
-              className="max-lg:order-7 courtside-card p-4 xl:p-[18px] flex flex-col justify-between gap-2.5 lg:flex-1"
+              className={`max-lg:order-7 courtside-card p-4 xl:p-[18px] flex flex-col justify-between gap-2.5 lg:flex-1 ${
+                overviewSubTab !== 'table' ? 'max-md:hidden' : ''
+              }`}
             >
               {(() => {
                 const fullRows = analytics.fullStandings?.length
@@ -1146,7 +1212,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BENTO: Interactive Center Handball Arena + Inline Simulation (Mobile #1) */}
             <div
               data-bento="arena-overlay"
-              className="max-lg:order-1 md:max-lg:col-span-2 w-full"
+              className={`max-lg:order-1 md:max-lg:col-span-2 w-full ${
+                overviewSubTab !== 'match' ? 'max-md:hidden' : ''
+              }`}
             >
               <CourtSimulationCard
                 analytics={analytics}
@@ -1199,7 +1267,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BENTO: Season & Club History + Club Context + Trophy Collections (Mobile #8 Bottom) */}
             <div
               data-bento="season-history"
-              className="max-lg:order-8 md:max-lg:col-span-2 w-full flex flex-col lg:flex-1"
+              className={`max-lg:order-8 md:max-lg:col-span-2 w-full flex flex-col lg:flex-1 ${
+                overviewSubTab !== 'table' ? 'max-md:hidden' : ''
+              }`}
             >
               <SeasonHistoryTable
                 state={state}
@@ -1223,7 +1293,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Shot chart"
               data-bento="shot-chart"
-              className="max-lg:order-4 courtside-card p-4 xl:p-[18px] flex flex-col gap-2.5"
+              className={`max-lg:order-4 courtside-card p-4 xl:p-[18px] flex flex-col gap-2.5 ${
+                overviewSubTab !== 'table' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <h2 className="text-[15px] font-bold tracking-tight text-[#14161D] whitespace-nowrap">
@@ -1378,7 +1450,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Club Health"
               data-bento="club-health"
-              className="max-lg:order-2 courtside-card p-4 xl:p-[18px] flex flex-col gap-3"
+              className={`max-lg:order-2 courtside-card p-4 xl:p-[18px] flex flex-col gap-3 ${
+                overviewSubTab !== 'match' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1534,7 +1608,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Tactics & Squad"
               data-bento="coach-tactics"
-              className="max-lg:order-5 courtside-card p-4 xl:p-[18px] flex flex-col justify-between gap-3 lg:flex-1"
+              className={`max-lg:order-5 courtside-card p-4 xl:p-[18px] flex flex-col justify-between gap-3 lg:flex-1 ${
+                overviewSubTab !== 'club' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1577,7 +1653,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     <span className="text-[13px] font-bold text-[#14161D]">
                       {analytics.coachSummary.careerWinRate}%
                     </span>
-                    <span className="text-[10px] text-[#525866]">Win %</span>
+                    <span className="text-[10px] text-[#525866]" title="Career wins ÷ matches played">Win %</span>
                   </div>
                 </button>
 
@@ -1676,12 +1752,24 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* ===================================================================== */}
       {activeTab === 'commercial' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {renderMobileSubMenu(
+            'Finance sections',
+            [
+              { id: 'deals', label: 'Sponsors & PR' },
+              { id: 'treasury', label: 'Treasury & Loans' },
+            ],
+            financeSubTab,
+            setFinanceSubTab,
+            'finance'
+          )}
           {/* LEFT COLUMN ON DESKTOP: 1. Treasury + 4. Loans */}
           <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 1: TREASURY */}
             <section
               aria-label="Treasury"
-              className="max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5"
+              className={`max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5 ${
+                financeSubTab !== 'treasury' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">Treasury</h3>
@@ -1701,29 +1789,29 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="bg-[#F6F5F1] rounded-2xl px-2.5 py-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="bg-[#F6F5F1] rounded-2xl px-2 py-2 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] block truncate">
                     Revenue
                   </span>
-                  <span className="text-[12px] font-bold text-[#15803D] tabular-nums block truncate mt-0.5">
+                  <span className="text-[11px] font-bold tracking-tight text-[#15803D] tabular-nums block whitespace-nowrap mt-0.5">
                     +{formatMoney(estRevenue, country)}
                   </span>
                 </div>
-                <div className="bg-[#F6F5F1] rounded-2xl px-2.5 py-2.5">
+                <div className="bg-[#F6F5F1] rounded-2xl px-2 py-2 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] block truncate">
                     Expenses
                   </span>
-                  <span className="text-[12px] font-bold text-[#C83232] tabular-nums block truncate mt-0.5">
+                  <span className="text-[11px] font-bold tracking-tight text-[#C83232] tabular-nums block whitespace-nowrap mt-0.5">
                     -{formatMoney(estExpenses, country)}
                   </span>
                 </div>
-                <div className="bg-[#F6F5F1] rounded-2xl px-2.5 py-2.5">
+                <div className="bg-[#F6F5F1] rounded-2xl px-2 py-2 min-w-0">
                   <span className="text-[10px] font-medium text-[#525866] block truncate">
                     Proj. net
                   </span>
                   <span
-                    className={`text-[12px] font-bold tabular-nums block truncate mt-0.5 ${
+                    className={`text-[11px] font-bold tracking-tight tabular-nums block whitespace-nowrap mt-0.5 ${
                       projNet < 0 ? 'text-[#C83232]' : 'text-[#14161D]'
                     }`}
                   >
@@ -1746,7 +1834,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 4: LOANS */}
             <section
               aria-label="Loans"
-              className="max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                financeSubTab !== 'treasury' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -1835,7 +1925,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           {/* CENTER COLUMN ON DESKTOP: 3D Club Office Exterior + 2. Sponsorship Deals */}
           <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* 3D CLUB OFFICE EXTERIOR */}
-            <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
+            <div
+              className={`max-lg:order-1 md:max-lg:col-span-2 w-full ${
+                financeSubTab !== 'deals' ? 'max-md:hidden' : ''
+              }`}
+            >
               <ClubOfficeExteriorCard
                 club={state.club}
                 clubFullName={analytics.clubFullName}
@@ -1865,7 +1959,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 2: SPONSORSHIP DEALS */}
             <section
               aria-label="Sponsorship Deals"
-              className="max-lg:order-3 md:max-lg:col-span-2 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-3 md:max-lg:col-span-2 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                financeSubTab !== 'deals' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
@@ -1957,18 +2053,13 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   }}
                   className="bg-[#F6F5F1] hover:bg-[#ECEAE3] rounded-2xl p-3 text-left transition cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-medium text-[#525866] truncate">
-                      Arena Naming
-                    </span>
-                    <span className="text-[10px] font-semibold text-[#525866] shrink-0">
-                      Venue →
-                    </span>
-                  </div>
-                  <span className="text-sm font-extrabold text-[#15803D] tabular-nums block mt-0.5 truncate">
+                  <span className="text-[10px] font-medium text-[#525866] block">
+                    Arena Naming
+                  </span>
+                  <span className="text-sm font-extrabold text-[#15803D] tabular-nums block mt-0.5 whitespace-nowrap">
                     {state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0
                       ? `+${formatMoney(state.namingRightsDeal.annualPayout, country)}/yr`
-                      : `Up to +${formatMoney(
+                      : `+${formatMoney(
                           arenaNamingOffers[arenaNamingOffers.length - 1]?.annualPayout ||
                             sponsorTerms.namingBaseAnnual ||
                             250000,
@@ -1978,7 +2069,7 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                   <span className="text-[11px] text-[#6E7381] block truncate mt-0.5">
                     {state.namingRightsDeal && state.namingRightsDeal.yearsRemaining > 0
                       ? `${state.namingRightsDeal.arenaName} · ${state.namingRightsDeal.yearsRemaining}y`
-                      : 'Manage bids in Venue'}
+                      : 'Venue bids →'}
                   </span>
                 </button>
               </div>
@@ -2032,7 +2123,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 3: MARKETING & PR */}
             <section
               aria-label="Marketing & PR"
-              className="max-lg:order-4 courtside-card p-5 flex flex-col gap-3.5"
+              className={`max-lg:order-4 courtside-card p-5 flex flex-col gap-3.5 ${
+                financeSubTab !== 'deals' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
@@ -2091,7 +2184,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 5: GO PUBLIC / IPO */}
             <section
               aria-label="Go Public / IPO"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                financeSubTab !== 'treasury' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -2182,12 +2277,25 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* ===================================================================== */}
       {activeTab === 'squad' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {renderMobileSubMenu(
+            'Squad sections',
+            [
+              { id: 'team', label: 'First Team' },
+              { id: 'youth', label: 'Academy' },
+              { id: 'culture', label: 'Culture' },
+            ],
+            squadSubTab,
+            setSquadSubTab,
+            'squad'
+          )}
           {/* LEFT COLUMN ON DESKTOP: 1. Squad Overview + 4. Youth Tournament */}
           <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 1: SQUAD OVERVIEW */}
             <section
               aria-label="Squad Overview"
-              className="max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5"
+              className={`max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5 ${
+                squadSubTab !== 'team' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -2294,7 +2402,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 4: YOUTH TOURNAMENT */}
             <section
               aria-label="Youth Tournament"
-              className="max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                squadSubTab !== 'youth' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -2360,7 +2470,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
           {/* CENTER COLUMN ON DESKTOP: 3D Handball Training Gym (First on Mobile) + 2. Transfer Market */}
           <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
-            <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
+            <div
+              className={`max-lg:order-1 md:max-lg:col-span-2 w-full ${
+                squadSubTab !== 'team' ? 'max-md:hidden' : ''
+              }`}
+            >
               <TrainingGymWarmupCard
                 analytics={analytics}
                 club={state.club}
@@ -2382,7 +2496,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 2: TRANSFER MARKET */}
             <section
               aria-label="Transfer Market"
-              className="max-lg:order-3 md:max-lg:col-span-2 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-3 md:max-lg:col-span-2 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                squadSubTab !== 'team' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3.5">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -2452,7 +2568,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 3: YOUTH ACADEMY */}
             <section
               aria-label="Youth Academy"
-              className="max-lg:order-4 courtside-card p-5 flex flex-col gap-3.5"
+              className={`max-lg:order-4 courtside-card p-5 flex flex-col gap-3.5 ${
+                squadSubTab !== 'youth' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
@@ -2504,7 +2622,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 5: TEAM RETREAT */}
             <section
               aria-label="Team Retreat"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                squadSubTab !== 'culture' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -2585,6 +2705,18 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
         return (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {renderMobileSubMenu(
+            'Venue sections',
+            [
+              { id: 'arena', label: 'Arena' },
+              { id: 'design', label: 'Design' },
+              { id: 'fans', label: 'Fans' },
+              { id: 'labs', label: 'Facilities' },
+            ],
+            venueSubTab,
+            setVenueSubTab,
+            'venue'
+          )}
           {/* =============================================================== */}
           {/* LEFT COLUMN (3 cols): Venue Overview + Club Facilities          */}
           {/* =============================================================== */}
@@ -2593,7 +2725,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Venue Overview"
               data-testid="venue-overview-card"
-              className="max-lg:order-2 courtside-card p-5 flex flex-col justify-between gap-3.5"
+              className={`max-lg:order-2 courtside-card p-5 flex flex-col justify-between gap-3.5 ${
+                venueSubTab !== 'arena' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -2681,7 +2815,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Club Facilities"
               data-testid="venue-facilities-card"
-              className="max-lg:order-5 courtside-card p-5 flex flex-col gap-3"
+              className={`max-lg:order-5 courtside-card p-5 flex flex-col gap-3 ${
+                venueSubTab !== 'labs' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
@@ -2830,7 +2966,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Arena Fortress"
               data-testid="venue-fortress-card"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1"
+              className={`max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1 ${
+                venueSubTab !== 'arena' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-baseline justify-between gap-2">
@@ -2844,15 +2982,28 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
                 <div className="grid grid-cols-2 gap-1.5 tabular-nums">
                   <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
-                    <span className="text-[10px] font-medium text-[#525866] truncate">Record Gate</span>
+                    <span className="text-[10px] font-medium text-[#525866] truncate">
+                      {(state.history || []).length === 0 ? 'Baseline Gate' : 'Record Gate'}
+                    </span>
                     <span className="text-[13px] font-extrabold text-[#14161D] truncate">
-                      {formatNum(clubLegacyRecords.fortress.recordAttendance)}
+                      {formatNum(
+                        Math.max(
+                          clubLegacyRecords.fortress.recordAttendance,
+                          (state.history || []).length === 0 ? (liveClubAttendance || 0) : 0
+                        )
+                      )}
                     </span>
                   </div>
                   <div className="bg-[#F6F5F1] rounded-[13px] px-2.5 py-2 flex flex-col gap-0.5 min-w-0">
-                    <span className="text-[10px] font-medium text-[#525866] truncate">Peak Fill</span>
+                    <span className="text-[10px] font-medium text-[#525866] truncate">
+                      {(state.history || []).length === 0 ? 'Opening Fill' : 'Peak Fill'}
+                    </span>
                     <span className="text-[13px] font-extrabold text-[#14161D] truncate">
-                      {clubLegacyRecords.fortress.peakUtilizationPct}%
+                      {Math.max(
+                        clubLegacyRecords.fortress.peakUtilizationPct,
+                        (state.history || []).length === 0 ? (liveUtilPct || 0) : 0
+                      )}
+                      %
                     </span>
                   </div>
                 </div>
@@ -2928,7 +3079,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           {/* CENTER COLUMN (6 cols): 3D Arena + Venue Customization Below    */}
           {/* =============================================================== */}
           <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
-            <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
+            <div
+              className={`max-lg:order-1 md:max-lg:col-span-2 w-full ${
+                venueSubTab !== 'arena' && venueSubTab !== 'design' ? 'max-md:hidden' : ''
+              }`}
+            >
               <CourtSimulationCard
                 variant="infrastructure"
                 analytics={analytics}
@@ -2961,7 +3116,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Venue Customization"
               data-testid="venue-customization-workbench"
-              className="max-lg:order-4 md:max-lg:col-span-2 courtside-card p-4 sm:p-5 flex flex-col gap-3 lg:flex-1"
+              className={`max-lg:order-4 md:max-lg:col-span-2 courtside-card p-4 sm:p-5 flex flex-col gap-3 lg:flex-1 ${
+                venueSubTab !== 'design' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -3764,7 +3921,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Fan Strategy"
               data-testid="fan-strategy-card"
-              className="max-lg:order-3 courtside-card p-5 flex flex-col gap-3"
+              className={`max-lg:order-3 courtside-card p-5 flex flex-col gap-3 ${
+                venueSubTab !== 'fans' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 rounded-full bg-[#F3F1EC] p-0.5 text-[11px] font-bold">
@@ -4074,7 +4233,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             <section
               aria-label="Arena Naming Rights Auction"
               data-testid="arena-naming-auction"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1"
+              className={`max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-3 lg:flex-1 ${
+                venueSubTab !== 'fans' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -4184,12 +4345,25 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
       {/* ===================================================================== */}
       {activeTab === 'board' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4 items-stretch">
+          {renderMobileSubMenu(
+            'Board sections',
+            [
+              { id: 'mandate', label: 'Mandate' },
+              { id: 'manager', label: 'Manager' },
+              { id: 'heritage', label: 'Heritage' },
+            ],
+            boardSubTab,
+            setBoardSubTab,
+            'board'
+          )}
           {/* LEFT COLUMN: 1. Manager Overview + 2. Board Vision */}
           <div className="contents lg:col-span-3 lg:flex lg:flex-col lg:gap-4 lg:h-full">
             {/* BOX 1: MANAGER OVERVIEW (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
               aria-label="Manager Overview"
-              className="max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5"
+              className={`max-lg:order-2 courtside-card p-5 flex flex-col gap-3.5 ${
+                boardSubTab !== 'manager' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-[15px] font-bold text-[#14161D] tracking-tight">
@@ -4274,7 +4448,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 2: BOARD VISION (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
               aria-label="Board Vision"
-              className="max-lg:order-3 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1"
+              className={`max-lg:order-3 courtside-card p-5 flex flex-col justify-between gap-3.5 lg:flex-1 ${
+                boardSubTab !== 'mandate' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -4345,7 +4521,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
 
           {/* CENTER COLUMN: 3D Boardroom Table + Bottom Pair (Club Impact & Media Strategy) */}
           <div className="contents lg:col-span-6 lg:flex lg:flex-col lg:gap-4 lg:h-full">
-            <div className="max-lg:order-1 md:max-lg:col-span-2 w-full">
+            <div
+              className={`max-lg:order-1 md:max-lg:col-span-2 w-full ${
+                boardSubTab !== 'mandate' ? 'max-md:hidden' : ''
+              }`}
+            >
               <BoardroomTableCard
                 club={state.club}
                 clubFullName={analytics.clubFullName}
@@ -4378,7 +4558,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               {/* BOX 3: CLUB IMPACT (MATCHES REFERENCE SCREENSHOT 1) */}
               <section
                 aria-label="Club Impact"
-                className="max-lg:order-4 courtside-card p-5 flex flex-col justify-between gap-4 h-full"
+                className={`max-lg:order-4 courtside-card p-5 flex flex-col justify-between gap-4 h-full ${
+                  boardSubTab !== 'mandate' ? 'max-md:hidden' : ''
+                }`}
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-baseline justify-between gap-2">
@@ -4423,7 +4605,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
               {/* BOX 4: MEDIA STRATEGY (MATCHES REFERENCE SCREENSHOT 1) */}
               <section
                 aria-label="Media Strategy"
-                className="max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-4 h-full"
+                className={`max-lg:order-5 courtside-card p-5 flex flex-col justify-between gap-4 h-full ${
+                  boardSubTab !== 'mandate' ? 'max-md:hidden' : ''
+                }`}
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-baseline justify-between gap-2">
@@ -4452,9 +4636,40 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
                     </span>
                   </div>
 
-                  <p className="text-[12px] text-[#525866] leading-relaxed">
-                    Manage front-office press briefings, narratives, and mid-season media pressure moments.
-                  </p>
+                  {(() => {
+                    const topPress = buildMilestonePressNarratives({
+                      clubName: state.club?.name,
+                      arenaName: (state as any).arenaName || state.club?.arenaName || `${state.club?.name || 'Club'} Arena`,
+                      stadiumCap: state.club?.stadium,
+                      tier: state.club?.tier,
+                      currentYear: state.year,
+                      consecutiveTitles: state.consecutiveTitles,
+                      history: state.history,
+                      universeMovements: state.universeMovements,
+                      rivalClubName: (state as any).rivalClubName,
+                      boardTargetPos: state.boardTargetPos,
+                    })[0];
+                    if (!topPress) {
+                      return (
+                        <p className="text-[12px] text-[#525866] leading-relaxed">
+                          Manage front-office press briefings, narratives, and mid-season media pressure moments.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#DF642A]">
+                          {topPress.tag}
+                        </div>
+                        <p className="text-[12px] font-semibold text-[#14161D] leading-snug">
+                          {topPress.headline}
+                        </p>
+                        <p className="text-[11px] text-[#525866] leading-relaxed">
+                          {topPress.subline}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <button
@@ -4474,7 +4689,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 5: MANAGER SKILLS (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
               aria-label="Manager Skills"
-              className="max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-4"
+              className={`max-lg:order-6 courtside-card p-5 flex flex-col justify-between gap-4 ${
+                boardSubTab !== 'manager' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -4513,7 +4730,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
             {/* BOX 6: JOB MARKET & OFFERS (MATCHES REFERENCE SCREENSHOT 1) */}
             <section
               aria-label="Job Market & Offers"
-              className="max-lg:order-7 courtside-card p-5 flex flex-col justify-between gap-4 lg:flex-1"
+              className={`max-lg:order-7 courtside-card p-5 flex flex-col justify-between gap-4 lg:flex-1 ${
+                boardSubTab !== 'manager' ? 'max-md:hidden' : ''
+              }`}
             >
               <div className="flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -4555,7 +4774,9 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           <section
             aria-label="Club Identity and Kit Designer"
             data-testid="board-kits-commercial-panel"
-            className="max-lg:order-8 md:col-span-2 lg:col-span-12 courtside-card p-5 sm:p-6"
+            className={`max-lg:order-8 md:col-span-2 lg:col-span-12 courtside-card p-5 sm:p-6 ${
+              boardSubTab !== 'heritage' ? 'max-md:hidden' : ''
+            }`}
           >
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
               {/* Left Info & Studio Buttons (5 cols) */}
@@ -4722,7 +4943,11 @@ export const CourtsideWorkspace: React.FC<CourtsideWorkspaceProps> = ({
           </section>
 
           {/* FULL-WIDTH ROW: EHF NATION COEFFICIENT & RIVALRY / ARENA FORTRESS RECORDS */}
-          <div className="max-lg:order-6 md:col-span-2 lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div
+            className={`max-lg:order-6 md:col-span-2 lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch ${
+              boardSubTab !== 'heritage' ? 'max-md:hidden' : ''
+            }`}
+          >
             {/* EHF NATION COEFFICIENT & DYNAMIC EUROPEAN SLOTS */}
             <section
               aria-label="EHF Nation Coefficient"

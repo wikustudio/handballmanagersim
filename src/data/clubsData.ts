@@ -820,7 +820,7 @@ if (Array.isArray(handballBaseDatabase)) {
       historicContext: fc.historicContext,
       context: fc.context || fc.historicContext,
       logo: fc.logo,
-      fallbackLogo: fc.fallbackLogo
+      fallbackLogo: fc.fallbackLogo || fc.logo
     };
     if (fc.id !== undefined) handballClubMap.set(fc.id, data);
     if (fc.name) handballClubMap.set(fc.name.trim().toLowerCase(), data);
@@ -846,7 +846,7 @@ const extraClubsFromDb: Club[] = Array.isArray(handballBaseDatabase)
         historicContext: fc.historicContext,
         context: fc.context || fc.historicContext,
         logo: fc.logo,
-        fallbackLogo: fc.fallbackLogo
+        fallbackLogo: fc.fallbackLogo || fc.logo
       }))
   : [];
 

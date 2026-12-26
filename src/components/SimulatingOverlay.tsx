@@ -15,6 +15,12 @@ import { reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerat
 import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
 import { resolveMatchBroadcastTheme } from '../utils/broadcastBranding';
 import type { LiveSeasonProgress } from '../utils/courtsideStats';
+import {
+  ManagerialDilemma,
+  createPendingFollowUp,
+  isPendingFollowUpDue,
+  buildFollowUpDilemma,
+} from '../utils/dilemmaStorylines';
 
 export interface SimulatingOverlayProps {
   phase?: "first_half" | "second_half" | "full";
@@ -63,25 +69,7 @@ function createPRNG(seed: number) {
   };
 }
 
-interface DilemmaOption {
-  textEn: string;
-  textDe: string;
-  cost: number;
-  ovrChange: number;
-  moraleChange: number;
-  tagEn: string;
-  tagDe: string;
-}
-
-interface ManagerialDilemma {
-  id: string;
-  titleEn: string;
-  titleDe: string;
-  descriptionEn: string;
-  descriptionDe: string;
-  optA: DilemmaOption;
-  optB: DilemmaOption;
-}
+// Dilemma types are imported from ../utils/dilemmaStorylines
 
 const MANAGERIAL_DILEMMAS: ManagerialDilemma[] = [
   {
@@ -132,6 +120,12 @@ const MANAGERIAL_DILEMMAS: ManagerialDilemma[] = [
       moraleChange: -15,
       tagEn: 'Keep Player · Dressing Room Unrest (-15 Morale)',
       tagDe: 'Spieler bleibt · Frust in der Kabine (-15 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'tapping_up_windfall_review',
+      B: 'tapping_up_agent_leak',
     }
   },
   {
@@ -182,6 +176,236 @@ const MANAGERIAL_DILEMMAS: ManagerialDilemma[] = [
       moraleChange: 0,
       tagEn: 'Free (€0) · Tactical Staleness (-1 OVR Drag)',
       tagDe: '0 € Kosten · Vorhersehbare Spielzüge (-1 GES)'
+    }
+  },
+  {
+    id: 'derby_tickets',
+    titleEn: 'Derby Away-Ticket Allocation Row',
+    titleDe: 'Streit um Gästekarten beim Derby',
+    descriptionEn: 'Local police recommend halving the visiting allocation for the upcoming derby clash. Supporters demand an all-out home cauldron.',
+    descriptionDe: 'Die Polizei rät dazu, das Gästekontingent für das kommende Derby zu halbieren. Die Fans fordern eine volle Heim-Atmosphäre.',
+    optA: {
+      textEn: 'Expand Home Standing Terrace',
+      textDe: 'Heim-Stehplätze ausweiten',
+      cost: 15000,
+      ovrChange: 0,
+      moraleChange: 12,
+      tagEn: '-€15k Security · Roaring Home Support (+12 Morale)',
+      tagDe: '-15.000 € Sicherheit · Hexenkessel (+12 Moral)'
+    },
+    optB: {
+      textEn: 'Keep Extra Corporate Seats',
+      textDe: 'Zusätzliche VIP-Plätze verkaufen',
+      cost: -45000,
+      ovrChange: 0,
+      moraleChange: -8,
+      tagEn: '+€45k Gate Boost · Ultra Protest (-8 Morale)',
+      tagDe: '+45.000 € Einnahme · Fan-Protest (-8 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'derby_tickets_disciplinary',
+      B: 'derby_tickets_boycott',
+    }
+  },
+  {
+    id: 'veteran_extension',
+    titleEn: 'Club Captain Extension Ultimatum',
+    titleDe: 'Vertrags-Ultimatum des Kapitäns',
+    descriptionEn: 'Your 34-year-old captain threatens to sign a pre-contract with a league rival unless his salary is raised ahead of schedule.',
+    descriptionDe: 'Dein 34-jähriger Kapitän droht mit einem Vorvertrag beim Ligarivalen, falls sein Gehalt nicht vorzeitig erhöht wird.',
+    optA: {
+      textEn: 'Approve Leadership Raise',
+      textDe: 'Gehaltsbonus als Zeichen setzen',
+      cost: 55000,
+      ovrChange: 1,
+      moraleChange: 8,
+      tagEn: '-€55k · Captain Commits (+1 OVR · +8 Morale)',
+      tagDe: '-55.000 € · Bekenntnis (+1 GES · +8 Moral)'
+    },
+    optB: {
+      textEn: 'Hold Firm on Wage Structure',
+      textDe: 'Gehaltsgefüge konsequent schützen',
+      cost: 0,
+      ovrChange: 0,
+      moraleChange: -9,
+      tagEn: 'Protect Payroll · Tense Locker Room (-9 Morale)',
+      tagDe: 'Budget geschützt · Unruhe (-9 Moral)'
+    }
+  },
+  {
+    id: 'tv_slot_demand',
+    titleEn: 'Prime-Time Broadcast Reschedule',
+    titleDe: 'TV-Sender fordert Topspiel-Verlegung',
+    descriptionEn: 'The league broadcaster offers a lucrative midweek feature fee—but moving the fixture leaves your squad just 48 hours of recovery.',
+    descriptionDe: 'Der TV-Partner bietet eine attraktive Sonderzahlung für ein vorgezogenes Topspiel – doch deinem Kader bleiben nur 48 Stunden Regeneration.',
+    optA: {
+      textEn: 'Accept Prime-Time TV Fee',
+      textDe: 'TV-Sonderzahlung annehmen',
+      cost: -75000,
+      ovrChange: -1,
+      moraleChange: -4,
+      tagEn: '+€75k Broadcast Fee · Short Rest (-1 OVR · -4 Morale)',
+      tagDe: '+75.000 € TV-Geld · Kurze Pause (-1 GES · -4 Moral)'
+    },
+    optB: {
+      textEn: 'Protect Weekend Recovery Window',
+      textDe: 'Regenerationszeit am Wochenende sichern',
+      cost: 0,
+      ovrChange: 0,
+      moraleChange: 6,
+      tagEn: 'Fresh Legs · Club Unity (+6 Morale)',
+      tagDe: 'Frische Beine · Teamgeist (+6 Moral)'
+    }
+  },
+  {
+    id: 'academy_poach_raid',
+    titleEn: 'Foreign Giant Raids U19 Starlet',
+    titleDe: 'Ausländischer Topklub jagt U19-Juwel',
+    descriptionEn: 'A European powerhouse triggered an informal approach for your top academy backcourt prospect during mid-season exams.',
+    descriptionDe: 'Ein europäischer Spitzenklub bemüht sich hinter den Kulissen um dein größtes Rückraum-Talent aus der Jugend.',
+    optA: {
+      textEn: 'Grant Fast-Track Pro Stipend',
+      textDe: 'Sofortigen Profivertrag vorlegen',
+      cost: 30000,
+      ovrChange: 1,
+      moraleChange: 5,
+      tagEn: '-€30k · Retain Wonderkid (+1 OVR · +5 Morale)',
+      tagDe: '-30.000 € · Talent gebunden (+1 GES · +5 Moral)'
+    },
+    optB: {
+      textEn: 'Accept Training Compensation',
+      textDe: 'Ausbildungsentschädigung mitnehmen',
+      cost: -65000,
+      ovrChange: 0,
+      moraleChange: -6,
+      tagEn: '+€65k Fee · Fan Backlash (-6 Morale)',
+      tagDe: '+65.000 € Ablöse · Fan-Kritik (-6 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'academy_wonderkid_spotlight',
+      B: 'academy_parents_reassurance',
+    }
+  },
+  {
+    id: 'hall_lease_dispute',
+    titleEn: 'Municipal Arena Surcharge',
+    titleDe: 'Städtische Hallen-Sonderumlage',
+    descriptionEn: 'The city council cited rising energy bills to levy an emergency mid-season surcharge for evening matchday lighting and heating.',
+    descriptionDe: 'Die Stadt verweist auf gestiegene Energiekosten und erhebt mitten in der Saison eine Sonderumlage für Flutlicht und Hallenheizung.',
+    optA: {
+      textEn: 'Co-Fund LED Efficiency Retrofit',
+      textDe: 'LED-Effizienzpaket mitfinanzieren',
+      cost: 35000,
+      ovrChange: 0,
+      moraleChange: 6,
+      tagEn: '-€35k · Civic Goodwill (+6 Morale)',
+      tagDe: '-35.000 € · Stadt-Rückenwind (+6 Moral)'
+    },
+    optB: {
+      textEn: 'Shift Training to Auxiliary Gym',
+      textDe: 'Training in Nebenhalle verlegen',
+      cost: 0,
+      ovrChange: -1,
+      moraleChange: -5,
+      tagEn: 'Free (€0) · Cramped Prep (-1 OVR · -5 Morale)',
+      tagDe: '0 € · Enge Halle (-1 GES · -5 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'hall_lease_city_rebate',
+      B: 'hall_lease_floor_fatigue',
+    }
+  },
+  {
+    id: 'sponsor_integrity',
+    titleEn: 'Regional Sponsor PR Controversy',
+    titleDe: 'PR-Skandal beim Regionalsponsor',
+    descriptionEn: 'Local reporters uncovered labor violations at one of your mid-tier jersey sponsors. Fans and board members are waiting for your stance.',
+    descriptionDe: 'Lokaljournalisten decken Missstände bei einem Trikotsponsor auf. Fans und Beirat erwarten eine klare Haltung der Klubführung.',
+    optA: {
+      textEn: 'Terminate Deal & Back Club Values',
+      textDe: 'Vertrag kündigen & Haltung zeigen',
+      cost: 45000,
+      ovrChange: 0,
+      moraleChange: 12,
+      tagEn: '-€45k Buyout · Supporter Trust (+12 Morale)',
+      tagDe: '-45.000 € · Vertrauen (+12 Moral)'
+    },
+    optB: {
+      textEn: 'Keep Cash Until Season Review',
+      textDe: 'Vertrag bis Saisonende erfüllen',
+      cost: -25000,
+      ovrChange: 0,
+      moraleChange: -10,
+      tagEn: '+€25k Retained · Press Heat (-10 Morale)',
+      tagDe: '+25.000 € · Presse-Druck (-10 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'sponsor_integrity_new_bids',
+      B: 'sponsor_integrity_ethics_review',
+    }
+  },
+  {
+    id: 'referee_fallout',
+    titleEn: 'Post-Match Refereeing Outcry',
+    titleDe: 'Schiedsrichter-Eklat nach Spitzenspiel',
+    descriptionEn: 'After two disputed late 7-meter calls cost your club points, supporters urge you to call an official league protest press conference.',
+    descriptionDe: 'Nach zwei umstrittenen Siebenmeter-Entscheidungen in der Schlussminute fordern die Fans einen offiziellen Protest auf der Pressekonferenz.',
+    optA: {
+      textEn: 'Defend Squad Publicly (Pay Fine)',
+      textDe: 'Mannschaft öffentlich verteidigen',
+      cost: 20000,
+      ovrChange: 0,
+      moraleChange: 14,
+      tagEn: '-€20k League Fine · Siege Mentality (+14 Morale)',
+      tagDe: '-20.000 € Strafe · Wagenburg (+14 Moral)'
+    },
+    optB: {
+      textEn: 'Issue Calm Diplomatic Statement',
+      textDe: 'Zurückhaltendes Statement abgeben',
+      cost: 0,
+      ovrChange: 0,
+      moraleChange: -3,
+      tagEn: 'Free (€0) · Measured Tone (-3 Morale)',
+      tagDe: '0 € · Sachlicher Ton (-3 Moral)'
+    },
+    partLabelEn: 'STORYLINE · PART 1 OF 2',
+    partLabelDe: 'KAPITEL · TEIL 1 VON 2',
+    followUpFor: {
+      A: 'referee_followup_summons',
+      B: 'referee_pundit_critique',
+    }
+  },
+  {
+    id: 'travel_charter',
+    titleEn: 'Fixture Pile-Up Charter Offer',
+    titleDe: 'Charterflug für Auswärtstrip',
+    descriptionEn: 'Three away fixtures inside ten days are taking a toll. Operations offers a private charter to avoid overnight coach fatigue.',
+    descriptionDe: 'Drei Auswärtsspiele in zehn Tagen zehren an den Kräften. Die Geschäftsstelle bietet einen Charterflug statt Nachtbus an.',
+    optA: {
+      textEn: 'Book Private Team Charter',
+      textDe: 'Charterflug für den Kader buchen',
+      cost: 28000,
+      ovrChange: 1,
+      moraleChange: 5,
+      tagEn: '-€28k · Peak Recovery (+1 OVR · +5 Morale)',
+      tagDe: '-28.000 € · Top-Erholung (+1 GES · +5 Moral)'
+    },
+    optB: {
+      textEn: 'Stick With Overnight Coach',
+      textDe: 'Bei der Busreise bleiben',
+      cost: 0,
+      ovrChange: -1,
+      moraleChange: -2,
+      tagEn: 'Free (€0) · Heavy Legs (-1 OVR · -2 Morale)',
+      tagDe: '0 € · Müde Beine (-1 GES · -2 Moral)'
     }
   }
 ];
@@ -1016,6 +1240,18 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         }
       : currentState.worldClubs;
 
+    const simPhase: 'first_half' | 'second_half' | 'full' =
+      phase === 'first_half' || phase === 'second_half' ? phase : 'full';
+    const nextFollowUp = activeDilemma.isFollowUp
+      ? null
+      : createPendingFollowUp(activeDilemma, choice, currentState.year, simPhase);
+
+    const notificationTitle = activeDilemma.isFollowUp
+      ? (lang === 'de' ? 'KAPITEL ABGESCHLOSSEN' : 'STORYLINE CONCLUDED')
+      : nextFollowUp
+      ? (lang === 'de' ? 'DILEMMA ENTSCHIEDEN · TEIL 1/2' : 'DILEMMA DECIDED · PART 1/2')
+      : 'DILEMMA RESOLVED';
+
     currentState.updateState({
       budget: newBudget,
       club: updatedClub,
@@ -1029,11 +1265,12 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
       } : {}),
       ovrHistory,
       midSeasonDilemmaResolvedYear: currentState.year,
+      pendingDilemmaFollowUp: nextFollowUp,
       notifications: [
         {
           id: Math.random().toString(),
           type: opt.cost > 0 || opt.ovrChange < 0 ? 'info' : 'success',
-          title: 'DILEMMA RESOLVED',
+          title: notificationTitle,
           message: `${lang === 'de' ? activeDilemma.titleDe : activeDilemma.titleEn}: ${lang === 'de' ? opt.textDe : opt.textEn} (${lang === 'de' ? opt.tagDe : opt.tagEn})`,
           read: false
         },
@@ -1041,7 +1278,17 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
       ]
     });
 
-    setDilemmaFeedback(lang === 'de' ? `Entscheidung bestätigt: ${opt.tagDe} · Simulation läuft weiter...` : `Decision confirmed: ${opt.tagEn} · Resuming campaign...`);
+    const followUpHint = nextFollowUp
+      ? (lang === 'de' ? ' · Nachspiel folgt später' : ' · Follow-up coming later')
+      : activeDilemma.isFollowUp
+      ? (lang === 'de' ? ' · Kapitel abgeschlossen' : ' · Arc concluded')
+      : '';
+
+    setDilemmaFeedback(
+      lang === 'de'
+        ? `Entscheidung bestätigt: ${opt.tagDe}${followUpHint} · Simulation läuft weiter...`
+        : `Decision confirmed: ${opt.tagEn}${followUpHint} · Resuming campaign...`
+    );
 
     setTimeout(() => {
       setActiveDilemma(null);
@@ -1158,18 +1405,19 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         return;
       }
 
+      const simPhase: 'first_half' | 'second_half' | 'full' =
+        phase === 'first_half' || phase === 'second_half' ? phase : 'full';
+      const pendingFollowUpDue = isPendingFollowUpDue(freshState.pendingDilemmaFollowUp, freshState.year, simPhase);
+
       if (
         !hasTriggeredDilemmaRef.current &&
-        freshState.midSeasonDilemmaResolvedYear !== freshState.year &&
+        (pendingFollowUpDue || freshState.midSeasonDilemmaResolvedYear !== freshState.year) &&
         !hasClaimedCupJackpotRef.current &&
         totalDaysInPhase >= 4 &&
         currentDay === dilemmaMatchday
       ) {
         hasTriggeredDilemmaRef.current = true;
         isDilemmaActiveRef.current = true;
-        const seedDilemma = (freshState.year || 2026) + Number(freshState.club?.id || 1);
-        const baseDilemma = MANAGERIAL_DILEMMAS[seedDilemma % MANAGERIAL_DILEMMAS.length];
-        const medLvl = freshState.club?.medicalLevel || 1;
         const dilemmaCountry = normalizeCountry(freshState.club?.country || currentCountry || 'GER');
         const dilemmaTier = freshState.club?.tier || tier || 1;
         const scaleDilemmaAmount = (eurTier1Amt: number): number => {
@@ -1178,10 +1426,29 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
           const scaled = Math.max(500, Math.round(getLeagueScaledVal(dilemmaTier, Math.abs(eurTier1Amt), dilemmaCountry) / 500) * 500);
           return sign * scaled;
         };
-        const scaledCostA = scaleDilemmaAmount(baseDilemma.optA.cost);
-        const scaledCostB = scaleDilemmaAmount(baseDilemma.optB.cost);
         const fmtMoney = (amt: number) => formatMoney(Math.abs(amt), dilemmaCountry);
         const fmtZero = formatMoney(0, dilemmaCountry);
+
+        if (pendingFollowUpDue && freshState.pendingDilemmaFollowUp) {
+          const followUp = buildFollowUpDilemma(
+            freshState.pendingDilemmaFollowUp,
+            scaleDilemmaAmount,
+            fmtMoney
+          );
+          if (followUp) {
+            setActiveDilemma(followUp);
+            return;
+          }
+        }
+
+        const seedDilemma =
+          ((freshState.year || 2026) * 7 +
+            Number(freshState.club?.id || 1) * 13 +
+            ((freshState.history || []).length * 3)) >>> 0;
+        const baseDilemma = MANAGERIAL_DILEMMAS[seedDilemma % MANAGERIAL_DILEMMAS.length];
+        const medLvl = freshState.club?.medicalLevel || 1;
+        const scaledCostA = scaleDilemmaAmount(baseDilemma.optA.cost);
+        const scaledCostB = scaleDilemmaAmount(baseDilemma.optB.cost);
 
         const buildScaledDilemma = (d: ManagerialDilemma): ManagerialDilemma => {
           if (d.id === 'ligament_injury') {
@@ -1874,14 +2141,20 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
             <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-amber-500 via-rose-500 to-red-500 pointer-events-none" />
             <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-64 h-64 bg-rose-500/10 rounded-full blur-3xl pointer-events-none" />
 
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
               <div className="flex items-center gap-2">
-                <span className="relative flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500" />
+                <span className="relative flex h-3 w-3 shrink-0">
+                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${activeDilemma.isFollowUp ? 'bg-amber-400' : 'bg-rose-400'}`} />
+                  <span className={`relative inline-flex rounded-full h-3 w-3 ${activeDilemma.isFollowUp ? 'bg-amber-500' : 'bg-rose-500'}`} />
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                  {lang === 'de' ? `SPIELTAG ${matchday} · KRISEN-SITZUNG` : `MATCHDAY ${matchday} · MANAGERIAL DILEMMA`}
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase border ${
+                  activeDilemma.isFollowUp
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                    : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                }`}>
+                  {lang === 'de'
+                    ? `SPIELTAG ${matchday} · ${activeDilemma.partLabelDe || 'KRISEN-SITZUNG'}`
+                    : `MATCHDAY ${matchday} · ${activeDilemma.partLabelEn || 'MANAGERIAL DILEMMA'}`}
                 </span>
               </div>
               <div className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.06] text-zinc-400 border border-white/[0.08]">
@@ -1890,6 +2163,11 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
             </div>
 
             <div className="mb-5">
+              {(activeDilemma.priorChoiceNoteEn || activeDilemma.priorChoiceNoteDe) && (
+                <p className="text-[11px] font-medium text-amber-300/90 mb-1.5">
+                  {lang === 'de' ? activeDilemma.priorChoiceNoteDe : activeDilemma.priorChoiceNoteEn}
+                </p>
+              )}
               <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-snug">
                 {lang === 'de' ? activeDilemma.titleDe : activeDilemma.titleEn}
               </h3>

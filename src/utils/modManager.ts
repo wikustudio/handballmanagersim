@@ -96,9 +96,15 @@ export const getDefaultClubs = (includeCountry?: unknown): Club[] => {
     }));
 };
 
+const normalizeModRecord = (c: any): Club => ({
+  ...c,
+  context: c.context ?? c.historicContext,
+  fallbackLogo: c.fallbackLogo ?? c.logo,
+});
+
 export const getRealDataClubs = (): Club[] => {
   if (Array.isArray(realDataJson) && realDataJson.length > 0) {
-    return (realDataJson as unknown as Club[]).map(c => ({ ...c }));
+    return (realDataJson as unknown as Club[]).map(normalizeModRecord);
   }
   return ALL_CLUBS.map(c => ({ ...c }));
 };
@@ -109,7 +115,7 @@ export const fetchModDataDatabase = async (): Promise<Club[]> => {
     if (res.ok) {
       const data = await res.json();
       if (validateCustomDb(data)) {
-        return (data as Club[]).map(c => ({ ...c }));
+        return (data as Club[]).map(normalizeModRecord);
       }
     }
   } catch (e) {
