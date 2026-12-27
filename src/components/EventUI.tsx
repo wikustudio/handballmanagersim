@@ -213,6 +213,8 @@ export const EventUI: React.FC<EventUIProps> = ({ event, lang, onResolve }) => {
     event.type === 'ultras_seat_destruction' ||
     event.type.startsWith('ita_ultras_') ||
     event.type === 'injury_crisis' ||
+    event.type === 'sponsor_pullout' ||
+    event.type === 'fan_protest' ||
     event.type === 'var_hacked' ||
     event.type === 'mascot_brawl' ||
     event.type === 'nlz_loss'
@@ -259,7 +261,7 @@ export const EventUI: React.FC<EventUIProps> = ({ event, lang, onResolve }) => {
 
   return (
     <div
-      className={`bg-[#14151e] rounded-2xl p-6 sm:p-7 border ${
+      className={`shrink-0 bg-[#14151e] rounded-2xl p-6 sm:p-7 border ${
         isCritical
           ? 'border-rose-500/30 shadow-[0_25px_70px_rgba(244,63,94,0.2)]'
           : 'border-white/[0.04] shadow-[0_25px_70px_rgba(0,0,0,0.9)]'

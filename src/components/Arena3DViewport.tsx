@@ -1701,11 +1701,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const p = propsRef.current;
       const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
       if (hadLogo && !isNeutral) {
-        if (p.isSimulatingLive) {
-          repaintCourtLogoRef.current?.();
-        } else {
-          rebuildStadiumRef.current?.();
-        }
+        repaintCourtLogoRef.current?.();
       }
       return;
     }
@@ -1715,17 +1711,13 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       const p = propsRef.current;
       const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
       if (!isNeutral) {
-        if (p.isSimulatingLive) {
-          repaintCourtLogoRef.current?.();
-        } else {
-          rebuildStadiumRef.current?.();
-        }
+        repaintCourtLogoRef.current?.();
       }
       return;
     }
     const hadLogo = logoImageRef.current !== null;
     logoImageRef.current = null;
-    if (propsRef.current.isSimulatingLive) {
+    if (hadLogo) {
       repaintCourtLogoRef.current?.();
     }
     let cancelled = false;
@@ -1738,11 +1730,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const p = propsRef.current;
         const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
         if (!isNeutral) {
-          if (p.isSimulatingLive) {
-            repaintCourtLogoRef.current?.();
-          } else {
-            rebuildStadiumRef.current?.();
-          }
+          repaintCourtLogoRef.current?.();
         }
       }
     };
@@ -1752,11 +1740,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
         const p = propsRef.current;
         const isNeutral = (p.venueMode ?? (p.isHomeGame ? 'home' : 'away')) === 'neutral';
         if (hadLogo && !isNeutral) {
-          if (p.isSimulatingLive) {
-            repaintCourtLogoRef.current?.();
-          } else {
-            rebuildStadiumRef.current?.();
-          }
+          repaintCourtLogoRef.current?.();
         }
       }
     };
@@ -1835,9 +1819,17 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       }
     ): THREE.MeshToonMaterial =>
       new THREE.MeshToonMaterial({
-        color,
+        color: typeof color === 'string' ? normalizeHexColor(color, '#94A3B8') : color,
         gradientMap: toonGradient,
-        ...(opts?.emissive !== undefined ? { emissive: new THREE.Color(opts.emissive) } : {}),
+        ...(opts?.emissive !== undefined
+          ? {
+              emissive: new THREE.Color(
+                typeof opts.emissive === 'string'
+                  ? normalizeHexColor(opts.emissive, '#000000')
+                  : opts.emissive
+              ),
+            }
+          : {}),
         ...(opts?.emissiveIntensity !== undefined ? { emissiveIntensity: opts.emissiveIntensity } : {}),
         ...(opts?.transparent !== undefined ? { transparent: opts.transparent } : {}),
         ...(opts?.opacity !== undefined ? { opacity: opts.opacity } : {}),
@@ -2416,6 +2408,7 @@ export const Arena3DViewport: React.FC<Arena3DViewportProps> = (props) => {
       activeStadiumCacheKey = entry.key;
       applyLiveCrowdFill();
       applyLiveArenaSkinRef.current?.();
+      repaintCourtSurfaceInPlace();
       entry.lastAppliedSkinSig = lastAppliedSkinSig;
       needsImmediateSkinRender = true;
     };

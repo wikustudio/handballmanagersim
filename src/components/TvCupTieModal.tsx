@@ -68,7 +68,7 @@ export const TvCupTieModal: React.FC<TvCupTieModalProps> = ({
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.95, opacity: 0, y: 10 }}
         transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-        className="bg-[#10121a] rounded-3xl max-w-lg w-full p-6 sm:p-7 relative overflow-hidden flex flex-col cursor-default"
+        className="bg-[#10121a] rounded-3xl max-w-lg w-full max-h-[min(92dvh,92vh)] overflow-y-auto overscroll-contain custom-scrollbar p-5 sm:p-7 relative flex flex-col cursor-default"
         style={{
           border: `1px solid ${brandTheme.cardBorder}`,
           boxShadow: `0 25px 80px rgba(0,0,0,0.85), ${brandTheme.cardGlow}`,

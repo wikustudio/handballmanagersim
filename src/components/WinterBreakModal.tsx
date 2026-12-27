@@ -11,7 +11,7 @@ import { isAnyModActive, getActiveClubs } from '../utils/modManager';
 import { BroadcastLogo } from './BroadcastLogo';
 import { CountUp } from './CountUp';
 import { ClubLogo } from './ClubLogo';
-import { useModalScrollLock } from '../utils/modalUtils';
+import { useModalScrollLock, useSuppressToasts } from '../utils/modalUtils';
 import { getPressureTier } from '../engine/pressureEngine';
 import { resolveMidSeasonStanding } from '../utils/courtsideStats';
 import {
@@ -61,6 +61,7 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
   onOpenPressRoom,
 }) => {
   useModalScrollLock(true);
+  useSuppressToasts(true);
   const [choiceFeedback, setChoiceFeedback] = useState<string | null>(null);
   const [ntCampaignResult, setNtCampaignResult] = useState<NationalTeamCampaignResult | null>(null);
   const [showNtPanel, setShowNtPanel] = useState(false);
@@ -377,7 +378,7 @@ export const WinterBreakModal: React.FC<WinterBreakModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden xs:flex items-center gap-2.5 bg-white/[0.04] border border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] px-3 py-1.5 rounded-2xl shrink-0">
+            <div className="hidden sm:flex items-center gap-2.5 bg-white/[0.04] border border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] px-3 py-1.5 rounded-2xl shrink-0">
               <ClubLogo
                 name={state.club.name}
                 logo={state.club.logo}

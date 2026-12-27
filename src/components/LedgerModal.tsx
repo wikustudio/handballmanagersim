@@ -178,6 +178,7 @@ const getGovernanceInfo = (tier: number, country: string = 'GER', leagueName?: s
 export const LedgerModal: React.FC<LedgerModalProps> = ({ state, lang, onClose }) => {
   useModalDismiss(onClose);
   const tr = (en: string, _de?: string) => en;
+  const [openHint, setOpenHint] = useState<'yield' | 'wages' | null>(null);
 
   const country = state.club.country || 'GER';
   const fm = (val: number) => formatMoney(val, country);
@@ -823,12 +824,27 @@ export const LedgerModal: React.FC<LedgerModalProps> = ({ state, lang, onClose }
                 </div>
               )}
               {(fin.treasuryReserveYield || 0) > 0 && (
-                <div className="flex justify-between items-center gap-2 text-zinc-400">
-                  <span className="flex items-center gap-1.5 text-emerald-300 min-w-0">
-                    <i className="fas fa-piggy-bank text-[10px] shrink-0" />
-                    <span className="truncate">{tr('Treasury Reserve Yield (2% Dividend)', 'Zinsertrag Kassenreserve (2% Dividende)')}</span>
-                  </span>
-                  <span className="text-emerald-400 font-medium tabular-nums shrink-0">+{fm(fin.treasuryReserveYield || 0)}</span>
+                <div className="flex flex-col gap-1">
+                  <div className="flex justify-between items-center gap-2 text-zinc-400">
+                    <button
+                      type="button"
+                      onClick={() => setOpenHint(openHint === 'yield' ? null : 'yield')}
+                      aria-expanded={openHint === 'yield'}
+                      className="flex items-center gap-1.5 text-emerald-300 min-w-0 text-left cursor-pointer hover:opacity-80 transition"
+                    >
+                      <i className="fas fa-piggy-bank text-[10px] shrink-0" />
+                      <span className="truncate">
+                        {tr(`Reserve Yield (0.75%, max ${fm((fin as any).treasuryYieldCap || 500000)})`)}
+                      </span>
+                      <i className="fas fa-circle-info text-[10px] opacity-65 shrink-0" aria-hidden="true" />
+                    </button>
+                    <span className="text-emerald-400 font-medium tabular-nums shrink-0">+{fm(fin.treasuryReserveYield || 0)}</span>
+                  </div>
+                  {openHint === 'yield' && (
+                    <p className="text-[11px] leading-snug text-zinc-500 pl-4">
+                      Low-risk deposit yield of 0.75% on cash reserves above {fm((fin as any).treasuryYieldThreshold || 10000000)}, capped at {fm((fin as any).treasuryYieldCap || 500000)}/yr.
+                    </p>
+                  )}
                 </div>
               )}
               {prudenceBonusVal > 0 && (
@@ -850,9 +866,29 @@ export const LedgerModal: React.FC<LedgerModalProps> = ({ state, lang, onClose }
 
             {/* Operating Costs */}
             <div className="flex flex-col gap-1.5 text-xs">
-              <div className="flex justify-between items-center gap-2 text-zinc-400">
-                <span className="min-w-0">{tr('Squad & Coaching Payroll', 'Gehaltsbudget Kader & Staff')}</span>
-                <span className="text-rose-400 font-medium tabular-nums shrink-0">-{fm(squadWagesAndOps)}</span>
+              <div className="flex flex-col gap-1">
+                <div className="flex justify-between items-center gap-2 text-zinc-400">
+                  <span className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                    <span>{tr('Squad & Coaching Payroll')}</span>
+                    {((fin as any).dynastyWagePct || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenHint(openHint === 'wages' ? null : 'wages')}
+                        aria-expanded={openHint === 'wages'}
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-400 tabular-nums cursor-pointer hover:opacity-80 transition"
+                      >
+                        <span>(+{(fin as any).dynastyWagePct}% titles)</span>
+                        <i className="fas fa-circle-info text-[9px] opacity-70" aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                  <span className="text-rose-400 font-medium tabular-nums shrink-0">-{fm(squadWagesAndOps)}</span>
+                </div>
+                {openHint === 'wages' && ((fin as any).dynastyWagePct || 0) > 0 && (
+                  <p className="text-[11px] leading-snug text-zinc-500">
+                    Champion wage inflation adds +5% squad renewal demand per top-flight title at this club (capped at +35%).
+                  </p>
+                )}
               </div>
               <div className="flex justify-between items-center gap-2 text-zinc-400">
                 <span className="min-w-0">{tr('Arena Maintenance & Utilities', 'Hallenmiete & Betrieb')}</span>

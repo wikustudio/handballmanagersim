@@ -11,7 +11,7 @@ import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from "../util
 import { generateLeagueTable, getDecisionDayStandingsSlice } from "../utils/leagueTableGenerator";
 import { getBroadcastingPackage } from "../data/broadcastingPackages";
 import { generateDomesticCupTournament, generateEuroCupTournament } from "../utils/bracketGenerator";
-import { getMaxTier, getCreditLimit, getClubHistoricContext, getClubHomeArena, getFAInfo, getDynamicLeagueAvgOvr } from "../data/gameConstants";
+import { getMaxTier, getCreditLimit, getClubHistoricContext, getClubHomeArena, getFAInfo, getDynamicLeagueAvgOvr, getLeagueTitlePrize } from "../data/gameConstants";
 import { computeLateGameTransferPriceMultiplier } from "../utils/difficultyBalance";
 import { motion, AnimatePresence } from "motion/react";
 import { CourtsideWorkspace, CourtsideNavTab } from "./CourtsideWorkspace";
@@ -59,7 +59,7 @@ const ClubCustomizationModal = React.lazy(() => import('./ClubCustomizationModal
 const BoardRoadmapModal = React.lazy(() => import('./BoardRoadmapModal').then((m) => ({ default: m.BoardRoadmapModal })));
 const PressureMomentModal = React.lazy(() => import('./PressureMomentModal').then((m) => ({ default: m.PressureMomentModal })));
 import { calculateLiveScore, saveHighscore } from "../utils/leaderboard";
-import { generateRandomEvent, resolveDynamicEvent, generateMidSeasonCrisis } from "../data/randomEvents";
+import { resolveDynamicEvent, generateMidSeasonCrisis } from "../data/randomEvents";
 import {
   calculateClubFinancials,
   calculateClubReputation,
@@ -188,6 +188,7 @@ export function Dashboard({
   const [pendingSeasonResult, setPendingSeasonResult] = useState<any>(null);
   const [arenaInaugurationData, setArenaInaugurationData] = useState<any>(null);
   const isSimulatingRef = React.useRef(false);
+  const closingToastRef = React.useRef(false);
   const wasBankruptcyPendingRef = React.useRef(false);
   const [cupQualifiedForSf, setCupQualifiedForSf] = useState<boolean | null>(() => state?.cupQualifiedForSf ?? null);
   const [euroQualifiedForSf, setEuroQualifiedForSf] = useState<boolean | null>(() => state?.euroQualifiedForSf ?? null);
@@ -246,7 +247,7 @@ export function Dashboard({
 
       if (cp.seasonResultData) {
         setSeasonResultData(reattachHeavyFields(cp.seasonResultData));
-      } else if (cp.statusChange) {
+      } else if (cp.statusChange && cp.stagedSeasonResultData) {
         setStatusChange(cp.statusChange);
       } else if (cp.activeCelebrationToast) {
         setActiveCelebrationToast(cp.activeCelebrationToast);
@@ -863,7 +864,13 @@ export function Dashboard({
     }
   };
 
+  useEffect(() => {
+    closingToastRef.current = false;
+  }, [activeCelebrationToast, pendingMatches.length, queuedCupMatches.length, queuedEuroMatches.length, queuedSuperGlobeMatches.length, pendingSeasonResult]);
+
   const handleCloseCelebrationToast = () => {
+    if (closingToastRef.current) return;
+    closingToastRef.current = true;
     setActiveCelebrationToast(null);
 
     // If waiting for winter break after cup quarter-final
@@ -925,15 +932,7 @@ export function Dashboard({
 
   const handleCloseBoardExpectations = () => {
     setShowBoardExpectations(false);
-    const shouldTriggerOffseasonEvent = isSeasonalBoardTransition;
     setIsSeasonalBoardTransition(false);
-    // Only check for an event if this was an actual seasonal transition, never when manually viewing roadmap
-    if (shouldTriggerOffseasonEvent && Math.random() < 0.60) {
-       const ev = generateRandomEvent(state);
-       if (ev) {
-          setTimeout(() => setActiveEvent(ev), 300); // Wait for modal to close
-       }
-    }
   };
 
   const handleCloseSeasonFinish = () => {
@@ -999,11 +998,9 @@ export function Dashboard({
         return;
       }
       
-      // Trigger off-season event (board expectations moved to SeasonFinishModal)
+      // Advance last seen year cleanly without stacking unsolicited random event popups right after Complete Season
       if (latestState.year > lastSeenYear) {
-         setLastSeenYear(latestState.year);
-         const ev = generateRandomEvent(latestState);
-         if (ev) setActiveEvent(ev);
+        setLastSeenYear(latestState.year);
       }
     }, 700);
   };
@@ -1178,91 +1175,100 @@ export function Dashboard({
     const currentMatch = preSeasonSupercupQueue[0];
     if (!currentMatch) return;
     const remaining = preSeasonSupercupQueue.slice(1);
-    const store = useGameStore.getState();
-    const prize = userWon
-      ? (currentMatch.prizeMoney || 250000)
-      : (currentMatch.runnerUpMoney || 125000);
-    const newBudget = (store.budget || 0) + prize;
-    const moraleDelta = userWon ? 8 : -2;
-    const newMorale = Math.min(100, Math.max(10, (store.club.morale || 50) + moraleDelta));
+    let scNotif: any = null;
+    try {
+      const store = useGameStore.getState();
+      const prize = userWon
+        ? (currentMatch.prizeMoney || 250000)
+        : (currentMatch.runnerUpMoney || 125000);
+      const newBudget = (store.budget || 0) + prize;
+      const moraleDelta = userWon ? 8 : -2;
+      const newMorale = Math.min(100, Math.max(10, (store.club.morale || 50) + moraleDelta));
 
-    const scNotif = {
-      id: `supercup-${Math.random().toString(36).slice(2)}`,
-      type: (userWon ? 'celebration' : 'info') as 'celebration' | 'info',
-      category: 'cup' as const,
-      title: userWon ? `${currentMatch.title.toUpperCase()} CHAMPIONS!` : `${currentMatch.title.toUpperCase()} RUNNER-UP`,
-      message: userWon
-        ? `🏆 ${currentMatch.title} Winners!`
-        : `🥈 ${currentMatch.title} Finalist: Narrowly defeated by ${currentMatch.opponentName} in ${currentMatch.hostArena} (+${formatMoney(prize)} appearance purse).`,
-      subtitle: userWon
-        ? `Defeated ${currentMatch.opponentName} in ${currentMatch.hostArena} (+${formatMoney(prize)} prize purse).`
-        : undefined,
-      opponentName: currentMatch.opponentName,
-      read: Boolean(userWon && remaining.length === 0 && !autoStartSimAfterSupercup)
-    };
-
-    if (userWon) {
-      const prevPendingSc = store.pendingSupercupTrophies || {};
-      const updatedPendingSc = {
-        ...prevPendingSc,
-        sc: ((prevPendingSc as any).sc || 0) + 1
+      scNotif = {
+        id: `supercup-${Math.random().toString(36).slice(2)}`,
+        type: (userWon ? 'celebration' : 'info') as 'celebration' | 'info',
+        category: 'cup' as const,
+        title: userWon ? `${currentMatch.title.toUpperCase()} CHAMPIONS!` : `${currentMatch.title.toUpperCase()} RUNNER-UP`,
+        message: userWon
+          ? `🏆 ${currentMatch.title} Winners!`
+          : `🥈 ${currentMatch.title} Finalist: Narrowly defeated by ${currentMatch.opponentName} in ${currentMatch.hostArena} (+${formatMoney(prize)} appearance purse).`,
+        subtitle: userWon
+          ? `Defeated ${currentMatch.opponentName} in ${currentMatch.hostArena} (+${formatMoney(prize)} prize purse).`
+          : undefined,
+        opponentName: currentMatch.opponentName,
+        read: Boolean(userWon && remaining.length === 0 && !autoStartSimAfterSupercup)
       };
-      const mpBonus = 2;
-      const repBonus = 3;
-      const impactBonus = 12;
 
-      store.updateState({
-        budget: newBudget,
-        club: { ...store.club, currentBudget: newBudget, morale: newMorale },
-        reputation: Math.min(100, (store.reputation || 50) + repBonus),
-        skillPoints: (store.skillPoints || 0) + mpBonus,
-        clubImpactScore: Math.min(100, (store.clubImpactScore || 50) + impactBonus),
-        trophyDrought: 0,
-        pendingSupercupTrophies: updatedPendingSc,
-        totals: {
-          ...store.totals,
-          matches: (store.totals?.matches || 0) + 1,
-          wins: (store.totals?.wins || 0) + 1,
-          att: (store.totals?.att || 0) + (currentMatch.hostCapacity || 6000),
-          domTrophies: (store.totals?.domTrophies || 0) + 1,
-          intTrophies: store.totals?.intTrophies || 0,
-          trophies: (store.totals?.trophies || 0) + 1
-        },
-        ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
-        notifications: [scNotif, ...(store.notifications || [])]
-      });
+      if (userWon) {
+        const prevPendingSc = store.pendingSupercupTrophies || {};
+        const updatedPendingSc = {
+          ...prevPendingSc,
+          sc: ((prevPendingSc as any).sc || 0) + 1
+        };
+        const mpBonus = 2;
+        const repBonus = 3;
+        const impactBonus = 12;
 
-      syncTrophyToUniverse('sc', store.year, store.club.tier || 1, store.club, currentMatch.title);
-      recordCupFinalContext('dom_supercup', currentMatch.title, store.year, true, currentMatch.opponentName);
-    } else {
-      const oppWinnerClub = resolveAiClubByName(currentMatch.opponentName, 1);
-      store.updateState({
-        budget: newBudget,
-        club: { ...store.club, currentBudget: newBudget, morale: newMorale },
-        totals: {
-          ...store.totals,
-          matches: (store.totals?.matches || 0) + 1,
-          att: (store.totals?.att || 0) + (currentMatch.hostCapacity || 6000)
-        },
-        ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
-        notifications: [scNotif, ...(store.notifications || [])]
-      });
+        store.updateState({
+          budget: newBudget,
+          club: { ...store.club, currentBudget: newBudget, morale: newMorale },
+          reputation: Math.min(100, (store.reputation || 50) + repBonus),
+          skillPoints: (store.skillPoints || 0) + mpBonus,
+          clubImpactScore: Math.min(100, (store.clubImpactScore || 50) + impactBonus),
+          trophyDrought: 0,
+          pendingSupercupTrophies: updatedPendingSc,
+          totals: {
+            ...store.totals,
+            matches: (store.totals?.matches || 0) + 1,
+            wins: (store.totals?.wins || 0) + 1,
+            att: (store.totals?.att || 0) + (currentMatch.hostCapacity || 6000),
+            domTrophies: (store.totals?.domTrophies || 0) + 1,
+            intTrophies: store.totals?.intTrophies || 0,
+            trophies: (store.totals?.trophies || 0) + 1
+          },
+          ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
+          notifications: [scNotif, ...(store.notifications || [])]
+        });
 
-      syncTrophyToUniverse('sc', store.year, 1, oppWinnerClub, currentMatch.title);
-      recordCupFinalContext('dom_supercup', currentMatch.title, store.year, false, currentMatch.opponentName);
-    }
+        syncTrophyToUniverse('sc', store.year, store.club.tier || 1, store.club, currentMatch.title);
+        recordCupFinalContext('dom_supercup', currentMatch.title, store.year, true, currentMatch.opponentName);
+      } else {
+        const oppWinnerClub = resolveAiClubByName(currentMatch.opponentName, 1);
+        store.updateState({
+          budget: newBudget,
+          club: { ...store.club, currentBudget: newBudget, morale: newMorale },
+          totals: {
+            ...store.totals,
+            matches: (store.totals?.matches || 0) + 1,
+            att: (store.totals?.att || 0) + (currentMatch.hostCapacity || 6000)
+          },
+          ...(remaining.length === 0 ? { supercupPlayedYear: store.year, lockedSupercupMatch: null } : {}),
+          notifications: [scNotif, ...(store.notifications || [])]
+        });
 
-    if (remaining.length > 0) {
-      setPreSeasonSupercupQueue(remaining);
-    } else {
-      setPreSeasonSupercupQueue([]);
-      if (autoStartSimAfterSupercup) {
-        setAutoStartSimAfterSupercup(false);
-        setTimeout(() => {
-          launchSimulationOverlayNow();
-        }, 120);
-      } else if (userWon) {
-        setActiveCelebrationToast(scNotif);
+        syncTrophyToUniverse('sc', store.year, 1, oppWinnerClub, currentMatch.title);
+        recordCupFinalContext('dom_supercup', currentMatch.title, store.year, false, currentMatch.opponentName);
+      }
+    } catch (err) {
+      console.error('Failed to resolve pre-season Supercup:', err);
+      const st = useGameStore.getState();
+      if (remaining.length === 0) {
+        st.updateState({ supercupPlayedYear: st.year, lockedSupercupMatch: null });
+      }
+    } finally {
+      if (remaining.length > 0) {
+        setPreSeasonSupercupQueue(remaining);
+      } else {
+        setPreSeasonSupercupQueue([]);
+        if (autoStartSimAfterSupercup) {
+          setAutoStartSimAfterSupercup(false);
+          setTimeout(() => {
+            launchSimulationOverlayNow();
+          }, 120);
+        } else if (userWon && scNotif) {
+          setActiveCelebrationToast(scNotif);
+        }
       }
     }
   };
@@ -1285,34 +1291,41 @@ export function Dashboard({
     const isMidSeasonCrisis = activeEvent?.type === 'injury_crisis' || activeEvent?.type === 'sponsor_pullout' || activeEvent?.type === 'fan_protest';
     const currentStoreState = useGameStore.getState();
     const currentTier = currentStoreState.club?.tier || team.tier;
-    const result = resolveDynamicEvent(currentStoreState, activeEvent, choiceIndex, currentTier);
-    if (result) {
-      if (result.acceptJobClub) {
-        useGameStore.getState().acceptJobOffer(result.acceptJobClub);
-      } else {
-        const existingNotifs = useGameStore.getState().notifications || [];
-        useGameStore.getState().updateState({
-          club: result.updated.club,
-          budget: result.updated.budget,
-          reputation: result.updated.reputation,
-          youthPipeline: result.updated.youthPipeline,
-          ovrHistory: result.updated.ovrHistory,
-          worldClubs: result.updated.worldClubs,
-          startOfSeasonOvr: (result.updated as any).startOfSeasonOvr,
-          lastOvr: (result.updated as any).lastOvr,
-          eventOvrGainThisSeason: (result.updated as any).eventOvrGainThisSeason,
-          signingFlopLossThisSeason: (result.updated as any).signingFlopLossThisSeason,
-          notifications: [
-            { id: Math.random().toString(), type: result.toastType, message: result.toastMsg, read: false },
-            ...existingNotifs
-          ]
-        });
+    try {
+      const result = resolveDynamicEvent(currentStoreState, activeEvent, choiceIndex, currentTier);
+      if (result) {
+        if (result.acceptJobClub) {
+          useGameStore.getState().acceptJobOffer(result.acceptJobClub);
+        } else {
+          const existingNotifs = useGameStore.getState().notifications || [];
+          const updatedAny = result.updated as any;
+          const patch: Record<string, any> = {
+            club: result.updated.club,
+            budget: result.updated.budget,
+            reputation: result.updated.reputation,
+            youthPipeline: result.updated.youthPipeline,
+            ovrHistory: result.updated.ovrHistory,
+            worldClubs: result.updated.worldClubs,
+            notifications: [
+              { id: Math.random().toString(), type: result.toastType, message: result.toastMsg, read: false },
+              ...existingNotifs
+            ]
+          };
+          if (updatedAny.startOfSeasonOvr !== undefined) patch.startOfSeasonOvr = updatedAny.startOfSeasonOvr;
+          if (updatedAny.lastOvr !== undefined) patch.lastOvr = updatedAny.lastOvr;
+          if (updatedAny.eventOvrGainThisSeason !== undefined) patch.eventOvrGainThisSeason = updatedAny.eventOvrGainThisSeason;
+          if (updatedAny.signingFlopLossThisSeason !== undefined) patch.signingFlopLossThisSeason = updatedAny.signingFlopLossThisSeason;
+          useGameStore.getState().updateState(patch);
+        }
       }
-    }
-    setActiveEvent(null);
-    if (isMidSeasonCrisis) {
+    } catch (err) {
+      console.error('Failed to resolve active event:', err);
+    } finally {
+      setActiveEvent(null);
+      if (isMidSeasonCrisis) {
         useGameStore.getState().updateState({ winterBreakSeenYear: useGameStore.getState().year });
         setShowWinterBreak(true);
+      }
     }
   };
 
@@ -1490,14 +1503,15 @@ export function Dashboard({
     setActiveCelebrationToast(null);
     setTimeout(() => {
       try {
-        useGameStore.getState().updateState({ postSeasonPending: true });
-        const preSimTenure = (state.tenureYears || 1) + 1;
-        const preSimShields = state.immunityShields !== undefined ? state.immunityShields : 1;
-        const preSimImpact = state.clubImpactScore || 50;
-        const preSimDrought = state.trophyDrought || 0;
-        const preSimEuroStatus = state.euroStatus || null;
+        const freshPreSimState = useGameStore.getState();
+        freshPreSimState.updateState({ postSeasonPending: true });
+        const preSimTenure = (freshPreSimState.tenureYears || 1) + 1;
+        const preSimShields = freshPreSimState.immunityShields !== undefined ? freshPreSimState.immunityShields : 1;
+        const preSimImpact = freshPreSimState.clubImpactScore || 50;
+        const preSimDrought = freshPreSimState.trophyDrought || 0;
+        const preSimEuroStatus = freshPreSimState.euroStatus || null;
         const result: any = simulateSeason();
-        const preSimOvr = result.preSimOvr ?? state.club.baseOvr;
+        const preSimOvr = result.preSimOvr ?? freshPreSimState.club.baseOvr;
         result._preSimMeta = { preSimTenure, preSimShields, preSimImpact, preSimDrought };
         result.euroThisSeason = preSimEuroStatus;
         const simSeasonYear = result.year;
@@ -2027,16 +2041,24 @@ export function Dashboard({
             (state.headCoachArchetype === 'Continental Legend' ? 0.12 : 0) +
             ((state.managerSkills || []).includes('tactical_mastermind') ? 0.06 : 0);
 
-        if (tier === 1 && (preSimEuroStatus === "CL" || preSimEuroStatus === "cl")) {
+        const leagueFinishPos = result.seasonStats.pos || 6;
+        const leagueFormEuroMod =
+            leagueFinishPos <= 3 ? 0.05
+            : leagueFinishPos <= 6 ? 0
+            : leagueFinishPos <= 9 ? -0.10
+            : -0.22;
+        const euroOppOvrCeiling = Math.max(91, Math.min(96, state.club.baseOvr + 2));
+
+        if (tier === 1 && preSimEuroStatus === "CL") {
            let clSfChance = Math.max(0.01, (state.club.baseOvr - 80) / 100) * 1.5;
            if (state.club.baseOvr >= 90) clSfChance = 0.6;
            if (state.club.baseOvr >= 95) clSfChance = 0.85;
-           clSfChance = Math.min(0.92, clSfChance + euroCoachBonus);
+           clSfChance = Math.max(0.02, Math.min(0.92, clSfChance + euroCoachBonus + leagueFormEuroMod));
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < clSfChance)) {
                const validClOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 83 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedClOpp = validClOpps.length > 0 ? validClOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
                const clOpponent = presetEuroSfOpp || pickedClOpp?.name || (clubCountry === 'GER' ? 'Barça' : 'Telekom Veszprém');
-               const clOppOvr = presetEuroSfOvr || pickedClOpp?.baseOvr || 87;
+               const clOppOvr = Math.min(euroOppOvrCeiling, presetEuroSfOvr || pickedClOpp?.baseOvr || 87);
                cupRunQueue.push({
                    type: "cl_sf",
                    title: "SEMI-FINAL",
@@ -2063,11 +2085,11 @@ export function Dashboard({
                    }).baseWinProb,
                });
            }
-        } else if (preSimEuroStatus === "EL" || preSimEuroStatus === "el") {
+        } else if (preSimEuroStatus === "EL") {
            let elSfChance = Math.max(0.01, (state.club.baseOvr - 75) / 100) * 1.5;
            if (state.club.baseOvr >= 85) elSfChance = 0.6;
            if (state.club.baseOvr >= 90) elSfChance = 0.85;
-           elSfChance = Math.min(0.92, elSfChance + euroCoachBonus);
+           elSfChance = Math.max(0.02, Math.min(0.92, elSfChance + euroCoachBonus + leagueFormEuroMod));
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < elSfChance)) {
                const validElOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 75 && c.baseOvr <= 85 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedElOpp = validElOpps.length > 0 ? validElOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
@@ -2099,11 +2121,11 @@ export function Dashboard({
                    }).baseWinProb,
                });
            }
-        } else if (preSimEuroStatus === "ECL" || preSimEuroStatus === "ecl") {
+        } else if (preSimEuroStatus === "ECL") {
            let eclSfChance = Math.max(0.01, (state.club.baseOvr - 65) / 100) * 1.5;
            if (state.club.baseOvr >= 75) eclSfChance = 0.6;
            if (state.club.baseOvr >= 85) eclSfChance = 0.85;
-           eclSfChance = Math.min(0.92, eclSfChance + euroCoachBonus);
+           eclSfChance = Math.max(0.02, Math.min(0.92, eclSfChance + euroCoachBonus + leagueFormEuroMod));
            if (euroQualifiedForSf === true || (euroQualifiedForSf === null && Math.random() < eclSfChance)) {
                const validEclOpps = clubsDb.filter(c => c.tier === 1 && c.baseOvr >= 65 && c.baseOvr <= 75 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name));
                const pickedEclOpp = validEclOpps.length > 0 ? validEclOpps.slice(0, 5).sort(() => 0.5 - Math.random())[0] : clubsDb.filter(c => c.tier === 1 && c.name !== state.club.name && !allElimEuro.includes(c.name) && !isReserveClub(c.name)).slice(0, 5).sort(() => 0.5 - Math.random())[0];
@@ -2180,8 +2202,7 @@ export function Dashboard({
             const lastHist = history.length > 0 ? history[history.length - 1] : null;
             const fullFinalTable = lastHist?.finalTable || generateLeagueTable(useGameStore.getState(), clubsDb, tier, lastHist || undefined);
             const verifiedStandings = getDecisionDayStandingsSlice(fullFinalTable, 1, false, 'champion');
-            const tierPrizeMap: Record<number, number> = { 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 };
-            const leaguePrizeVal = getLeagueScaledVal(tier, tierPrizeMap[tier] || 5000, state.club.country || 'GER');
+            const leaguePrizeVal = getLeagueTitlePrize(tier, state.club.country || 'GER');
 
             let champToast = {
               id: Math.random().toString(),
@@ -2313,6 +2334,7 @@ export function Dashboard({
   };
 
   const finishSimulation = (result: any) => {
+    try {
       isSimulatingRef.current = false;
       // Set the start of season OVR for NEXT year to whatever it ended up as now
       useGameStore.getState().updateState({ startOfSeasonOvr: result.club.baseOvr });
@@ -2554,6 +2576,25 @@ export function Dashboard({
       if (!finalStateAfterSim.endlessModeActive && finalStateAfterSim.history.length === 35) {
         saveHighscore(finalStateAfterSim);
       }
+    } catch (err: any) {
+      console.error('finishSimulation error:', err);
+      const errStore = useGameStore.getState();
+      errStore.updateState({
+        postSeasonPending: false,
+        notifications: [
+          ...(errStore.notifications || []),
+          {
+            id: Math.random().toString(),
+            type: 'error',
+            message: `Season summary error: ${err?.message || 'Unexpected error occurred'}`,
+            read: false,
+          },
+        ].slice(-10),
+      });
+    } finally {
+      isSimulatingRef.current = false;
+      setIsSimulating(false);
+    }
   };
 
   const syncTrophyToUniverse = (
@@ -2914,7 +2955,9 @@ export function Dashboard({
      
      const match = pendingMatches[0];
      let nextMatches = [...pendingMatches.slice(1)];
-     
+     let addedToast = false;
+     let newToastToTrigger: any = null;
+     try {
      const currentStoreState = useGameStore.getState();
      const matchSeasonYear = pendingSeasonResult?.year ?? currentStoreState.year;
 
@@ -2938,8 +2981,6 @@ export function Dashboard({
              wins: (storeTotals.wins || 0) + (won ? 1 : 0)
          }
      });
-     let addedToast = false;
-     let newToastToTrigger: any = null;
 
      const syncPostSeasonFinanceDelta = (delta: number) => {
          if (!delta) return;
@@ -3580,8 +3621,7 @@ export function Dashboard({
                   ? (history[history.length - 1].tier || match.tier || state.club.tier || 1)
                   : (match.tier || state.club.tier || 1);
               if (!wasAlreadyPos1) {
-                  const tierPrizeMap: Record<number, number> = { 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 };
-                  const deciderLeaguePrize = getLeagueScaledVal(originalTier, tierPrizeMap[originalTier] || 5000, state.club.country || 'GER');
+                  const deciderLeaguePrize = getLeagueTitlePrize(originalTier, state.club.country || 'GER');
                   const isPromoDeniedDecider = originalTier === 2 && isReserveClub(state.club.name);
                   const canDeciderPromoteEarly = originalTier > 1 && !isPromoDeniedDecider;
                   const alreadyCreditedPromo = Boolean(pendingSeasonResult?.promoted);
@@ -3674,8 +3714,7 @@ export function Dashboard({
 
               const verifiedStandings = getDecisionDayStandingsSlice(fullFinalTable, 1);
               const leagueName = getLeagueInfo(originalTier, state.club.country).name;
-              const tierPrizeMapDecider: Record<number, number> = { 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 };
-              const deciderPrizeVal = getLeagueScaledVal(originalTier, tierPrizeMapDecider[originalTier] || 5000, state.club.country || 'GER');
+              const deciderPrizeVal = getLeagueTitlePrize(originalTier, state.club.country || 'GER');
               let titleToast: any = { 
                   id: Math.random().toString(), 
                   type: "celebration", 
@@ -4214,8 +4253,7 @@ export function Dashboard({
                      }
                      var originalTier = match.tier || pendingSeasonResult?.clubTier || targetHist.tier || state.club.tier || 1;
                      if (wasPrematurePos1) {
-                         const tierPrizeMap: Record<number, number> = { 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 };
-                         const prematurePrize = getLeagueScaledVal(originalTier, tierPrizeMap[originalTier] || 5000, state.club.country || 'GER');
+                         const prematurePrize = getLeagueTitlePrize(originalTier, state.club.country || 'GER');
                          const prematureSp = originalTier === 1 ? 4 : 3;
                          const isPromoDeniedLoss = originalTier === 2 && isReserveClub(state.club.name);
                          const prematureRep = originalTier === 1 ? 8 : (isPromoDeniedLoss ? 5 : 2);
@@ -4777,75 +4815,72 @@ export function Dashboard({
          }
      }
      
-     if (nextMatches.length > 0) {
+     } catch (err) {
+       console.error('handleResolveMatch error:', err);
+     } finally {
+       if (nextMatches.length > 0) {
             setPendingMatches(nextMatches);
             if (newToastToTrigger) {
                 setPendingCupToasts(prev => [...prev, newToastToTrigger]);
             }
         } else {
             setPendingMatches([]);
-            // Re-calculate the final history state to ensure it is 100% accurate
-            if (pendingSeasonResult) {
-                const store = useGameStore.getState();
-                const history = [...store.history];
-                if (history.length > 0) {
-                    // Update pendingSeasonResult from the canonical history object
-                    pendingSeasonResult.trophiesThisYear = { ...history[history.length - 1].trophiesThisYear };
-                    pendingSeasonResult.seasonStats.pos = history[history.length - 1].pos;
-                    
-                    // Also ensure total trophies are perfectly synced
-                    let domTrophies = 0;
-                    let intTrophies = 0;
-                    let totalTrophies = 0;
-                    store.history.forEach(h => {
-                        const isLower = Boolean(h.promoted || (h.tier && h.tier > 1));
-                        // DOM. TROPHIES: Domestic cups, Supercup, and Tier 1 titles
-                        if (h.trophiesThisYear?.dfb) domTrophies++;
-                        if (!isLower && h.trophiesThisYear?.bl) domTrophies++;
-                        if (h.trophiesThisYear?.sc) domTrophies++;
-                        
-                        // INTL. TROPHIES: Euro cups, Euro Supercup, and IHF Superglobe
-                        if (h.trophiesThisYear?.cl) intTrophies++;
-                        if (h.trophiesThisYear?.el) intTrophies++;
-                        if (h.trophiesThisYear?.ecl) intTrophies++;
-                        if (h.trophiesThisYear?.cwc) intTrophies++;
-                        if (h.trophiesThisYear?.esc) intTrophies++;
-
-                        // Total trophies (all)
-                        if (h.trophiesThisYear?.dfb) totalTrophies++;
-                        if (h.trophiesThisYear?.reg) totalTrophies++;
-                        if (h.trophiesThisYear?.bl) totalTrophies++;
-                        if (h.trophiesThisYear?.lower) totalTrophies++;
-                        if (h.trophiesThisYear?.sc) totalTrophies++;
-                        if (h.trophiesThisYear?.cl) totalTrophies++;
-                        if (h.trophiesThisYear?.el) totalTrophies++;
-                        if (h.trophiesThisYear?.ecl) totalTrophies++;
-                        if (h.trophiesThisYear?.cwc) totalTrophies++;
-                        if (h.trophiesThisYear?.esc) totalTrophies++;
-                    });
-                    
-                    store.updateState({
-                        totals: {
-                            ...store.totals,
-                            matches: store.totals?.matches || 0,
-                            wins: store.totals?.wins || 0,
-                            att: store.totals?.att || 0,
-                            domTrophies,
-                            intTrophies,
-                            trophies: totalTrophies
-                        }
-                    });
-                    const refreshedScore = calculateLiveScore(useGameStore.getState());
-                    useGameStore.getState().updateState({ careerScore: refreshedScore, score: refreshedScore });
-                    pendingSeasonResult.careerScore = refreshedScore;
-                }
+            try {
+              // Re-calculate the final history state to ensure it is 100% accurate
+              if (pendingSeasonResult) {
+                  const store = useGameStore.getState();
+                  const history = [...store.history];
+                  if (history.length > 0) {
+                      pendingSeasonResult.trophiesThisYear = { ...history[history.length - 1].trophiesThisYear };
+                      pendingSeasonResult.seasonStats.pos = history[history.length - 1].pos;
+                      let domTrophies = 0;
+                      let intTrophies = 0;
+                      let totalTrophies = 0;
+                      store.history.forEach(h => {
+                          const isLower = Boolean(h.promoted || (h.tier && h.tier > 1));
+                          if (h.trophiesThisYear?.dfb) domTrophies++;
+                          if (!isLower && h.trophiesThisYear?.bl) domTrophies++;
+                          if (h.trophiesThisYear?.sc) domTrophies++;
+                          if (h.trophiesThisYear?.cl) intTrophies++;
+                          if (h.trophiesThisYear?.el) intTrophies++;
+                          if (h.trophiesThisYear?.ecl) intTrophies++;
+                          if (h.trophiesThisYear?.cwc) intTrophies++;
+                          if (h.trophiesThisYear?.esc) intTrophies++;
+                          if (h.trophiesThisYear?.dfb) totalTrophies++;
+                          if (h.trophiesThisYear?.reg) totalTrophies++;
+                          if (h.trophiesThisYear?.bl) totalTrophies++;
+                          if (h.trophiesThisYear?.lower) totalTrophies++;
+                          if (h.trophiesThisYear?.sc) totalTrophies++;
+                          if (h.trophiesThisYear?.cl) totalTrophies++;
+                          if (h.trophiesThisYear?.el) totalTrophies++;
+                          if (h.trophiesThisYear?.ecl) totalTrophies++;
+                          if (h.trophiesThisYear?.cwc) totalTrophies++;
+                          if (h.trophiesThisYear?.esc) totalTrophies++;
+                      });
+                      store.updateState({
+                          totals: {
+                              ...store.totals,
+                              matches: store.totals?.matches || 0,
+                              wins: store.totals?.wins || 0,
+                              att: store.totals?.att || 0,
+                              domTrophies,
+                              intTrophies,
+                              trophies: totalTrophies
+                          }
+                      });
+                      const refreshedScore = calculateLiveScore(useGameStore.getState());
+                      useGameStore.getState().updateState({ careerScore: refreshedScore, score: refreshedScore });
+                      pendingSeasonResult.careerScore = refreshedScore;
+                  }
+              }
+            } catch (syncErr) {
+              console.error('Post-match trophy sync error:', syncErr);
             }
 
             if (winterBreakPending) {
                 setWinterBreakPending(false);
                 const liveAfterMatchState = useGameStore.getState();
                 triggerMidSeasonPressureOrWinterBreak(liveAfterMatchState);
-                return;
             } else if (newToastToTrigger) {
                 setActiveCelebrationToast(newToastToTrigger);
                 useGameStore.getState().updateState({
@@ -4864,24 +4899,23 @@ export function Dashboard({
                     ...(useGameStore.getState().notifications || []).filter(n => !n.read && n.id !== nextT.id)
                   ]
                 });
-            } else if (!addedToast && !activeCelebrationToast) {
-                if (queuedCupMatches && queuedCupMatches.length > 0) {
-                    const nextMatch = queuedCupMatches[0];
-                    setQueuedCupMatches(prev => prev.slice(1));
-                    setPendingMatches([nextMatch]);
-                } else if (queuedEuroMatches && queuedEuroMatches.length > 0) {
-                    const nextMatch = queuedEuroMatches[0];
-                    setQueuedEuroMatches(prev => prev.slice(1));
-                    setPendingMatches([nextMatch]);
-                } else if (queuedSuperGlobeMatches && queuedSuperGlobeMatches.length > 0) {
-                    const nextMatch = queuedSuperGlobeMatches[0];
-                    setQueuedSuperGlobeMatches(prev => prev.slice(1));
-                    setPendingMatches([nextMatch]);
-                } else if (pendingSeasonResult) {
-                    finishSimulation(pendingSeasonResult);
-                }
+            } else if (queuedCupMatches && queuedCupMatches.length > 0) {
+                const nextMatch = queuedCupMatches[0];
+                setQueuedCupMatches(prev => prev.slice(1));
+                setPendingMatches([nextMatch]);
+            } else if (queuedEuroMatches && queuedEuroMatches.length > 0) {
+                const nextMatch = queuedEuroMatches[0];
+                setQueuedEuroMatches(prev => prev.slice(1));
+                setPendingMatches([nextMatch]);
+            } else if (queuedSuperGlobeMatches && queuedSuperGlobeMatches.length > 0) {
+                const nextMatch = queuedSuperGlobeMatches[0];
+                setQueuedSuperGlobeMatches(prev => prev.slice(1));
+                setPendingMatches([nextMatch]);
+            } else if (pendingSeasonResult) {
+                finishSimulation(pendingSeasonResult);
             }
         }
+     }
   };
   const financials = calculateClubFinancials(state);
   const rep = Math.min(100, calculateClubReputation(team.baseOvr, team.tier));

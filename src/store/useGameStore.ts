@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { calculateProbabilisticSeason, generateYouthProspect, getLeagueSize } from '../engine/engine';
 import { simulateGlobalLeagues } from '../engine/leagueSimulation';
-import { calculateClubFinancials, getLeagueScaledVal, getStartingBudget, getCreditLimit, formatMoney, formatSharePrice, getBrandCampaignCost, getAcademyUpgradeCost, getMedicalUpgradeCost, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getCurrencyForCountry, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
+import { calculateClubFinancials, getLeagueScaledVal, getLeagueTitlePrize, getStartingBudget, getCreditLimit, formatMoney, formatSharePrice, getBrandCampaignCost, getAcademyUpgradeCost, getMedicalUpgradeCost, isReserveClub, getMaxTier, calculateInitialReputation, getLeagueInfo, getRegionalTourCost, getClubHistoricContext, normalizeCountry, getRequiredAcademyLevelForYouthPull, getMaxYouthPullsPerSeason, getClubCatchmentCeiling, getCalibratedStartingFanbase, getCountryEconomicProfile, getCountryMult, getCurrencyForCountry, getPinnacleArenaCapacity, formatOrganicAttendance, setActiveCountryCode, MANAGER_SKILLS, getDynamicSponsorPitchTerms, getSponsorBrandForClub } from '../data/gameConstants';
 import { generateLeagueTable, reconcileSeasonStatsWithLeagueTable } from '../utils/leagueTableGenerator';
 import { ALL_CLUBS } from '../data/clubsData';
 import { getActiveClubs, mergeClubWithWorldState } from '../utils/modManager';
@@ -3359,9 +3359,7 @@ export const useGameStore = create<GameStore>()(persist((set, get) => ({
         let budget = state.budget + (financials.net - alreadyCreditedSponsorIncome) + performancePayout + poachedSolidarityCompensation;
         let leaguePrize = 0;
         if (seasonStats.pos === 1) {
-            const tierPrizeMap: Record<number, number> = { 1: 350000, 2: 120000, 3: 45000, 4: 15000, 5: 5000 };
-            const basePrize = tierPrizeMap[playedTier] || 5000;
-            leaguePrize = getLeagueScaledVal(playedTier, basePrize, club.country || 'GER');
+            leaguePrize = getLeagueTitlePrize(playedTier, club.country || 'GER');
             budget += leaguePrize;
         }
         const totalBonusIncome = performancePayout + poachedSolidarityCompensation + leaguePrize;

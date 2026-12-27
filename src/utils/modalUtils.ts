@@ -1,10 +1,46 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 // Reference-counted body scroll lock so multiple stacked modals do not prematurely release the lock
 let activeModalCount = 0;
 
+// Reference-counted toast suppression for blocking full-screen modals (e.g. AchievementModal, SeasonFinishModal)
+let suppressToastsCount = 0;
+const toastListeners = new Set<() => void>();
+const notifyToastListeners = () => {
+  toastListeners.forEach((cb) => cb());
+};
+const subscribeSuppressToasts = (cb: () => void) => {
+  toastListeners.add(cb);
+  return () => {
+    toastListeners.delete(cb);
+  };
+};
+const getToastsSuppressedSnapshot = () => suppressToastsCount > 0;
+
+export function useSuppressToasts(active: boolean = true) {
+  useEffect(() => {
+    if (!active) return;
+    suppressToastsCount++;
+    notifyToastListeners();
+    return () => {
+      suppressToastsCount = Math.max(0, suppressToastsCount - 1);
+      notifyToastListeners();
+    };
+  }, [active]);
+}
+
+export function useAreToastsSuppressed(): boolean {
+  return useSyncExternalStore(
+    subscribeSuppressToasts,
+    getToastsSuppressedSnapshot,
+    () => false
+  );
+}
+
 export function resetModalScrollLock() {
   activeModalCount = 0;
+  suppressToastsCount = 0;
+  notifyToastListeners();
   dismissStack.length = 0;
   if (typeof document !== 'undefined' && document.body) {
     document.body.style.overflow = '';

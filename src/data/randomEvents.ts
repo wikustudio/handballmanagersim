@@ -1044,6 +1044,133 @@ export const generateMidSeasonCrisis = (currentState: GameState): GameEvent | nu
         }
     ];
 
+    const historyAtClub = (currentState.history || []).filter(
+        (h: any) => !h.clubName || !currentState.club.name || h.clubName === currentState.club.name
+    );
+    const topFlightTitles = historyAtClub.filter(
+        (h: any) => h.pos === 1 && (h.tier === 1 || h.playedTier === 1)
+    ).length;
+    const isDynastyEra = (currentState.tenureYears || 0) >= 5 || topFlightTitles >= 2;
+
+    if (isDynastyEra && tier <= 2) {
+        const tvShock = getLeagueScaledVal(tier, 320000, clubCountry);
+        const loyaltyBill = getLeagueScaledVal(tier, 420000, clubCountry);
+        const rebuildWindfall = getLeagueScaledVal(tier, 550000, clubCountry);
+        crises.push(
+            {
+                type: 'tv_rights_reset',
+                title: { en: 'TV RIGHTS RESET', de: 'TV-RECHTE-NEUVERTEILUNG' },
+                desc: {
+                    en: `The league's new broadcast cycle trims fixed domestic payouts by ${formatMoney(tvShock)} to boost parity.`,
+                    de: `Der neue TV-Vertrag der Liga kürzt feste Inlandszahlungen um ${formatMoney(tvShock)} zugunsten des Wettbewerbs.`
+                },
+                opt1: {
+                    title: { en: 'Absorb the broadcast cut', de: 'Kürzung aus der Kasse abfedern' },
+                    goodPct: 100,
+                    goodTxt: { en: `Budget trimmed (-${formatMoney(tvShock)}), squad stays unified.`, de: `Budget angepasst (-${formatMoney(tvShock)}), Kader bleibt ruhig.` },
+                    badPct: 0,
+                    badTxt: { en: '', de: '' }
+                },
+                opt2: {
+                    title: { en: 'Push private streaming deal', de: 'Eigenen Streaming-Deal forcieren' },
+                    goodPct: 55,
+                    goodTxt: { en: 'Breakout platform partnership offsets the dip (+6 Rep, +5 Morale).', de: 'Starkes Streaming-Partnerpaket gleicht das Minus aus (+6 Rep, +5 Moral).' },
+                    badPct: 45,
+                    badTxt: { en: `Broadcasters pushed back! (-${formatMoney(Math.round(tvShock * 0.75))}, -8 Morale).`, de: `TV-Partner blockten ab! (-${formatMoney(Math.round(tvShock * 0.75))}, -8 Moral).` }
+                },
+                extraData: {
+                    opt1Cost: tvShock,
+                    opt1Good: { morale: 3 },
+                    opt2Good: { rep: 6, morale: 5 },
+                    opt2Bad: { budget: -Math.round(tvShock * 0.75), morale: -8 }
+                }
+            },
+            {
+                type: 'boardroom_regime_change',
+                title: { en: 'BOARDROOM REGIME CHANGE', de: 'VORSTANDSWECHSEL' },
+                desc: {
+                    en: `A newly elected club president questions your long-tenured playbook and wants a fresh statement of intent.`,
+                    de: `Ein neu gewählter Vereinspräsident hinterfragt deinen etablierten Kurs und verlangt ein neues Zeichen.`
+                },
+                opt1: {
+                    title: { en: 'Co-sign the new sporting charter', de: 'Neues Sportkonzept mittragen' },
+                    goodPct: 75,
+                    goodTxt: { en: 'Board energized behind your vision (+8 Morale, +4 Rep).', de: 'Vorstand stärkt dir den Rücken (+8 Moral, +4 Rep).' },
+                    badPct: 25,
+                    badTxt: { en: 'Tactical friction slows momentum (-1 OVR, -5 Morale).', de: 'Reibung kostet Schwung (-1 OVR, -5 Moral).' }
+                },
+                opt2: {
+                    title: { en: 'Defend your dynasty autonomy', de: 'Autonomie der Dynastie verteidigen' },
+                    goodPct: 50,
+                    goodTxt: { en: 'Locker room rallies behind the boss (+1 OVR, +10 Morale).', de: 'Kabine stellt sich hinter dich (+1 OVR, +10 Moral).' },
+                    badPct: 50,
+                    badTxt: { en: 'Cold standoff drains sponsor confidence (-6 Rep, -10 Morale).', de: 'Machtkampf trübt Sponsorenvertrauen (-6 Rep, -10 Moral).' }
+                },
+                extraData: {
+                    opt1Good: { morale: 8, rep: 4 },
+                    opt1Bad: { ovr: -1, morale: -5 },
+                    opt2Good: { ovr: 1, morale: 10 },
+                    opt2Bad: { rep: -6, morale: -10 }
+                }
+            },
+            {
+                type: 'superclub_loyalty_demands',
+                title: { en: 'CHAMPION LOYALTY DEMANDS', de: 'MEISTER-TREUEPRÄMIEN' },
+                desc: {
+                    en: `Agents representing your veteran core demand ${formatMoney(loyaltyBill)} in dynasty retention bonuses after sustained silverware.`,
+                    de: `Berater deines Meisterkerns fordern ${formatMoney(loyaltyBill)} an Treueprämien nach Jahren voller Titel.`
+                },
+                opt1: {
+                    title: { en: `Pay retention bonuses (${formatMoney(loyaltyBill)})`, de: `Treueprämien zahlen (${formatMoney(loyaltyBill)})` },
+                    goodPct: 100,
+                    goodTxt: { en: 'Core leadership locked in for the title push (+6 Morale).', de: 'Führungskern bleibt voll fokussiert (+6 Moral).' },
+                    badPct: 0,
+                    badTxt: { en: '', de: '' }
+                },
+                opt2: {
+                    title: { en: 'Hold the wage line firmly', de: 'Gehaltsgrenze hart verteidigen' },
+                    goodPct: 40,
+                    goodTxt: { en: 'Discipline pays off — dressing room respects the cap (+4 Rep).', de: 'Klare Linie — Kabine respektiert die Struktur (+4 Rep).' },
+                    badPct: 60,
+                    badTxt: { en: 'Two veterans check out early (-1 OVR, -10 Morale).', de: 'Unruhe im Kader (-1 OVR, -10 Moral).' }
+                },
+                extraData: {
+                    opt1Cost: loyaltyBill,
+                    opt1Good: { morale: 6 },
+                    opt2Good: { rep: 4 },
+                    opt2Bad: { ovr: -1, morale: -10 }
+                }
+            },
+            {
+                type: 'generational_crossroads',
+                title: { en: 'GENERATIONAL CROSSROADS', de: 'UMBRUCH-SCHEIDEWEG' },
+                desc: {
+                    en: `A rival powerhouse bids ${formatMoney(rebuildWindfall)} for an aging icon. Cash in to refresh the cycle, or keep chasing trophies now?`,
+                    de: `Ein Spitzenklub bietet ${formatMoney(rebuildWindfall)} für eine alternde Ikone. Verkaufen für den Umbruch oder auf den Titel gehen?`
+                },
+                opt1: {
+                    title: { en: `Sell icon & bank ${formatMoney(rebuildWindfall)}`, de: `Ikone verkaufen (+${formatMoney(rebuildWindfall)})` },
+                    goodPct: 100,
+                    goodTxt: { en: `Treasury bolstered (+${formatMoney(rebuildWindfall)}), slight short-term dip (-1 OVR).`, de: `Kasse gestärkt (+${formatMoney(rebuildWindfall)}), leichter Dämpfer (-1 OVR).` },
+                    badPct: 0,
+                    badTxt: { en: '', de: '' }
+                },
+                opt2: {
+                    title: { en: 'Reject offer for one last run', de: 'Angebot ablehnen — noch ein Anlauf' },
+                    goodPct: 65,
+                    goodTxt: { en: 'Club legend inspired the arena (+10 Morale, +5 Rep).', de: 'Vereinslegende entfacht Euphorie (+10 Moral, +5 Rep).' },
+                    badPct: 35,
+                    badTxt: { en: 'Heavy legs in spring fixtures (-1 OVR, -6 Morale).', de: 'Schwere Beine im Saisonendspurt (-1 OVR, -6 Moral).' }
+                },
+                extraData: {
+                    opt1Good: { budget: rebuildWindfall, ovr: -1 },
+                    opt2Good: { morale: 10, rep: 5 },
+                    opt2Bad: { ovr: -1, morale: -6 }
+                }
+            }
+        );
+    }
+
     return crises[Math.floor(Math.random() * crises.length)];
 };
 

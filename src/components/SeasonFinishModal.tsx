@@ -16,10 +16,12 @@ import { Club } from "../types";
 import { ALL_CLUBS } from '../data/clubsData';
 import { getOrGenerateRoadmap } from '../utils/roadmapManager';
 import { getLeagueSize } from '../engine/engine';
-import { useModalDismiss } from '../utils/modalUtils';
+import { useModalDismiss, useSuppressToasts } from '../utils/modalUtils';
 import { resolveSeasonHistoryOutcome } from '../utils/seasonHistoryOutcome';
 import { buildSeasonMacroDrivers } from '../utils/rivalryNarrative';
 import { buildMilestonePressNarratives } from '../utils/milestonePress';
+import { ShareCardModal } from './ShareCardModal';
+import type { ShareCardTrophy } from '../utils/shareCardBuilder';
 
 interface SeasonFinishModalProps {
   clubsDb: Club[];
@@ -118,9 +120,12 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
   onShowProfile,
 }) => {
   useModalDismiss(onClose, true);
+  useSuppressToasts(true);
   const cardRef = useRef<HTMLDivElement>(null);
   const contentBodyRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [showShareCard, setShowShareCard] = useState(false);
+  const [showWageNote, setShowWageNote] = useState(false);
   const [activeTab, setActiveTab] = useState<'summary' | 'performance' | 'finances' | 'finance' | 'squad' | 'coach' | 'board' | 'universe' | 'table' | 'history'>('summary');
   const [selectedYearForTable, setSelectedYearForTable] = useState<number>(seasonData.year);
 
@@ -573,6 +578,16 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
         : ` Advanced to the ${compName} Semi-Finals${run.winnerName ? ` (eventual champions: ${run.winnerName})` : ''}.`;
     });
     
+    if (seasonData.euroThisSeason && seasonData.pos) {
+      const formModPct = seasonData.pos <= 3 ? 5 : seasonData.pos <= 6 ? 0 : seasonData.pos <= 9 ? -10 : -22;
+      if (formModPct !== 0) {
+        const sign = formModPct > 0 ? `+${formModPct}%` : `${formModPct}%`;
+        base += isDe
+          ? ` Ligaform (#${seasonData.pos}) beeinflusste die Europapokal-Halbfinalchance (${sign}).`
+          : ` Domestic form (#${seasonData.pos}) shifted European semi-final odds (${sign}).`;
+      }
+    }
+
     if (seasonData.euroNextSeason) {
       base += ` Next season, the club can look forward to ${nightsEn} in the ${getContCupName(seasonData.euroNextSeason)}!`;
     }
@@ -1147,32 +1162,34 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
           </div>
 
           {/* Pill-based horizontal scroll menu with Ambient Tints */}
-          <div className="shrink-0 px-4 py-2 sm:px-6 border-b border-white/[0.04] bg-black/20 flex items-center overflow-x-auto custom-scrollbar gap-2">
-            {[
-              { id: 'summary', label: 'Exec. Summary', badge: (isTacticStale || consecutiveTitles > 0 || isNemesisActive) ? t('Alerts', 'Meldungen') : null, badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
-              { id: 'performance', label: 'Performance' },
-              { id: 'finances', label: 'Finances & Arena' },
-              { id: 'squad', label: 'Squad' },
-              { id: 'coach', label: 'Coach', badge: isCriticallyStale ? t(`Stale: Yr ${tacticTenure}`, `Abnutzung ${tacticTenure}. J.`) : isTacticStale ? t(`Stale: Yr ${tacticTenure}`, `Abnutzung ${tacticTenure}. J.`) : null, badgeColor: isCriticallyStale ? 'bg-rose-500/10 text-rose-300 border-rose-500/20' : 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
-              { id: 'board', label: 'Board', badge: consecutiveTitles > 0 ? t(`Tax: -${effectiveDynastyTax.toFixed(1)}`, `Steuer: -${effectiveDynastyTax.toFixed(1)}`) : null, badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
-              { id: 'universe', label: 'Universe & World', badge: isNemesisActive ? t('Rival Takeover', 'Rivalen-Übernahme') : null, badgeColor: 'bg-purple-500/10 text-purple-200 border-purple-500/20' },
-              { id: 'table', label: 'League Table' },
-            ].map((tab) => {
-              const isActive = activeTab === tab.id || (tab.id === 'finances' && activeTab === 'finance');
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    if (tab.id === 'table') setSelectedYearForTable(seasonData.year);
-                    setActiveTab(tab.id as any);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+          <div className="relative shrink-0 border-b border-white/[0.04] bg-black/20">
+            <div className="px-4 py-2 sm:px-6 flex items-center overflow-x-auto custom-scrollbar gap-2 pr-8 sm:pr-6">
+              {[
+                { id: 'summary', label: 'Exec. Summary', shortLabel: 'Summary', badge: (isTacticStale || consecutiveTitles > 0 || isNemesisActive) ? t('Alerts', 'Meldungen') : null, badgeColor: 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+                { id: 'performance', label: 'Performance', shortLabel: 'Form' },
+                { id: 'finances', label: 'Finances & Arena', shortLabel: 'Finances' },
+                { id: 'squad', label: 'Squad', shortLabel: 'Squad' },
+                { id: 'coach', label: 'Coach', shortLabel: 'Coach', badge: isCriticallyStale ? t(`Stale: Yr ${tacticTenure}`, `Abnutzung ${tacticTenure}. J.`) : isTacticStale ? t(`Stale: Yr ${tacticTenure}`, `Abnutzung ${tacticTenure}. J.`) : null, badgeColor: isCriticallyStale ? 'bg-rose-500/10 text-rose-300 border-rose-500/20' : 'bg-amber-500/10 text-amber-300 border-amber-500/20' },
+                { id: 'board', label: 'Board', shortLabel: 'Board', badge: consecutiveTitles > 0 ? t(`Tax: -${effectiveDynastyTax.toFixed(1)}`, `Steuer: -${effectiveDynastyTax.toFixed(1)}`) : null, badgeColor: 'bg-rose-500/10 text-rose-300 border-rose-500/20' },
+                { id: 'universe', label: 'Universe & World', shortLabel: 'World', badge: isNemesisActive ? t('Rival Takeover', 'Rivalen-Übernahme') : null, badgeColor: 'bg-purple-500/10 text-purple-200 border-purple-500/20' },
+                { id: 'table', label: 'League Table', shortLabel: 'Table' },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id || (tab.id === 'finances' && activeTab === 'finance');
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      if (tab.id === 'table') setSelectedYearForTable(seasonData.year);
+                      setActiveTab(tab.id as any);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                     isActive
                       ? 'bg-sky-500/[0.05] text-sky-300 border border-sky-500/20 shadow-sm'
                       : 'text-zinc-400 hover:text-white hover:bg-white/[0.03] border border-transparent'
                   }`}
                 >
-                  <span>{tab.label}</span>
+                  <span className="sm:hidden">{tab.shortLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
                   {tab.badge && (
                     <span className={`px-1.5 py-0.5 text-[10px] font-mono font-medium rounded border ${tab.badgeColor}`}>
                       {tab.badge}
@@ -1181,6 +1198,8 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                 </button>
               );
             })}
+            </div>
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-white/95 to-transparent sm:hidden" />
           </div>
 
           {/* Scrollable Content Body */}
@@ -1425,8 +1444,9 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                         <div className="w-5 h-5 rounded-md bg-white/[0.03] border border-white/[0.06] text-zinc-400 flex items-center justify-center shrink-0">
                           <i className="fas fa-satellite-dish text-[10px]" />
                         </div>
-                        <span className="text-[10px] font-medium uppercase tracking-widest text-zinc-500 truncate">
-                          MEDIA & BROADCASTER VERDICT
+                        <span className="text-[10px] font-medium uppercase tracking-widest text-zinc-500 whitespace-nowrap">
+                          <span className="sm:hidden">MEDIA VERDICT</span>
+                          <span className="hidden sm:inline">MEDIA &amp; BROADCASTER VERDICT</span>
                         </span>
                       </div>
                       <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest shrink-0">
@@ -1935,10 +1955,38 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
                           </div>
                         );
                       })()}
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-zinc-400">Payroll & Operations:</span>
-                        <span className="text-zinc-400 font-medium tabular-nums">-{fm(Math.max(0, seasonData.wages - (seasonData.debtInterest || 0) - (seasonData.loanInstallment || 0) - (seasonData.luxuryTax || 0) - (seasonData.shareholderDividend || 0)))}</span>
-                      </div>
+                      {(() => {
+                        const priorTitles = (state.history || []).filter(
+                          (h: any) => h.year < seasonData.year && (!h.clubName || h.clubName === seasonData.clubName) && h.pos === 1 && (h.tier === 1 || h.playedTier === 1)
+                        ).length;
+                        const wagePct = playedTier === 1 && priorTitles > 0 ? Math.min(35, priorTitles * 5) : 0;
+                        return (
+                          <div className="flex flex-col gap-1">
+                            <div className="flex justify-between items-center gap-2 text-[11px]">
+                              <span className="text-zinc-400 flex items-center gap-1.5 min-w-0 flex-wrap">
+                                <span>Payroll &amp; Operations:</span>
+                                {wagePct > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowWageNote((v) => !v)}
+                                    aria-expanded={showWageNote}
+                                    className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-400 tabular-nums cursor-pointer hover:opacity-80 transition"
+                                  >
+                                    <span>(+{wagePct}% titles)</span>
+                                    <i className="fas fa-circle-info text-[9px] opacity-70" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </span>
+                              <span className="text-zinc-400 font-medium tabular-nums shrink-0">-{fm(Math.max(0, seasonData.wages - (seasonData.debtInterest || 0) - (seasonData.loanInstallment || 0) - (seasonData.luxuryTax || 0) - (seasonData.shareholderDividend || 0)))}</span>
+                            </div>
+                            {showWageNote && wagePct > 0 && (
+                              <p className="text-[11px] leading-snug text-zinc-500">
+                                Champion wage inflation adds +5% per prior top-flight title at this club (capped at +35%).
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {(seasonData.loanInstallment || 0) > 0 && (
                         <div className="flex justify-between items-center text-[11px]">
                           <span className="text-zinc-400">Bank Loan Installment:</span>
@@ -2901,13 +2949,13 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
           <div className="shrink-0 p-2.5 sm:p-4 border-t border-white/[0.06] bg-[#0c0d12] flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
             <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-2.5 shrink-0">
               <button 
-                onClick={handleDownload} 
+                onClick={() => setShowShareCard(true)} 
                 disabled={isDownloading} 
-                className="h-9 sm:h-10 px-3 sm:px-3.5 bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 hover:text-white rounded-xl transition-colors border border-white/[0.08] flex items-center justify-center gap-2 text-xs font-semibold shrink-0 disabled:opacity-50 cursor-pointer active:scale-95 shadow-sm" 
-                title="Share season summary card"
+                className="h-9 sm:h-10 px-3 sm:px-3.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 hover:text-white rounded-xl transition-colors border border-amber-400/30 flex items-center justify-center gap-2 text-xs font-semibold shrink-0 disabled:opacity-50 cursor-pointer active:scale-95 shadow-sm" 
+                title="Open Season Share Card Studio"
                 aria-label="Share season summary"
               >
-                <i className={`fas ${isDownloading ? 'fa-spinner fa-spin' : 'fa-arrow-up-from-bracket'} text-xs`} />
+                <i className={`fas ${isDownloading ? 'fa-spinner fa-spin' : 'fa-arrow-up-from-bracket'} text-xs text-amber-300`} />
                 <span>Share Card</span>
               </button>
 
@@ -2961,6 +3009,70 @@ export const SeasonFinishModal: React.FC<SeasonFinishModalProps> = React.memo(({
 
         </div>
       </motion.div>
+      <AnimatePresence>
+        {showShareCard && (() => {
+          const shareTrophies: ShareCardTrophy[] = [];
+          if (hasBl) shareTrophies.push({ id: 'bl', label: t1League.tag || t1League.name, tier: 'gold' });
+          if (hasLower) shareTrophies.push({ id: 'lower', label: league.tag || league.name, tier: 'gold' });
+          if (hasCl) shareTrophies.push({ id: 'cl', label: 'Champions League', tier: 'continental' });
+          if (hasEl) shareTrophies.push({ id: 'el', label: 'European League', tier: 'continental' });
+          if (hasEcl) shareTrophies.push({ id: 'ecl', label: 'European Cup', tier: 'continental' });
+          if (hasCwc) shareTrophies.push({ id: 'cwc', label: 'Super Globe', tier: 'continental' });
+          if (hasDfb) shareTrophies.push({ id: 'dfb', label: cupInfo.name || 'Domestic Cup', tier: 'gold' });
+          if (hasSc) shareTrophies.push({ id: 'sc', label: domSupercupInfo.name || 'Supercup', tier: 'silver' });
+          const rawCareerTotal = Object.values(state.trophies || {}).reduce<number>((acc, v) => acc + (typeof v === 'number' ? v : 0), 0);
+          const careerTotal = Math.max(shareTrophies.length, rawCareerTotal);
+          const ovrVal = seasonData.newBaseOvr ?? state.club.baseOvr;
+          const ovrStart = seasonData.startOvr ?? seasonData.preSimOvr;
+          const cap = state.club.stadium || league.stadBase || 2000;
+          const gateFill = (seasonData as any).avgAttendance
+            ? Math.min(100, Math.round(((seasonData as any).avgAttendance / Math.max(1, cap)) * 100))
+            : undefined;
+          const rivalryNote = seasonData.rivalryThisSeason
+            ? `vs ${seasonData.rivalryThisSeason.name}: ${seasonData.rivalryThisSeason.wins}W–${seasonData.rivalryThisSeason.draws}D–${seasonData.rivalryThisSeason.losses}L`
+            : undefined;
+          return (
+            <ShareCardModal
+              onClose={() => setShowShareCard(false)}
+              input={{
+                year: seasonData.year,
+                clubName: seasonData.clubName,
+                clubCode: (state.club as any).code,
+                clubColor: seasonData.clubColor || state.club.color,
+                clubColor2: state.club.color2,
+                clubLogo: seasonData.clubLogo || state.club.logo,
+                leagueName: league.name,
+                leagueTag: league.tag || league.name,
+                country,
+                pos: seasonData.pos,
+                totalTeams: getLeagueSize(playedTier, country),
+                pts: displayPts,
+                wins: seasonData.wins,
+                draws: seasonData.draws,
+                losses: seasonData.losses,
+                gf: seasonData.gf,
+                ga: seasonData.ga,
+                ovr: ovrVal,
+                ovrDelta: typeof ovrStart === 'number' ? ovrVal - ovrStart : undefined,
+                gateFillPct: gateFill,
+                budgetFormatted: fm(seasonData.endBudget),
+                coachName: (state as any).managerName || (state as any).coachName,
+                tactic: seasonData.tactic || state.tactic,
+                consecutiveTitles: seasonData.consecutiveTitles ?? state.consecutiveTitles,
+                careerTrophiesTotal: careerTotal,
+                promoted: Boolean((seasonData as any).promoted),
+                relegated: Boolean((seasonData as any).relegated && !(seasonData as any).survived),
+                survived: Boolean((seasonData as any).survived),
+                targetPos: seasonData.oldTarget,
+                trophies: shareTrophies,
+                rivalryNote,
+                broadcasterName: broadcasterVerdict.network,
+                lang,
+              }}
+            />
+          );
+        })()}
+      </AnimatePresence>
     </motion.div>
   );
 });

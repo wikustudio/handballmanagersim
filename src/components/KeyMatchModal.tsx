@@ -15,7 +15,7 @@ import {
   formatKeyMatchDirectiveWinProbPct,
 } from '../engine/matchOdds';
 import { applyMatchdayCallModifiers } from '../utils/matchdayEngagement';
-import { useModalScrollLock } from '../utils/modalUtils';
+import { useModalScrollLock, useSuppressToasts } from '../utils/modalUtils';
 import { BroadcastLogo } from './BroadcastLogo';
 import { CompetitionLogo } from './CompetitionLogo';
 import type { ArenaCameraMode } from './Arena3DViewport';
@@ -70,6 +70,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
   hasTacticalGenius = false,
 }) => {
   useModalScrollLock(true);
+  useSuppressToasts(true);
   const [selectedTactic, setSelectedTactic] = useState<string | null>(null);
   const [result, setResult] = useState<boolean | null>(null);
   const [stage, setStage] = useState<'intro' | 'match' | 'clutch_7m' | 'result'>('intro');
@@ -1920,7 +1921,7 @@ export const KeyMatchModal: React.FC<KeyMatchModalProps> = ({
                       style={{ color: brandTheme.badgeTextHex }}
                     />
                     <span className="truncate max-w-[180px] sm:max-w-none">{keyMatchVenue.arenaName}</span>
-                    <span>·</span>
+                    <span className="hidden sm:inline" aria-hidden="true">·</span>
                     <span className="tabular-nums shrink-0">
                       {keyMatchVenue.capacity.toLocaleString()} capacity
                     </span>

@@ -1073,22 +1073,22 @@ export const YouthModal: React.FC<YouthModalProps> = ({
         {/* Modal Footer: Clean Scouting Controls */}
         <div className="p-4 border-t border-white/[0.04] bg-[#10121a] flex flex-col gap-2.5 shrink-0">
           {!isAcademyFull && (
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-nowrap items-stretch sm:items-center gap-2">
               {canAfford && (
                 <button
                   type="button"
                   onClick={handleScoutNewTalent}
                   disabled={isScouting || isScoutingRef.current || isScoutingLimitReached}
-                  className="flex-1 min-w-[140px] py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-white border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-between gap-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  className="w-full sm:flex-1 min-w-0 py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-white border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-between gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <span className="flex items-center gap-1.5 sm:gap-2">
-                    <i className="fas fa-magnifying-glass text-emerald-400 text-xs" />
-                    <span>{t('Scout Talent', 'Talent scouten')}</span>
-                    <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                  <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <i className="fas fa-magnifying-glass text-emerald-400 text-xs shrink-0" />
+                    <span className="truncate">{t('Scout Talent', 'Talent scouten')}</span>
+                    <span className="text-[10px] font-mono text-zinc-500 tabular-nums shrink-0">
                       ({scoutsUsedThisSeason}/{maxScoutingThisSeason})
                     </span>
                   </span>
-                  <span className="font-mono text-emerald-400 tabular-nums">
+                  <span className="font-mono text-emerald-400 tabular-nums shrink-0">
                     -{fm(smallAcquisitionFee)}
                   </span>
                 </button>
@@ -1099,13 +1099,13 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                   type="button"
                   onClick={handleScoutForeignImport}
                   disabled={isScouting || isScoutingRef.current || isScoutingLimitReached}
-                  className="flex-1 min-w-[120px] py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-white border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-between gap-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  className="w-full sm:flex-1 min-w-0 py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-white border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-between gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <span className="flex items-center gap-1.5 sm:gap-2">
-                    <i className="fas fa-earth-europe text-sky-400 text-xs" />
-                    <span>{t('Foreign', 'Ausland')}</span>
+                  <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <i className="fas fa-earth-europe text-sky-400 text-xs shrink-0" />
+                    <span className="truncate">{t('Foreign', 'Ausland')}</span>
                   </span>
-                  <span className="font-mono text-sky-400 tabular-nums">
+                  <span className="font-mono text-sky-400 tabular-nums shrink-0">
                     -{fm(smallAcquisitionFee)}
                   </span>
                 </button>
@@ -1115,11 +1115,13 @@ export const YouthModal: React.FC<YouthModalProps> = ({
                 type="button"
                 onClick={handleScoutSchoolTrialist}
                 disabled={isScouting || isScoutingRef.current || isTrialistLimitReached}
-                className="flex-1 sm:flex-initial py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-zinc-200 border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-center sm:justify-start gap-2 disabled:opacity-40 disabled:cursor-not-allowed shrink-0 whitespace-nowrap"
+                className="w-full sm:w-auto sm:flex-initial min-w-0 py-2.5 px-3 sm:px-3.5 rounded-xl bg-[#181924] hover:bg-white/[0.06] text-zinc-200 border border-white/[0.06] text-xs font-medium transition active:scale-[0.99] cursor-pointer flex items-center justify-between sm:justify-start gap-2 disabled:opacity-40 disabled:cursor-not-allowed sm:shrink-0"
               >
-                <i className="fas fa-seedling text-emerald-400 text-xs" />
-                <span>{t('Free Trial', 'Schultalent')}</span>
-                <span className="font-mono text-emerald-400 tabular-nums">{fm(0)}</span>
+                <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <i className="fas fa-seedling text-emerald-400 text-xs shrink-0" />
+                  <span className="truncate">{t('Free Trial', 'Schultalent')}</span>
+                </span>
+                <span className="font-mono text-emerald-400 tabular-nums shrink-0">{fm(0)}</span>
               </button>
             </div>
           )}

@@ -5,7 +5,7 @@ import { getPressureTier } from '../engine/pressureEngine';
 import { useGameStore } from '../store/useGameStore';
 import { resolveActiveSponsorBrands } from '../utils/sponsorBranding';
 import { normalizeHex } from '../data/clubs';
-import { useModalDismiss } from '../utils/modalUtils';
+import { useModalDismiss, useSuppressToasts } from '../utils/modalUtils';
 import { ClubLogo } from './ClubLogo';
 
 interface PressureMomentModalProps {
@@ -40,6 +40,7 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
   useModalDismiss(() => {
     if (canDismiss) onClose();
   }, true);
+  useSuppressToasts(true);
 
   const isDe = lang === 'de';
   const tierInfo = getPressureTier(activeMoment.mediaPressure);
@@ -149,12 +150,12 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
         {/* Top Broadcast Bar (Single source of truth for Media Heat) */}
         <div
           data-broadcast-logo="true"
-          className="w-full px-5 py-2.5 bg-[#0d0f16] border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0"
+          className="w-full px-4 sm:px-5 py-2.5 bg-[#0d0f16] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-x-3 gap-y-1 shrink-0"
         >
-          <div className="flex items-center gap-2 min-w-0 text-[11px] text-zinc-300">
+          <div className="flex items-center gap-2 min-w-0 text-[11px] text-zinc-300 max-w-full">
             <i className={`fas fa-microphone-lines text-xs ${toneAccent.text} shrink-0`} />
-            <span className="font-semibold text-white truncate">{activeMoment.outletName}</span>
-            <span aria-hidden="true" className="text-zinc-500">
+            <span className="font-semibold text-white truncate max-w-[185px] sm:max-w-none">{activeMoment.outletName}</span>
+            <span aria-hidden="true" className="text-zinc-500 hidden sm:inline">
               ·
             </span>
             <span className="text-zinc-300 truncate hidden sm:inline">
@@ -162,7 +163,7 @@ export const PressureMomentModal: React.FC<PressureMomentModalProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0 ml-auto">
             <div className="flex items-center gap-2">
               <div className="w-16 h-1.5 rounded-full bg-white/[0.12] overflow-hidden hidden sm:block">
                 <div

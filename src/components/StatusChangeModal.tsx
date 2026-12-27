@@ -4,7 +4,7 @@ import { GameState } from '../types';
 import { getLeagueInfo, getMaxTier } from '../data/gameConstants';
 import Confetti from 'react-confetti';
 import { useWindowSize } from 'react-use';
-import { useModalDismiss } from '../utils/modalUtils';
+import { useModalDismiss, useSuppressToasts } from '../utils/modalUtils';
 
 interface StatusChangeModalProps {
   type: 'promotion' | 'relegation';
@@ -16,6 +16,7 @@ interface StatusChangeModalProps {
 
 export const StatusChangeModal: React.FC<StatusChangeModalProps> = ({ type, state, mappedData, onContinue }) => {
   useModalDismiss(onContinue);
+  useSuppressToasts(true);
   const isPromo = type === 'promotion';
   const { width, height } = useWindowSize();
   

@@ -3,12 +3,14 @@ import { GameState } from '../types';
 import { AnimatePresence, motion } from 'motion/react';
 import { useGameStore } from '../store/useGameStore';
 import { mergeNotificationsIntoHistory } from '../utils/notificationFeed';
+import { useAreToastsSuppressed } from '../utils/modalUtils';
 import Confetti from 'react-confetti';
 import { useWindowSize } from 'react-use';
 
 export const ToastContainer = ({ state }: { state: GameState }) => {
   const unreadNotifs = (state.notifications || []).filter((n: any) => !n.read);
   const { width, height } = useWindowSize();
+  const toastsSuppressed = useAreToastsSuppressed();
   const [celebrating, setCelebrating] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const prevIdsRef = useRef<Set<string>>(new Set());
@@ -62,32 +64,32 @@ export const ToastContainer = ({ state }: { state: GameState }) => {
 
   // Pick the single newest active notification (latest incoming)
   const activeNotif = unreadNotifs.length > 0 ? unreadNotifs[unreadNotifs.length - 1] : null;
-  const visibleNotifs = activeNotif ? [activeNotif] : [];
+  const visibleNotifs = !toastsSuppressed && activeNotif ? [activeNotif] : [];
 
   // Confetti triggers synchronously for celebrations and cancels immediately if replaced
   useEffect(() => {
-    if (activeNotif?.type === 'celebration') {
+    if (!toastsSuppressed && activeNotif?.type === 'celebration') {
       setCelebrating(true);
       const t = setTimeout(() => setCelebrating(false), 2800);
       return () => clearTimeout(t);
     } else {
       setCelebrating(false);
     }
-  }, [activeNotif?.id, activeNotif?.type]);
+  }, [activeNotif?.id, activeNotif?.type, toastsSuppressed]);
 
   // Fast 2.8s auto-close timer on active notification (resets and cancels instantly if a new popup arrives)
   useEffect(() => {
-    if (activeNotif && !isHovered) {
+    if (!toastsSuppressed && activeNotif && !isHovered) {
       const timer = setTimeout(() => {
         useGameStore.getState().dismissNotification(activeNotif.id);
       }, 2800);
       return () => clearTimeout(timer);
     }
-  }, [activeNotif?.id, isHovered]);
+  }, [activeNotif?.id, isHovered, toastsSuppressed]);
 
   return (
     <>
-      {celebrating && (
+      {celebrating && !toastsSuppressed && (
         <Confetti
           width={width}
           height={height}

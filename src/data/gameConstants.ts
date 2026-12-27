@@ -3247,6 +3247,25 @@ export const getLeagueScaledVal = (tier: number, baseLeague1K: number, country: 
   return Math.max(50, Math.round(scaled));
 };
 
+export const LEAGUE_TITLE_BASE_PRIZES: Record<number, number> = {
+  1: 350000,
+  2: 120000,
+  3: 45000,
+  4: 15000,
+  5: 5000,
+  6: 2500,
+};
+
+export const getLeagueTitlePrize = (tier: number, country: string = 'GER'): number => {
+  const basePrize = LEAGUE_TITLE_BASE_PRIZES[tier] ?? 2500;
+  const scaled = basePrize * getCountryMult(country);
+  if (scaled >= 100000) return Math.round(scaled / 10000) * 10000;
+  if (scaled >= 10000) return Math.round(scaled / 1000) * 1000;
+  if (scaled >= 1000) return Math.round(scaled / 250) * 250;
+  if (scaled >= 100) return Math.round(scaled / 50) * 50;
+  return Math.max(250, Math.round(scaled));
+};
+
 /**
  * Steeply Exponential Facility Costs:
  * Upgrading Academy and Medical facilities to Level 4 and Level 5 is prohibitively expensive
@@ -3672,10 +3691,12 @@ export const calculateClubFinancials = (state: {
     Math.max(0, (state as any).marketingSpend || 0) +
     Math.max(0, (state as any).contractRenewalSpend || 0) +
     Math.max(0, (state as any).otherCapexSpend || 0);
+  // Treasury reserve yield reflects low-risk bank deposits net of custody fees (0.75%, capped at €500K * cMult)
+  // so cash-rich juggernauts do not passively print millions off idle reserves.
   const treasuryYieldThreshold = Math.round(10000000 * cMult);
-  const treasuryYieldCap = Math.round(2500000 * cMult);
+  const treasuryYieldCap = Math.round(500000 * cMult);
   const treasuryReserveYield = currentBudget >= treasuryYieldThreshold
-    ? Math.min(treasuryYieldCap, Math.floor(currentBudget * 0.02))
+    ? Math.min(treasuryYieldCap, Math.floor(currentBudget * 0.0075))
     : 0;
 
   let estRevenue = matchdayIncomeK + tvPrize + posPrizeK + sponsorInc + regionalGrant + euroRev + extraSponsorInc + treasuryReserveYield;
@@ -3721,10 +3742,12 @@ export const calculateClubFinancials = (state: {
   // In elite European handball (Barça, Kiel, PSG, Magdeburg), sustaining titles at the current club increases squad renewal demands
   const history = (state.history || []).filter((h: any) => !h.clubName || !state.club.name || h.clubName === state.club.name);
   const topFlightTitles = history.filter((h: any) => h.pos === 1 && (h.tier === 1 || h.playedTier === 1)).length;
+  let dynastyWageMult = 0;
   if (tier === 1 && topFlightTitles > 0) {
-    const dynastyWageMult = Math.min(0.25, topFlightTitles * 0.05);
+    dynastyWageMult = Math.min(0.35, topFlightTitles * 0.05);
     pureWages = Math.floor(pureWages * (1 + dynastyWageMult));
   }
+  const dynastyWagePct = Math.round(dynastyWageMult * 100);
 
   // Generational Rebuild Wage Relief:
   // Slashed 25% wage burden for 3 seasons following an intentional transition rebuild
@@ -3938,6 +3961,8 @@ export const calculateClubFinancials = (state: {
     extraSponsorInc,
     treasuryReserveYield,
     treasuryYieldThreshold,
+    treasuryYieldCap,
+    dynastyWagePct,
     prudenceBonus,
     homeMatches,
     wages: totalExpenses,

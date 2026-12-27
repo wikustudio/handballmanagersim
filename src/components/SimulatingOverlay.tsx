@@ -443,6 +443,17 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
   const hasTriggeredDilemmaRef = useRef(false);
   const hasClaimedCupJackpotRef = useRef(false);
   const hasCompletedRef = useRef(false);
+  const dilemmaTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finishTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dilemmaTimeoutRef.current) clearTimeout(dilemmaTimeoutRef.current);
+      if (finishTimeoutRef.current) clearTimeout(finishTimeoutRef.current);
+      if (fadeTimeoutRef.current) clearTimeout(fadeTimeoutRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     currentTickRef.current = startDay;
@@ -1202,123 +1213,132 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
   }, [startDay, targetEnd]);
 
   const handleResolveDilemma = (choice: 'A' | 'B') => {
-    if (!activeDilemma) return;
-    const opt = choice === 'A' ? activeDilemma.optA : activeDilemma.optB;
-    const currentState = useGameStore.getState();
-    const currentClub = currentState.club;
+    if (!activeDilemma || dilemmaFeedback) return;
+    try {
+      const opt = choice === 'A' ? activeDilemma.optA : activeDilemma.optB;
+      const currentState = useGameStore.getState();
+      const currentClub = currentState.club;
 
-    const oldOvr = currentClub.baseOvr || 60;
-    const newBudget = currentState.budget - opt.cost;
-    const newOvr = Math.min(100, Math.max(35, oldOvr + opt.ovrChange));
-    const actualDelta = newOvr - oldOvr;
-    const newMorale = Math.min(100, Math.max(10, (currentClub.morale ?? 75) + opt.moraleChange));
+      const oldOvr = currentClub.baseOvr || 60;
+      const newBudget = currentState.budget - opt.cost;
+      const newOvr = Math.min(100, Math.max(35, oldOvr + opt.ovrChange));
+      const actualDelta = newOvr - oldOvr;
+      const newMorale = Math.min(100, Math.max(10, (currentClub.morale ?? 75) + opt.moraleChange));
 
-    const ovrHistory = actualDelta !== 0 ? [
-      {
-        id: Math.random().toString(36).substring(7),
-        season: currentState.year,
-        change: actualDelta,
-        reason: activeDilemma.titleEn,
-        reasonDe: activeDilemma.titleDe,
-      },
-      ...(currentState.ovrHistory || [])
-    ].slice(0, 30) : currentState.ovrHistory;
-
-    const updatedClub = {
-      ...currentClub,
-      baseOvr: newOvr,
-      morale: newMorale
-    };
-    const updatedWorldClubs = currentState.worldClubs
-      ? {
-          ...currentState.worldClubs,
-          [currentClub.id]: {
-            ...(currentState.worldClubs[currentClub.id] || currentClub),
-            baseOvr: newOvr,
-            morale: newMorale
-          }
-        }
-      : currentState.worldClubs;
-
-    const simPhase: 'first_half' | 'second_half' | 'full' =
-      phase === 'first_half' || phase === 'second_half' ? phase : 'full';
-    const nextFollowUp = activeDilemma.isFollowUp
-      ? null
-      : createPendingFollowUp(activeDilemma, choice, currentState.year, simPhase);
-
-    const notificationTitle = activeDilemma.isFollowUp
-      ? (lang === 'de' ? 'KAPITEL ABGESCHLOSSEN' : 'STORYLINE CONCLUDED')
-      : nextFollowUp
-      ? (lang === 'de' ? 'DILEMMA ENTSCHIEDEN · TEIL 1/2' : 'DILEMMA DECIDED · PART 1/2')
-      : 'DILEMMA RESOLVED';
-
-    currentState.updateState({
-      budget: newBudget,
-      club: updatedClub,
-      worldClubs: updatedWorldClubs,
-      ...(actualDelta !== 0 ? {
-        startOfSeasonOvr: typeof currentState.startOfSeasonOvr === 'number' ? currentState.startOfSeasonOvr : oldOvr,
-        lastOvr: typeof currentState.lastOvr === 'number' ? currentState.lastOvr : oldOvr,
-        ...(actualDelta > 0
-          ? { eventOvrGainThisSeason: (currentState.eventOvrGainThisSeason || 0) + actualDelta }
-          : { signingFlopLossThisSeason: (currentState.signingFlopLossThisSeason || 0) + Math.abs(actualDelta) })
-      } : {}),
-      ovrHistory,
-      midSeasonDilemmaResolvedYear: currentState.year,
-      pendingDilemmaFollowUp: nextFollowUp,
-      notifications: [
+      const ovrHistory = actualDelta !== 0 ? [
         {
-          id: Math.random().toString(),
-          type: opt.cost > 0 || opt.ovrChange < 0 ? 'info' : 'success',
-          title: notificationTitle,
-          message: `${lang === 'de' ? activeDilemma.titleDe : activeDilemma.titleEn}: ${lang === 'de' ? opt.textDe : opt.textEn} (${lang === 'de' ? opt.tagDe : opt.tagEn})`,
-          read: false
+          id: Math.random().toString(36).substring(7),
+          season: currentState.year,
+          change: actualDelta,
+          reason: activeDilemma.titleEn,
+          reasonDe: activeDilemma.titleDe,
         },
-        ...(currentState.notifications || [])
-      ]
-    });
+        ...(currentState.ovrHistory || [])
+      ].slice(0, 30) : currentState.ovrHistory;
 
-    const followUpHint = nextFollowUp
-      ? (lang === 'de' ? ' · Nachspiel folgt später' : ' · Follow-up coming later')
-      : activeDilemma.isFollowUp
-      ? (lang === 'de' ? ' · Kapitel abgeschlossen' : ' · Arc concluded')
-      : '';
+      const updatedClub = {
+        ...currentClub,
+        baseOvr: newOvr,
+        morale: newMorale
+      };
+      const updatedWorldClubs = currentState.worldClubs
+        ? {
+            ...currentState.worldClubs,
+            [currentClub.id]: {
+              ...(currentState.worldClubs[currentClub.id] || currentClub),
+              baseOvr: newOvr,
+              morale: newMorale
+            }
+          }
+        : currentState.worldClubs;
 
-    setDilemmaFeedback(
-      lang === 'de'
-        ? `Entscheidung bestätigt: ${opt.tagDe}${followUpHint} · Simulation läuft weiter...`
-        : `Decision confirmed: ${opt.tagEn}${followUpHint} · Resuming campaign...`
-    );
+      const simPhase: 'first_half' | 'second_half' | 'full' =
+        phase === 'first_half' || phase === 'second_half' ? phase : 'full';
+      const nextFollowUp = activeDilemma.isFollowUp
+        ? null
+        : createPendingFollowUp(activeDilemma, choice, currentState.year, simPhase);
 
-    setTimeout(() => {
-      setActiveDilemma(null);
-      setDilemmaFeedback(null);
-      isDilemmaActiveRef.current = false;
-    }, 700);
+      const notificationTitle = activeDilemma.isFollowUp
+        ? (lang === 'de' ? 'KAPITEL ABGESCHLOSSEN' : 'STORYLINE CONCLUDED')
+        : nextFollowUp
+        ? (lang === 'de' ? 'DILEMMA ENTSCHIEDEN · TEIL 1/2' : 'DILEMMA DECIDED · PART 1/2')
+        : 'DILEMMA RESOLVED';
+
+      currentState.updateState({
+        budget: newBudget,
+        club: updatedClub,
+        worldClubs: updatedWorldClubs,
+        ...(actualDelta !== 0 ? {
+          startOfSeasonOvr: typeof currentState.startOfSeasonOvr === 'number' ? currentState.startOfSeasonOvr : oldOvr,
+          lastOvr: typeof currentState.lastOvr === 'number' ? currentState.lastOvr : oldOvr,
+          ...(actualDelta > 0
+            ? { eventOvrGainThisSeason: (currentState.eventOvrGainThisSeason || 0) + actualDelta }
+            : { signingFlopLossThisSeason: (currentState.signingFlopLossThisSeason || 0) + Math.abs(actualDelta) })
+        } : {}),
+        ovrHistory,
+        midSeasonDilemmaResolvedYear: currentState.year,
+        pendingDilemmaFollowUp: nextFollowUp,
+        notifications: [
+          {
+            id: Math.random().toString(),
+            type: opt.cost > 0 || opt.ovrChange < 0 ? 'info' : 'success',
+            title: notificationTitle,
+            message: `${lang === 'de' ? activeDilemma.titleDe : activeDilemma.titleEn}: ${lang === 'de' ? opt.textDe : opt.textEn} (${lang === 'de' ? opt.tagDe : opt.tagEn})`,
+            read: false
+          },
+          ...(currentState.notifications || [])
+        ]
+      });
+
+      const followUpHint = nextFollowUp
+        ? (lang === 'de' ? ' · Nachspiel folgt später' : ' · Follow-up coming later')
+        : activeDilemma.isFollowUp
+        ? (lang === 'de' ? ' · Kapitel abgeschlossen' : ' · Arc concluded')
+        : '';
+
+      setDilemmaFeedback(
+        lang === 'de'
+          ? `Entscheidung bestätigt: ${opt.tagDe}${followUpHint} · Simulation läuft weiter...`
+          : `Decision confirmed: ${opt.tagEn}${followUpHint} · Resuming campaign...`
+      );
+    } catch (err) {
+      console.error('Failed to resolve managerial dilemma:', err);
+    } finally {
+      if (dilemmaTimeoutRef.current) clearTimeout(dilemmaTimeoutRef.current);
+      dilemmaTimeoutRef.current = setTimeout(() => {
+        setActiveDilemma(null);
+        setDilemmaFeedback(null);
+        isDilemmaActiveRef.current = false;
+      }, 700);
+    }
   };
 
   const handleClaimCupJackpot = () => {
     if (!activeCupJackpot) return;
-    const currentState = useGameStore.getState();
-    const jackpot = activeCupJackpot.jackpotAmount;
+    try {
+      const currentState = useGameStore.getState();
+      const jackpot = activeCupJackpot.jackpotAmount;
 
-    currentState.updateState({
-      budget: currentState.budget + jackpot,
-      tvCupJackpotClaimedYear: currentState.year,
-      notifications: [
-        {
-          id: Math.random().toString(),
-          type: 'celebration',
-          title: 'TV CUP JACKPOT DEPOSITED',
-          message: `📺 TV Cup Tie against ${activeCupJackpot.giantName}: Sold-out arena & prime-time TV split injected +${formatMoney(jackpot, currentState.club?.country)} into treasury!`,
-          read: false
-        },
-        ...(currentState.notifications || [])
-      ]
-    });
-
-    setActiveCupJackpot(null);
-    isCupJackpotActiveRef.current = false;
+      currentState.updateState({
+        budget: currentState.budget + jackpot,
+        tvCupJackpotClaimedYear: currentState.year,
+        notifications: [
+          {
+            id: Math.random().toString(),
+            type: 'celebration',
+            title: 'TV CUP JACKPOT DEPOSITED',
+            message: `📺 TV Cup Tie against ${activeCupJackpot.giantName}: Sold-out arena & prime-time TV split injected +${formatMoney(jackpot, currentState.club?.country)} into treasury!`,
+            read: false
+          },
+          ...(currentState.notifications || [])
+        ]
+      });
+    } catch (err) {
+      console.error('Failed to claim TV cup jackpot:', err);
+    } finally {
+      setActiveCupJackpot(null);
+      isCupJackpotActiveRef.current = false;
+    }
   };
 
   const onCompleteRef = React.useRef(onComplete);
@@ -1569,9 +1589,11 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
         hasCompletedRef.current = true;
         clearInterval(timer);
         setIsFinishing(true);
-        setTimeout(() => {
+        if (finishTimeoutRef.current) clearTimeout(finishTimeoutRef.current);
+        finishTimeoutRef.current = setTimeout(() => {
           setIsFadingOut(true);
-          setTimeout(() => {
+          if (fadeTimeoutRef.current) clearTimeout(fadeTimeoutRef.current);
+          fadeTimeoutRef.current = setTimeout(() => {
             onCompleteRef.current();
           }, 240);
         }, 360);
@@ -2136,7 +2158,7 @@ export const SimulatingOverlay: React.FC<SimulatingOverlayProps> = ({
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.95, opacity: 0, y: 10 }}
             transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-            className="bg-[#12131c] border border-rose-500/30 rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-[0_25px_80px_rgba(244,63,94,0.25)] relative overflow-hidden flex flex-col cursor-default"
+            className="bg-[#12131c] border border-rose-500/30 rounded-3xl max-w-lg w-full max-h-[min(92dvh,92vh)] overflow-y-auto overscroll-contain custom-scrollbar p-5 sm:p-7 shadow-[0_25px_80px_rgba(244,63,94,0.25)] relative flex flex-col cursor-default"
           >
             <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-amber-500 via-rose-500 to-red-500 pointer-events-none" />
             <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-64 h-64 bg-rose-500/10 rounded-full blur-3xl pointer-events-none" />

@@ -2,11 +2,12 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { useGameStore } from '../store/useGameStore';
 import { formatMoney, getCreditLimit } from '../data/gameConstants';
-import { useModalScrollLock } from '../utils/modalUtils';
+import { useModalScrollLock, useSuppressToasts } from '../utils/modalUtils';
 
 export function BankruptcyModal() {
   const { resolveBankruptcy, club, budget } = useGameStore();
   useModalScrollLock(true);
+  useSuppressToasts(true);
   const country = club?.country || 'GER';
   const threshold = -getCreditLimit(club?.tier || 1, country);
 

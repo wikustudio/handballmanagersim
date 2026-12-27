@@ -7,7 +7,7 @@ import { GameState } from '../types';
 import { getCountryFlag, getLeagueInfo, getMaxTier } from '../data/gameConstants';
 import { getActiveClubs, isAnyModActive, mergeClubWithWorldState } from '../utils/modManager';
 import { generateLeagueTable, getDecisionDayStandingsSlice } from '../utils/leagueTableGenerator';
-import { useModalDismiss } from '../utils/modalUtils';
+import { useModalDismiss, useSuppressToasts } from '../utils/modalUtils';
 import { getBroadcastingPackage } from '../data/broadcastingPackages';
 import { BroadcastLogo } from './BroadcastLogo';
 
@@ -29,6 +29,7 @@ interface AchievementModalProps {
 
 export const AchievementModal: React.FC<AchievementModalProps> = ({ state, toast, onClose, ctaLabel = 'Complete Season' }) => {
   useModalDismiss(onClose);
+  useSuppressToasts(true);
   const rawMsg = toast.message || '';
   const userStandingRow = toast.standings?.find((r: any) => r.isPlayer || r.name === state?.club?.name);
   const standingsSayRelegated = userStandingRow?.status === 'RELEGATED';
